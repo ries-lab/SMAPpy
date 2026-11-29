@@ -301,6 +301,10 @@ papers and in other software.
 * **motion blur**: a molecule that moves during the camera's exposure is
   smeared along its path rather than drawn as one sharp spot -- wider and
   dimmer at its peak the faster it moves.
+* **kymograph**: an image of a line through the movie against time -- one
+  row per frame, the pixels along the line across -- in which a spot that
+  moves along the line draws a slanted streak, its slope the speed, and a
+  pause a vertical stretch.
 
 ## Two colours
 
@@ -309,9 +313,10 @@ papers and in other software.
   chip -- the two halves of a split frame.
 * **ratiometric**: telling dyes apart by how their photons divide between
   the two halves, rather than by exciting them one at a time.
-* **alternating excitation** (also called ALEX): the two lasers switched on in
-  turn, so each half of a split frame is lit every other frame -- its *own
-  frames*.
+* **alternating excitation** (also called ALEX, or frame-interleaved
+  excitation): the lasers switched on in turn, one per frame, so that each
+  dye is lit in every other frame -- its *own frames* -- and the two colours
+  are seen one after the other rather than at once.
 * **crosstalk** (also called bleed-through or spectral leakage): the part of
   one dye's light that reaches the channel meant for the other.
 * **registration** (also called channel alignment, mapping or chromatic

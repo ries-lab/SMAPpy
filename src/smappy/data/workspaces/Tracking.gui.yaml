@@ -12,5 +12,6 @@ tabs:
   - plugin: Analysis/Tracking/Trace statistics
     line_above: true
   - plugin: Analysis/Tracking/Trace inspector
+  - plugin: Analysis/Tracking/Track view
   - plugin: Analysis/Tracking/Find steps
     line_above: true
