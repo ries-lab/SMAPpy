@@ -1,0 +1,28 @@
+{
+ "0": {
+  "locs_per_frame_um2": 0.1472292007985498,
+  "photons_median": 1451.5045166015625,
+  "background_median": 500.0370788574219,
+  "pass_share": 0.20199321458863442,
+  "track_length_median": 7.0,
+  "linked_share": 0.5102526418923647,
+  "walkers_per_100um2": 16.846507334707038,
+  "walkers_shuffled_per_100um2": 1.8546613579493987,
+  "fits_in_other_frames": 407,
+  "fits_in_own_frames": 70740,
+  "fading_last_over_first": 1.292651857884346
+ },
+ "1": {
+  "locs_per_frame_um2": 0.17232414451211225,
+  "photons_median": 195.62301635742188,
+  "background_median": 14.853445053100586,
+  "pass_share": 0.3836422477199176,
+  "track_length_median": 8.0,
+  "linked_share": 0.43949386503067484,
+  "walkers_per_100um2": 12.488214460425313,
+  "walkers_shuffled_per_100um2": 1.585805010847659,
+  "fits_in_other_frames": 964,
+  "fits_in_own_frames": 33990,
+  "fading_last_over_first": 0.7802527807193492
+ }
+}

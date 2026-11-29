@@ -53,6 +53,8 @@ class GroundTruth:
     # the molecules' truth and their tracks, by component
     blur_nm: Optional[np.ndarray] = None
     track_id: Optional[np.ndarray] = None
+    # each row's extent (a vesicle's, an aggregate's), nm: its spot widened by it
+    extent_nm: Optional[np.ndarray] = None
     dyes: Optional[np.ndarray] = None
     molecules: Optional[dict] = None
     paths: Optional[dict] = None
@@ -339,4 +341,6 @@ def _molecule_metadata(truth: GroundTruth) -> dict:
                 and c.molecules.motion != "cytosolic"}
         out["tracks"] = {kind: [c.round(1).tolist() for c in curves]
                          for kind, curves in (truth.paths or {}).items() if kind in used}
+        from .cell import summary
+        out.update(summary(truth.settings))
     return out

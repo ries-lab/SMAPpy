@@ -1,6 +1,6 @@
 ---
 version: "5"
-covers: [smappy.plugins.simulate.Simulate.run, smappy.plugins.simulate.Simulate.describe, smappy.plugins.simulate.preset_values, smappy.plugins.simulate.component_state, smappy.simulate.scene.scene_truth, smappy.simulate.scene.active, smappy.simulate.scene.photophysics, smappy.simulate.scene.component_labels, smappy.simulate.scene.motion, smappy.simulate.structure.Structure.sample, smappy.simulate.structure._placements, smappy.simulate.kinetics.label, smappy.simulate.kinetics.blink, smappy.simulate.kinetics.off_time_for, smappy.simulate.kinetics.expected_blinks, smappy.simulate.kinetics._spread, smappy.simulate.kinetics.emission, smappy.simulate.localizations.drift_trace, smappy.simulate.localizations.localizations, smappy.simulate.localizations.mortensen, smappy.simulate.localizations.close_groups, smappy.simulate.camera.render, smappy.simulate.camera.camera_truth, smappy.simulate.camera.astigmatic_sigmas, smappy.simulate.source.write_recipe, smappy.simulate.source.dual_of, smappy.simulate.camera.split_layout, smappy.simulate.camera.psf_problem, smappy.simulate.camera.fourpi_model, smappy.simulate.camera.closed_form_fourpi, smappy.simulate.camera.cavity_phases, smappy.simulate.source.fourpi_path, smappy.fourpi.add_frames, smappy.simulate.camera.spline_for, smappy.simulate.molecules.molecule_component, smappy.simulate.molecules.make_paths, smappy.simulate.molecules.segments, smappy.simulate.molecules.mean_bound_s, smappy.simulate.molecules.walking_share, smappy.simulate.camera.half_backgrounds, smappy.simulate.camera.background_map, smappy.simulate.camera.defocused_sigma, smappy.simulate.camera.dual_transformation]
+covers: [smappy.plugins.simulate.Simulate.run, smappy.plugins.simulate.Simulate.describe, smappy.plugins.simulate.preset_values, smappy.plugins.simulate.component_state, smappy.simulate.scene.scene_truth, smappy.simulate.scene.active, smappy.simulate.scene.photophysics, smappy.simulate.scene.component_labels, smappy.simulate.scene.motion, smappy.simulate.structure.Structure.sample, smappy.simulate.structure._placements, smappy.simulate.kinetics.label, smappy.simulate.kinetics.blink, smappy.simulate.kinetics.off_time_for, smappy.simulate.kinetics.expected_blinks, smappy.simulate.kinetics._spread, smappy.simulate.kinetics.emission, smappy.simulate.localizations.drift_trace, smappy.simulate.localizations.localizations, smappy.simulate.localizations.mortensen, smappy.simulate.localizations.close_groups, smappy.simulate.camera.render, smappy.simulate.camera.camera_truth, smappy.simulate.camera.astigmatic_sigmas, smappy.simulate.source.write_recipe, smappy.simulate.source.dual_of, smappy.simulate.camera.split_layout, smappy.simulate.camera.psf_problem, smappy.simulate.camera.fourpi_model, smappy.simulate.camera.closed_form_fourpi, smappy.simulate.camera.cavity_phases, smappy.simulate.source.fourpi_path, smappy.fourpi.add_frames, smappy.simulate.camera.spline_for, smappy.simulate.molecules.molecule_component, smappy.simulate.molecules.make_paths, smappy.simulate.molecules.segments, smappy.simulate.molecules.mean_bound_s, smappy.simulate.molecules.walking_share, smappy.simulate.camera.background_plan, smappy.simulate.camera.lit_maps, smappy.simulate.cell.Footprint, smappy.simulate.cell.disc, smappy.simulate.camera.background_map, smappy.simulate.camera.defocused_sigma, smappy.simulate.camera.dual_transformation]
 ---
 
 ## What it does
@@ -507,7 +507,18 @@ pool in the cell stays fresh and so does the labelling of those that land.  Each
 colour's half, and with alternating excitation only while its laser is on.
 *background varies by* makes the background uneven over the field, the same
 in both colours, patches of about *over* across -- a cell of uneven height
-and density.  On a split camera *halves* may be *side by side, mirrored*:
+and density.  A widefield microscope lights a disc of the sample, its field stop:
+*lit disc, colour 1* and *lit disc, colour 2* are their radii about the field's
+centre (each laser's may differ), the rim blurred over *disc edge*.
+Nothing outside a colour's disc is excited -- no molecule there shines, and
+the cell's background is not lit.  Under *cell*, a *cell radius* gives the
+cell an outline, a circle wandering in a few smooth lobes (*roughness*):
+molecules live only inside it, filaments and tubes end at its edge, and
+its background is only there.  Outside the cell or the disc a colour's half
+shows *outside*, the stray light leaking past the field stop, and while
+another colour's laser is on, *other laser*, that laser's glow through the
+filter.  *background fades over* lets the cell's background fade as its
+laser lights it, autofluorescence and unbound dye bleaching.  On a split camera *halves* may be *side by side, mirrored*:
 the left half the main one, the right a mirror image of it in x, as M5's
 splitter makes them; the map written beside the recipe carries the mirror.
 Colour 1's dye sends its light to the main half and colour 2's to the
@@ -572,6 +583,24 @@ of the frame it was bound.  Tracks are worm-like chains in the plane, their
 direction turning by a Gaussian angle of variance $s / L_p$ per step $s$ of
 50 nm ($L_p$ the *persistence*), run 2 µm beyond the field so walkers leave
 it rather than stopping at its edge.
+
+**The cell and the lit discs.**  The outline's radius is
+$R \left(1 + \sum_k a_k \cos(k \theta + \phi_k)\right)$ for $k$ = 2 to 5,
+the $a_k$ Gaussian with a spread falling as $1/k$, scaled so the radius
+wanders by *roughness* times $R$ (its standard deviation over $\theta$),
+drawn from the seed alone so the background and the molecules see one cell;
+a pixel on the outline is lit by the share of it inside.  A molecule's
+*density* is then per µm² of the cell.  A point at distance $d$ from the
+centre gets $\frac{1}{2} \mathrm{erfc}\left(\frac{d - r}{\sqrt{2} w}\right)$
+of its laser, $r$ the lit disc's radius and $w$ the *disc edge*; a dye's
+photons in a frame are multiplied by it.  A colour's half in its own frames is
+$o + (b - o)\, e^{-n / F} M$: $o$ its *outside*, $b$ its background, $n$ the
+frames its laser has lit so far, $F$ the *background fades over* (no fading
+at 0) and $M$ the map of the lit cell -- outline, disc and varying
+background multiplied, from 0 to 1.  In another laser's frames it is its
+*other laser* level, flat.  A molecule with a *size* $s$ is drawn as a
+Gaussian of variance $\sigma^2 + s^2$, its sizes log-normal about *size*
+with *spread*.
 
 **The background, and out of focus.**  The varying background is white
 noise blurred by a Gaussian of *over*, scaled to unit spread $f$, and made
@@ -812,9 +841,29 @@ Counted in the frames the dye is excited in: with alternating excitation a
 dye lasts twice as long in time as with simultaneous.  With *widefield* illumination the count
 runs from the first frame for every dye in the cell, so this also sets how
 fast the whole movie fades: the share of a colour's light left after $n$ of
-its frames is $e^{-n / b}$ for this $b$.  The kinesin preset's 400 and 1400
-come from that fading in M5's movies, about a third and a tenth over 150
-frames of each colour.
+its frames is $e^{-n / b}$ for this $b$.  The kinesin preset's 650 comes from
+that fading inside the illuminated circles of M5's movies, in both colours,
+about a fifth over 140 frames of each laser
+(`benchmarks/kinesin_sim/measure_movies.py`).
+
+### acquisition.disc_1_um
+M5's 488 nm laser lights a disc of about 14.4 µm radius, its 640 nm one
+12.7 µm; make the frame larger than the disc (*size* times the pixel) to see
+it end.  An analysis of such frames keeps to the disc, as one of a real movie
+keeps to its illuminated circle.
+
+### acquisition.off_2
+On M5 the far-red half sits at about 65 photons per pixel in the GFP frames
+and the GFP half at about 8 in the far-red ones; with 0 a half is dark in the
+other laser's frames and a fitter finds spots in its noise.
+
+### cell.footprint_um
+A little larger than the lit disc makes the disc's rim the cell's edge in
+most places and the cell's own edge show in a few, as in M5's movies.
+
+### components.molecules.size_nm
+The kinesin preset's *aggregates*: still, bright and 300 nm across, seen in
+GFP only -- spots a Gaussian fit takes for molecules and fits badly.
 
 ### acquisition.illumination
 Molecules only; structure components bleach by their own photophysics.
@@ -919,7 +968,8 @@ as a new file with *add as a new file*):
   (`excitation`), and with molecules the state codes (`states`), each class's
   molecules -- when each landed and left, its speed, its track, its dyes
   (`molecules`, all but the cytosolic) -- and the tracks themselves
-  (`tracks`, polylines in nm).
+  (`tracks`, polylines in nm), the cell's outline (`cell_outline`) and the
+  lit discs (`lit_discs_um`).
 
 The text says how many localizations came from how many fluorophores and
 blinks, per component when there are several, and how many were too close

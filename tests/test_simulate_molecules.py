@@ -254,15 +254,17 @@ def test_the_kinesin_preset_writes_the_truth_a_tracking_benchmark_reads(tmp_path
     for name in ("track_id_true", "state_true", "channel", "n_dye1_true", "n_dye2_true"):
         assert name in truth.columns
     assert set(np.unique(truth["state_true"])) <= set(STATES.values())
-    assert set(np.unique(truth["component"])) == {0, 1, 2, 3}
+    assert set(np.unique(truth["component"])) == {0, 1, 2, 3, 4}       # aggregates too
     md = truth.metadata
     assert md["excitation"]["colour_per_frame"][:4] == [1, 2, 1, 2]
     assert md["states"]["0"] == "walking" and set(md["tracks"]) == {"filaments", "tubes"}
     assert "haze" not in md["molecules"] or not md["molecules"]["haze"]
     from smappy.io.tiff import open_stack
+    assert md["cell_outline"]["radius_nm"] == 15000.0
+    assert md["lit_discs_um"]["colour_1"] == pytest.approx(14.35)
     source = open_stack(result.written)
-    assert source.shape == (237, 474)
-    assert next(iter(source.frames(chunk=2)))[1].shape == (2, 237, 474)
+    assert source.shape == (300, 600)
+    assert next(iter(source.frames(chunk=2)))[1].shape == (2, 300, 600)
 
 
 def test_a_mirrored_split_fitted_by_halves_and_overlaid_gives_back_the_truth(tmp_path):
@@ -398,3 +400,90 @@ def test_frames_of_a_colour_are_counted_from_the_first_frame():
     np.testing.assert_array_equal(excited_before(lasers, 6, [1, 1, 2, 2], [0, 4, 1, 5]),
                                   [0, 2, 0, 2])
     np.testing.assert_array_equal(excited_before(None, 6, [1, 2], [3, 5]), [3, 5])
+
+
+def test_a_cells_outline_has_its_area_and_cuts_the_tracks_where_it_ends():
+    from smappy.simulate.cell import Footprint
+    cell = CellSettings(footprint_um=6.0, roughness=0.15)
+    fp = Footprint.of(cell, 20000.0, seed=3)
+    xx, yy = np.meshgrid(np.arange(0, 20000, 20.0) + 10, np.arange(0, 20000, 20.0) + 10)
+    counted = fp.inside(xx, yy).sum() * 0.02 ** 2                   # um^2
+    assert fp.area_um2() == pytest.approx(counted, rel=0.01)
+    theta = np.linspace(0, 2 * np.pi, 1000)
+    assert np.std(fp.edge(theta)) / fp.radius == pytest.approx(0.15, rel=0.05)
+    paths = make_paths(CellSettings(filaments=10), 20000.0, np.random.default_rng(1))
+    pieces = fp.clip(paths["filaments"])
+    assert pieces and all(fp.inside(p[:, 0], p[:, 1]).all() for p in pieces)
+    # no outline: everything inside, the field's area
+    whole = Footprint.of(CellSettings(), 20000.0, seed=3)
+    assert whole.everywhere and whole.area_um2() == pytest.approx(400.0)
+
+
+def test_molecules_live_in_the_cell_at_its_density_and_only_its_lit_disc_shines():
+    from smappy.simulate.cell import footprint_of
+    s = scene(molecules(motion="stuck", track="plane", density=1.0), n_frames=4,
+              cell=CellSettings(footprint_um=6.0, roughness=0.1),
+              acquisition=AcquisitionSettings(disc_1_um=4.0, disc_edge_um=0.0))
+    truth = ground_truth(s)
+    fp = footprint_of(s)
+    xy = truth.positions()
+    assert fp.inside(xy[:, 0], xy[:, 1]).all()
+    # lit only within 4 um of the centre, though the cell reaches 6
+    assert np.hypot(xy[:, 0] - 10000, xy[:, 1] - 10000).max() <= 4000
+    per_frame = np.bincount(truth.emission.frame).mean()
+    lit_area = np.pi * 4.0 ** 2
+    assert per_frame == pytest.approx(1.0 * lit_area, rel=0.15)
+
+
+def test_each_half_shows_its_cell_its_outside_and_the_other_lasers_glow():
+    from smappy.simulate.camera import render
+    from smappy.simulate.source import dual_of
+    s = scene(molecules(density=0.0), n_frames=6, alternating=True, output="camera",
+              background=400.0, cell=CellSettings(footprint_um=6.0, roughness=0.0),
+              optics=OpticsSettings(pixelsize_nm=100.0),
+              camera=CameraOutputSettings(size_px=200, split=True, conversion=1.0,
+                                          offset=100.0, read_noise=0.0,
+                                          split_arrangement="right-left mirrored"))
+    a = s.acquisition
+    a.background_2, a.outside_1, a.outside_2, a.off_1, a.off_2 = 20.0, 100.0, 5.0, 8.0, 60.0
+    a.disc_1_um, a.disc_2_um, a.background_fading_frames = 8.0, 4.0, 10.0
+    frames = render(ground_truth(s), dual=dual_of(s)).astype(float) - 100.0
+    left, right = frames[:, :, :200], frames[:, :, 200:]
+    centre, corner = np.s_[95:105, 95:105], np.s_[0:10, 0:10]
+    # colour 1's frames (even): its cell lit, the outside at its level, the right half glowing
+    assert left[0][centre].mean() == pytest.approx(400, rel=0.05)
+    assert left[0][corner].mean() == pytest.approx(100, rel=0.1)
+    assert right[0].mean() == pytest.approx(60, rel=0.05)
+    # colour 2's frames (odd): its smaller disc (4 um) inside the cell (6 um)
+    assert right[1][centre].mean() == pytest.approx(5 + (20 - 5) * np.exp(-0 / 10.0), rel=0.15)
+    ring = np.hypot(*np.mgrid[-100:100, -100:100]) 
+    between = (ring > 50) & (ring < 58)                     # outside colour 2's disc, in the cell
+    assert right[1][between[:, ::-1]].mean() == pytest.approx(5, abs=1.5)
+    assert left[1].mean() == pytest.approx(8, rel=0.1)
+    # the cell's part fades with its laser's frames: after two, by exp(-2/10)
+    assert left[4][centre].mean() - 100 == pytest.approx(300 * np.exp(-2 / 10.0), rel=0.06)
+
+
+def test_a_sized_molecule_is_its_spot_widened_by_its_extent():
+    from smappy.simulate.camera import render
+    s = scene(molecules(motion="stuck", track="plane", density=0.03, size_nm=300.0,
+                        size_spread=0.0, photons_1=200000.0, photons_cv=0.0,
+                        detach_paused_rate_s=0.0),
+              n_frames=1, output="camera", background=0.0,
+              optics=OpticsSettings(pixelsize_nm=100.0, sigma_nm=120.0),
+              camera=CameraOutputSettings(size_px=200, conversion=1.0, offset=100.0,
+                                          read_noise=0.0))
+    truth = ground_truth(s)
+    assert len(truth.emission) >= 1 and np.allclose(truth.extent_nm, 300.0)
+    image = render(truth)[0].astype(float) - 100.0
+    at = truth.positions()[:, :2] / 100.0
+    apart = np.hypot(at[:, None, 0] - at[None, :, 0], at[:, None, 1] - at[None, :, 1])
+    np.fill_diagonal(apart, np.inf)
+    room = np.minimum(np.minimum(at, 199 - at).min(axis=1), apart.min(axis=1) / 2)
+    x, y = at[np.argmax(room)]                       # the one farthest from edges and others
+    assert room.max() > 15
+    yy, xx = np.mgrid[0:200, 0:200]
+    near = np.hypot(xx - x, yy - y) < 15
+    w = image * near
+    var = (w * (xx - x) ** 2).sum() / w.sum() * 100.0 ** 2        # nm^2, per axis
+    assert np.sqrt(var) == pytest.approx(np.sqrt(120.0 ** 2 + 300.0 ** 2 + 100.0 ** 2 / 12), rel=0.05)

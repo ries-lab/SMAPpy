@@ -258,19 +258,26 @@ class MoleculeTruth:
     dyes: np.ndarray               # (n_fluorophores, 2): its molecule's dyes of each colour
     table: Dict[str, list] = field(default_factory=dict)   # per molecule seen
     n_molecules: int = 0
+    extent: np.ndarray = None      # each emission row's size (`MoleculeSettings.size_nm`), nm
 
 
 def molecule_component(c: ComponentSettings, field_nm: float, n_frames: int,
                        frame_time_ms: float, acquisition: AcquisitionSettings,
                        cell: CellSettings, paths: Dict[str, List[np.ndarray]],
-                       rng) -> MoleculeTruth:
-    """Every molecule of component ``c`` over the movie (see the module)."""
+                       rng, footprint=None) -> MoleculeTruth:
+    """Every molecule of component ``c`` over the movie (see the module);
+    ``footprint`` (`cell.Footprint`) the cell's outline, if it has one."""
+    from .cell import Footprint
+    from .cell import lit as laser_share
+    if footprint is None:
+        footprint = Footprint.of(None, field_nm, 0)          # no outline: the whole field
     m = c.molecules
     k = int(acquisition.blur_steps)
     frame_s = frame_time_ms / 1000.0
     dt = frame_s / k                                        # s per blur step
     total_s = n_frames * frame_s
-    present = c.structure.density_um2 * (field_nm / 1000.0) ** 2
+    # per um^2 of the cell, which is the field without an outline
+    present = c.structure.density_um2 * footprint.area_um2()
     life = mean_bound_s(m)
     walker = m.motion == "walking"
 
@@ -305,7 +312,7 @@ def molecule_component(c: ComponentSettings, field_nm: float, n_frames: int,
         # in the cytosol anywhere in the cell, else on the basal membrane
         z = (cell.coverslip_nm + rng.uniform(0, cell.thickness_nm, n) if cytosolic
              else np.full(n, cell.coverslip_nm))
-        start = np.column_stack([rng.uniform(0, field_nm, (n, 2)), z])
+        start = np.column_stack([footprint.random_points(n, rng), z])
     heading = rng.uniform(0, 2 * np.pi, n)                 # a walker off any track
 
     seen = n_dye.sum(axis=1) > 0
@@ -376,7 +383,9 @@ def molecule_component(c: ComponentSettings, field_nm: float, n_frames: int,
     blur[group, within] = (xy - mean[group]).astype(np.float32)
     g_mol = sm[change]
     g_frame = frame[change]
-    g_bound = steps_in / k
+    # the share of the frame it was bound, and inside the cell (a cytosolic one
+    # may wander out of it: there is no cytosol there)
+    g_bound = steps_in / k * footprint.inside(mean[:, 0], mean[:, 1])
 
     # each dye: its molecule's frames, those its laser lights, until it bleaches
     dye_mol, dye_site = np.nonzero(colour * seen[:, None])
@@ -403,7 +412,11 @@ def molecule_component(c: ComponentSettings, field_nm: float, n_frames: int,
     dye, g = dye[alive], g[alive]
     brightness = _gamma(np.where(dye_colour == 1, m.photons_1, m.photons_2),
                         m.photons_cv, rng)
-    photons = brightness[dye] * g_bound[g]
+    # what its laser gives it where it is: nothing outside the lit disc
+    photons = brightness[dye] * g_bound[g] * laser_share(acquisition, dye_colour[dye],
+                                                         mean[g, 0], mean[g, 1], field_nm)
+    shown = photons > 0
+    dye, g, photons = dye[shown], g[shown], photons[shown]
 
     order = np.argsort(g_frame[g], kind="stable")
     dye, g, photons = dye[order], g[order], photons[order]
@@ -429,8 +442,12 @@ def molecule_component(c: ComponentSettings, field_nm: float, n_frames: int,
                  "speed_nm_s": speed[ids].round(1).tolist(),
                  "track": track[ids].tolist(),
                  "n_dye1": n_dye[ids, 0].tolist(), "n_dye2": n_dye[ids, 1].tolist()}
+    size = (_lognormal(m.size_nm, m.size_spread, n, rng) if m.size_nm > 0 else np.zeros(n))
+    if m.size_nm > 0 and table:
+        table["size_nm"] = size[ids].round(1).tolist()
     return MoleculeTruth(fluorophores, blinks, emission, (displacement, g_state[g]),
-                         blur[g], g_mol[g].astype(np.int64), n_dye[dye_mol], table, n)
+                         blur[g], g_mol[g].astype(np.int64), n_dye[dye_mol], table, n,
+                         size[g_mol[g]])
 
 
 def excited_before(lasers, n_frames: int, colour, frame) -> np.ndarray:
@@ -450,6 +467,14 @@ def _reflect(arc, length):
     span = np.maximum(length, 1e-9)
     folded = np.mod(arc, 2 * span)
     return np.where(folded > span, 2 * span - folded, folded)
+
+
+def _lognormal(mean: float, cv: float, n: int, rng) -> np.ndarray:
+    """``n`` sizes of this mean and coefficient of variation."""
+    if cv <= 0:
+        return np.full(n, float(mean))
+    s2 = np.log1p(cv ** 2)
+    return rng.lognormal(np.log(mean) - s2 / 2, np.sqrt(s2), n)
 
 
 def _gamma(mean, cv: float, rng) -> np.ndarray:

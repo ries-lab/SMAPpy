@@ -193,19 +193,24 @@ def scene_truth(scene: SceneSettings):
     on = active(scene)
     acquisition = getattr(scene, "acquisition", None)
     lasers = acquisition.lasers(scene.n_frames) if acquisition is not None else None
-    paths = None
+    paths = footprint = None
     if any(c.structure.kind == "molecules" for c in on):
+        from .cell import footprint_of
         from .molecules import make_paths
-        # their own generator, so the tracks are the same whichever components use them
-        paths = make_paths(scene.cell, scene.field_um * 1000.0,
-                           np.random.default_rng([scene.seed, 7]))
+        footprint = footprint_of(scene)
+        # their own generator, so the tracks are the same whichever components use
+        # them; cut where the cell ends
+        paths = {kind: footprint.clip(curves) for kind, curves in
+                 make_paths(scene.cell, scene.field_um * 1000.0,
+                            np.random.default_rng([scene.seed, 7])).items()}
     molecules = {}
     for index, c in enumerate(on):
         k = scene.components.index(c)
         if c.structure.kind == "molecules":
             from .molecules import molecule_component
             got = molecule_component(c, scene.field_um * 1000.0, scene.n_frames,
-                                     scene.frame_time_ms, acquisition, scene.cell, paths, rng)
+                                     scene.frame_time_ms, acquisition, scene.cell, paths, rng,
+                                     footprint)
             got.fluorophores.component = np.full(len(got.fluorophores), k, np.int32)
             parts.append((got.fluorophores, got.blinks, got.emission, got.motion, got))
             molecules[c.name] = got.table
@@ -245,7 +250,7 @@ def scene_truth(scene: SceneSettings):
                         None if one and not poses else next(iter(poses.values())) if one else poses,
                         displacement, state)
     if extra is not None:
-        truth.blur_nm, truth.track_id, truth.dyes = extra
+        truth.blur_nm, truth.track_id, truth.dyes, truth.extent_nm = extra
         truth.molecules = molecules
         truth.paths = paths
     truth.lasers = lasers
@@ -262,7 +267,7 @@ def _merge_molecules(parts):
         return None
     k = max(p[4].blur.shape[1] for p in parts if p[4] is not None)
     n_fl = sum(len(p[0]) for p in parts)
-    blur, track, dyes, frames = [], [], [], []
+    blur, track, dyes, frames, extent = [], [], [], [], []
     owner_base = molecule_base = 0
     for fl, bl, em, mv, got in parts:
         frames.append(em.frame)
@@ -272,17 +277,19 @@ def _merge_molecules(parts):
             track.append(np.where(mv[1] >= 0, em.owner + owner_base + 1, -1) if moving
                          else np.full(len(em), -1))
             dyes.append(np.zeros((len(fl), 2), np.int64))
+            extent.append(np.zeros(len(em)))
         else:
             blur.append(got.blur)
             track.append(got.molecule + n_fl + molecule_base + 1)
             dyes.append(got.dyes)
+            extent.append(got.extent)
             molecule_base += got.n_molecules
         owner_base += len(fl)
     order = np.argsort(np.concatenate(frames), kind="stable")   # as `_merge` sorts
     if len(parts) == 1:
         order = np.arange(len(order))
     return (np.concatenate(blur)[order], np.concatenate(track)[order].astype(np.int64),
-            np.concatenate(dyes))
+            np.concatenate(dyes), np.concatenate(extent)[order])
 
 
 def _merge(parts, n_frames):

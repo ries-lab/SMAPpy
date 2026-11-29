@@ -407,6 +407,11 @@ class MoleculeSettings:
                                    beside=True,
                                    help="the mean number of frames a dye is excited in "
                                         "before it bleaches")
+    size_nm: float = param(0.0, label="size", unit="nm", min=0,
+                           help="a vesicle's or an aggregate's extent: its spot the PSF "
+                                "widened by a Gaussian of this width; 0: a single molecule")
+    size_spread: float = param(0.5, label="spread", min=0, beside=True, advanced=True,
+                               help="between molecules, as a share of the size (log-normal)")
     ratio_1: float = param(0.0, label="split ratio, colour 1", min=0, max=1, advanced=True,
                            help="split camera: the fraction of colour 1's light in the "
                                 "second half (bleed-through)")
@@ -484,6 +489,32 @@ class AcquisitionSettings:
                                              "density; 0: flat")
     background_scale_um: float = param(5.0, label="over", unit="µm", min=0.1, beside=True,
                                        help="the size of the map's patches")
+    background_fading_frames: float = param(0.0, label="background fades over",
+                                            unit="frames", min=0,
+                                            help="the cell's background above the outside level "
+                                                 "falls as exp(-n / this), n the frames of its "
+                                                 "laser so far -- autofluorescence and unbound dye "
+                                                 "bleaching; 0: constant")
+    disc_1_um: float = param(0.0, label="lit disc, colour 1", unit="µm", min=0,
+                             help="camera frames: the radius of the disc colour 1's laser lights, "
+                                  "about the field's centre -- the field stop; outside it nothing "
+                                  "is excited; 0: the whole field")
+    disc_2_um: float = param(0.0, label="lit disc, colour 2", unit="µm", min=0,
+                             help="the radius of the disc colour 2's laser lights; 0: the whole "
+                                  "field")
+    disc_edge_um: float = param(0.5, label="disc edge", unit="µm", min=0, advanced=True,
+                                help="how far the lit disc's edge is blurred (a Gaussian's "
+                                     "width)")
+    outside_1: float = param(0.0, label="outside, colour 1", unit="photons/px", min=0,
+                             help="in colour 1's half, while its laser is on, outside the lit "
+                                  "disc or the cell: stray excitation")
+    outside_2: float = param(0.0, label="outside, colour 2", unit="photons/px", min=0,
+                             help="the same in colour 2's half")
+    off_1: float = param(0.0, label="other laser, colour 1", unit="photons/px", min=0,
+                         help="alternating: in colour 1's half while another colour's laser is "
+                              "on -- its glow leaking through the filter")
+    off_2: float = param(0.0, label="other laser, colour 2", unit="photons/px", min=0,
+                         help="the same in colour 2's half")
     blur_steps: int = param(10, label="blur steps", min=1, max=100,
                             help="molecules: each frame's exposure cut into this many "
                                  "steps, the spot drawn at each -- the motion blur")
@@ -512,6 +543,13 @@ class CellSettings:
     thickness_nm: float = param(3000.0, label="thickness", unit="nm", min=0,
                                 help="the cell's height above the coverslip: the "
                                      "cytosolic molecules diffuse within it")
+    footprint_um: float = param(0.0, label="cell radius", unit="µm", min=0,
+                                help="the cell's outline about the field's centre, of this mean "
+                                     "radius: molecules, filaments and tubes only inside it, and "
+                                     "its background only there; 0: the cell fills the field")
+    roughness: float = param(0.2, label="roughness", min=0, max=0.6, beside=True,
+                             help="how far the outline wanders from a circle, as a share of the "
+                                  "radius, in a few smooth lobes")
     filaments: int = param(30, label="filaments", min=0,
                            help="how many cross the field")
     filament_persistence_um: float = param(10.0, label="persistence", unit="µm",

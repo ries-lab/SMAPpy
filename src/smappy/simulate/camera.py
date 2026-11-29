@@ -65,41 +65,45 @@ def render(truth, start: int = 0, stop: Optional[int] = None,
         height, width = frame_size(fourpi[1])
     out = np.empty((max(stop - start, 0), height, width), np.uint16)
     background = frame_backgrounds(s)
-    halves = half_backgrounds(s)
-    varies = background_map(s, layout) if fourpi is None else None
+    plan = background_plan(s, layout) if fourpi is None else None
     em = truth.emission
     xyz = truth.positions()
     blur = getattr(truth, "blur_nm", None)
+    extent = getattr(truth, "extent_nm", None)
+    if extent is not None and not extent.any():
+        extent = None
     for a in range(start, stop, chunk):
         b = min(a + chunk, stop)
         lo, hi = np.searchsorted(em.frame, [a, b])
         image = np.empty((b - a, height, width))
-        if halves is None:
+        if plan is None:
             image[:] = background[a:b, None, None]
         else:
-            _fill_halves(image, halves[a:b], s, layout)
-        if varies is not None:
-            image *= varies
+            _fill_background(image, plan, a, b)
         rows = np.arange(lo, hi)
         if blur is not None and hi > lo:
             # a molecule that moved within the exposure is drawn at each step of it --
             # or, where the smear is small beside its spot (out of focus), as that
-            # spot widened by the smear's variance, which is all the steps would add
+            # spot widened by the smear's variance, which is all the steps would add;
+            # a sized one (a vesicle) widened by its extent too
+            sized = extent[lo:hi] ** 2 if extent is not None else np.zeros(hi - lo)
             smear = blur[lo:hi].astype(float)
             moved = np.nanmax(np.abs(smear), axis=(1, 2), initial=0.0) > 0.5
             spread = np.nan_to_num(np.nanvar(smear[:, :, :2], axis=1)) if moved.any() \
                 else np.zeros((hi - lo, 2))
             width = spot_sigma(xyz[rows, 2], s.optics)
             steps = moved & (spread.sum(axis=1) > 0.25 * width ** 2)
-            smooth = moved & ~steps
+            smooth = (moved & ~steps) | (~moved & (sized > 0))
             spots = _blur_spots(rows[steps], em, xyz, blur)
             if len(spots[0]):
-                _draw_rows(image, s, truth, layout, dual, fourpi, a, *spots, smooth=True)
+                own = sized[spots[0] - lo]
+                _draw_rows(image, s, truth, layout, dual, fourpi, a, *spots, smooth=True,
+                           spread=np.column_stack([own, own]) if own.any() else None)
             if smooth.any():
                 _draw_rows(image, s, truth, layout, dual, fourpi, a, rows[smooth],
                            xyz[rows[smooth]], em.photons[rows[smooth]], smooth=True,
-                           spread=spread[smooth])
-            rows = rows[~moved]
+                           spread=spread[smooth] + sized[smooth, None])
+            rows = rows[~(moved | (sized > 0))]
         if len(rows):
             _draw_rows(image, s, truth, layout, dual, fourpi, a, rows, xyz[rows],
                        em.photons[rows])
@@ -160,43 +164,119 @@ def _blur_spots(rows, em, xyz, blur):
     return rows[row_of], at, em.photons[rows[row_of]] / n_bound[row_of]
 
 
-def half_backgrounds(s) -> Optional[np.ndarray]:
-    """Each colour's background per frame, (n_frames, 2) photons per pixel,
-    the colour's whole background while its laser is on and none while
-    another's is -- or None for the one flat background of every frame, which
-    is what a scene with simultaneous excitation and no second background
-    has (`AcquisitionSettings`)."""
-    from .kinetics import draw
-    acquisition = getattr(s, "acquisition", None)
-    if acquisition is None or (acquisition.excitation != "alternating"
-                               and acquisition.background_2 is None):
+def background_plan(s, layout=None) -> Optional[dict]:
+    """How every frame's background is drawn, or None for the one flat level
+    of each frame (`frame_backgrounds`) -- a scene that sets none of what
+    follows, as every scene before molecules did.
+
+    Per colour (`AcquisitionSettings`): its level in each frame (the scene's
+    *background* for colour 1, *background, colour 2* for colour 2), the part
+    above *outside* fading with the frames its laser has lit so far
+    (*background fades over*); a map, 0 to 1, of where its laser lights the
+    cell -- the cell's outline (`cell.Footprint`), the lit disc and the
+    varying background multiplied (`lit_maps`); and on a split camera the half
+    it is in.  A pixel of a colour's half is ``outside + (level - outside) x
+    map`` while its laser is on and *off* while another's is; one camera shows
+    the colour whose laser is on (colour 1's with all on).
+    """
+    from .cell import footprint_of
+    a = getattr(s, "acquisition", None)
+    if a is None:
         return None
+    maps = lit_maps(s, layout)
+    fp = footprint_of(s)
+    plain = (maps is None and a.excitation != "alternating" and a.background_2 is None
+             and not (a.outside_1 or a.outside_2 or a.off_1 or a.off_2)
+             and not a.background_fading_frames and (fp is None or fp.everywhere))
+    if plain:
+        return None
+    from .kinetics import draw
+    from .molecules import excited_before
+    lasers = a.lasers(s.n_frames)
     first = frame_backgrounds(s)
-    level = s.background if acquisition.background_2 is None else acquisition.background_2
+    level = s.background if a.background_2 is None else a.background_2
     spread = s.background_std * level / s.background if s.background > 0 else s.background_std
     second = draw(level, spread, s.n_frames, np.random.default_rng([s.seed, 2, 2]))
-    lasers = acquisition.lasers(s.n_frames)
-    if lasers is not None:
-        first = np.where(lasers == 1, first, 0.0)
-        second = np.where(lasers == 2, second, 0.0)
-    return np.column_stack([first, second])
+    frames = np.arange(s.n_frames)
+    fade = np.ones((s.n_frames, 2))
+    if a.background_fading_frames > 0:
+        for c in (0, 1):
+            seen = excited_before(lasers, s.n_frames, np.full(s.n_frames, c + 1), frames)
+            fade[:, c] = np.exp(-seen / a.background_fading_frames)
+    shape = tuple(layout["shape"]) if layout is not None else (s.camera.size_px, s.camera.size_px)
+    if maps is None:
+        maps = [np.ones(shape), np.ones(shape)]
+    split = layout is not None and layout["splines"] is None
+    if split:
+        size = s.camera.size_px
+        main = np.zeros(shape, bool)
+        if shape[1] > shape[0]:
+            main[:, :size] = True                           # side by side, the main left
+        else:
+            main[:size] = True                              # one above the other, the main upper
+        halves = [main, ~main]
+    else:
+        halves = [np.ones(shape, bool)] * 2
+    return {"levels": np.column_stack([first, second]), "fade": fade, "lasers": lasers,
+            "outside": (a.outside_1, a.outside_2), "off": (a.off_1, a.off_2),
+            "maps": maps, "halves": halves, "split": split}
 
 
-def background_map(s, layout=None) -> Optional[np.ndarray]:
-    """How the background varies over the frame, (height, width), mean 1 --
-    or None while it is flat (*background varies by* 0): a smooth random
-    field, white noise blurred over *over* and made log-normal,
-    ``exp(v f - v^2 / 2)`` with ``f`` of unit spread, so it is positive and
-    its mean is 1 whatever ``v``.  Drawn on the sample's grid (one camera, or
-    the main half) and, on a split camera, read in the second half through
-    the map between them, so both colours see the same cell, mirrored where
-    the second half is.  Flat on a split camera with a calibration of its own."""
-    from scipy.ndimage import gaussian_filter, map_coordinates
+def _fill_background(image, plan, a, b) -> None:
+    """A block of frames' backgrounds, as `background_plan` says."""
+    lasers = plan["lasers"]
+    for c in (0, 1):
+        half = plan["halves"][c]
+        if lasers is None:
+            # all lasers on: a split camera shows each half's own; one camera colour 1's
+            on = np.ones(b - a, bool) if (plan["split"] or c == 0) else np.zeros(b - a, bool)
+        else:
+            on = lasers[a:b] == c + 1
+        if not plan["split"] and not on.any():
+            continue
+        outside = plan["outside"][c]
+        level = outside + (plan["levels"][a:b, c] - outside) * plan["fade"][a:b, c]
+        lit = outside + (level[:, None] - outside) * plan["maps"][c][half][None]
+        if plan["split"]:
+            image[:, half] = np.where(on[:, None], lit, plan["off"][c])
+        else:
+            image[on] = lit[on].reshape((int(on.sum()),) + image.shape[1:])
+
+
+def lit_maps(s, layout=None) -> Optional[list]:
+    """Per colour, where its laser lights the cell, 0 to 1, over the whole
+    frame: the cell's outline (a pixel's share inside it), the colour's lit
+    disc and the varying background (`background_map`'s field) multiplied --
+    drawn on the sample's grid and, on a split camera, read in the second half
+    through the map between them.  None when all three are flat, and on a split
+    camera with a calibration of its own."""
+    from .cell import disc, disc_radius, footprint_of
+    a = getattr(s, "acquisition", None)
+    fp = footprint_of(s)
+    variation = _variation(s)
+    discs = [disc_radius(a, c) for c in (1, 2)]
+    if variation is None and (fp is None or fp.everywhere) and not any(discs):
+        return None
+    if layout is not None and layout["splines"] is not None:
+        return None
+    size = s.camera.size_px
+    pixel = s.optics.pixelsize_nm
+    yy, xx = (np.mgrid[0:size, 0:size] * pixel).astype(float)
+    field = s.field_um * 1000.0
+    base = np.ones((size, size)) if variation is None else variation
+    if fp is not None and not fp.everywhere:
+        base = base * fp.cover(xx, yy, pixel)
+    edge = getattr(a, "disc_edge_um", 0.0)
+    return [_on_frame(base * disc(xx, yy, discs[c], edge, field), s, layout) for c in (0, 1)]
+
+
+def _variation(s) -> Optional[np.ndarray]:
+    """The varying background on the sample's grid, mean 1 (`background_map`),
+    or None while it is flat."""
+    from scipy.ndimage import gaussian_filter
     acquisition = getattr(s, "acquisition", None)
     v = getattr(acquisition, "background_variation", 0.0)
     if acquisition is None or v <= 0:
-        return None
-    if layout is not None and layout["splines"] is not None:
         return None
     size = s.camera.size_px
     rng = np.random.default_rng([s.seed, 9])
@@ -204,9 +284,17 @@ def background_map(s, layout=None) -> Optional[np.ndarray]:
                             acquisition.background_scale_um * 1000.0 / s.optics.pixelsize_nm,
                             mode="wrap")
     field = (field - field.mean()) / max(field.std(), 1e-12)
-    sample = np.exp(v * field - v ** 2 / 2)
+    return np.exp(v * field - v ** 2 / 2)
+
+
+def _on_frame(sample, s, layout) -> np.ndarray:
+    """A map on the sample's grid (the main half's pixels) laid on the whole
+    frame: itself on one camera; on a split camera beside (or above) itself
+    read through the map between the halves."""
+    from scipy.ndimage import map_coordinates
     if layout is None:
         return sample
+    size = s.camera.size_px
     across = layout["shape"][1] > layout["shape"][0]
     v_px, u_px = np.mgrid[0:size, 0:size].astype(float)
     chip = np.column_stack([u_px.ravel() + (size if across else 0),
@@ -218,21 +306,39 @@ def background_map(s, layout=None) -> Optional[np.ndarray]:
     return np.hstack([sample, second]) if across else np.vstack([sample, second])
 
 
-def _fill_halves(image, halves, s, layout) -> None:
-    """The colours' backgrounds into a block of frames: on a split camera
-    without a calibration of its own, each in its colour's half (colour 1's in
-    the main half); otherwise, on one camera, the two added."""
-    if layout is None or layout["splines"] is not None:
-        image[:] = halves.sum(axis=1)[:, None, None]
-        return
-    size = s.camera.size_px
-    main, second = halves[:, 0, None, None], halves[:, 1, None, None]
-    if layout["shape"][1] > layout["shape"][0]:             # side by side, the main left
-        image[:, :, :size] = main
-        image[:, :, size:] = second
-    else:                                                   # one above the other, the main upper
-        image[:, :size] = main
-        image[:, size:] = second
+def background_map(s, layout=None) -> Optional[np.ndarray]:
+    """How the background varies over the frame, (height, width), mean 1 --
+    or None while it is flat (*background varies by* 0): a smooth random
+    field, white noise blurred over *over* and made log-normal,
+    ``exp(v f - v^2 / 2)`` with ``f`` of unit spread, so it is positive and
+    its mean is 1 whatever ``v``.  Drawn on the sample's grid (one camera, or
+    the main half) and, on a split camera, read in the second half through
+    the map between them, so both colours see the same cell, mirrored where
+    the second half is.  Flat on a split camera with a calibration of its own."""
+    sample = _variation(s)
+    if sample is None or (layout is not None and layout["splines"] is not None):
+        return None
+    return _on_frame(sample, s, layout)
+
+
+def illumination_discs(s) -> list:
+    """Per colour, its lit disc on the chip: (centre (x, y) px, radius px) --
+    colour 1's in the main half, colour 2's where the map puts it in the
+    second (on one camera, both in the frame); a colour lit everywhere gets
+    the half's inscribed circle.  What an analysis keeps to, as it keeps to a
+    real movie's illuminated circle."""
+    from .cell import disc_radius
+    a = getattr(s, "acquisition", None)
+    pixel = s.optics.pixelsize_nm
+    centre = np.full(2, s.field_um * 1000.0 / 2 / pixel)
+    out = []
+    for c in (1, 2):
+        r = disc_radius(a, c) * 1000.0 / pixel or s.camera.size_px / 2
+        at = centre
+        if c == 2 and s.camera.split:
+            at = split_layout(s)["to_secondary"](centre[None])[0]
+        out.append((at, r))
+    return out
 
 
 def frame_backgrounds(s: SimulationSettings) -> np.ndarray:
