@@ -1,5 +1,7 @@
 """Single-particle tracking: linking localizations into tracks (`link`), how
-they move (`analysis`), and which column names them (`columns`).
+they move (`analysis`), each track cut into walks, pauses and diffusion
+(`processive`, imported where used), and which column names them
+(`columns`).
 
 A track is a region: ``track_id`` is an id column like ``cluster_id``, so
 every ``per_region`` plugin runs per track (`docs/regions.md`).
