@@ -47,9 +47,14 @@ pause starts where the walk or pause before it ended: the jump between the
 two, each fitted to the few localizations either side of the boundary, is
 paid as its chi^2 (`boundary_jumps`), and the start is two parameters fewer
 -- a soft continuity that keeps the search exact and O(n^2).
-A walk straight after a walk may not turn back (`MAX_TURN_DEG`).  Without
-these two, chains of short walks to and fro passed a random walk off as
-walking.
+A walk straight after a walk may not turn back (`MAX_TURN_DEG`).  On the
+kinesin simulation the continuity is what lets a walker's walks and pauses
+cost what one continuous path costs: without it 89 % of the walkers were
+found, with it 96 % (and 5.5 % of the tube diffusers rather than 3.7 %);
+the turn changes little there and is kept because a motor does not turn
+back without stopping.  What keeps diffusion from passing as walking is the
+diffusing kind itself: with walks and pauses alone -- SMAP's model,
+``diffusion=False`` -- 86 % of the diffusers had walks.
 
 **Spikes.**  A localization far off both its neighbours while they agree
 with each other (a mislinked spot, a fit gone wrong) is set aside before the
@@ -332,8 +337,7 @@ def boundary_jumps(t, x, y, w, kinds, min_len, max_turn_deg: float = MAX_TURN_DE
     them: only walks and pauses are held to a continuous path.  A walk
     straight after a walk may not turn by more than ``max_turn_deg`` (the
     windows' directions; infinite cost): a motor does not turn back
-    without stopping, and chains of short walks to and fro were how a
-    random walk passed for walking."""
+    without stopping."""
     T, n = t.shape
     K = len(kinds)
     J = np.zeros((T, n + 1, K, K))
@@ -481,8 +485,7 @@ def _segment_chunk(chunk, rr, rows, t_s, x_s, y_s, s2, q_grid, kinds, min_len, p
     if DIFFUSE in kinds:
         # along the track's long axis and across it: diffusion along a tube
         # is one-dimensional, and a model that expects it in both axes pays
-        # for the stillness across -- enough for lines to win (half of the
-        # simulation's tube diffusers were called walking)
+        # for the stillness across
         a = long_axis(x, y, w)[:, None]
         along = np.cos(a) * x + np.sin(a) * y
         across = -np.sin(a) * x + np.cos(a) * y
