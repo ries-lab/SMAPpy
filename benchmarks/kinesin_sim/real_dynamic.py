@@ -37,10 +37,13 @@ def dynamic_movie(movie, half_frames, out):
     left = photons[:, :, :w].mean(axis=(1, 2))
     gfp_parity = int(left[1::2].mean() > left[0::2].mean())
     dyn = np.empty_like(photons)
-    for x0, parity in ((0, gfp_parity), (w, 1 - gfp_parity)):
+    yy, xx = np.mgrid[0:frames.shape[1], 0:w]
+    for ch, (x0, parity) in enumerate(((0, gfp_parity), (w, 1 - gfp_parity))):
         own = photons[parity::2, :, x0:x0 + w]
         static = _running_median(own, int(half_frames), 1)
-        pedestal = float(np.median(static))
+        # the pedestal from inside the lit circle: most of a half is outside it
+        cx, cy, r = compare.CIRCLES[ch]
+        pedestal = float(np.median(static[:, np.hypot(xx + x0 - cx, yy - cy) <= r]))
         dyn[parity::2, :, x0:x0 + w] = own - static + pedestal
         dyn[1 - parity::2, :, x0:x0 + w] = pedestal
     tifffile.imwrite(str(out), (dyn / CONVERSION + OFFSET).astype(np.float32))

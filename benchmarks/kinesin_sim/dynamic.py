@@ -46,11 +46,13 @@ def dynamic_movie(recipe, half_frames, out):
     halves, _ = S._half_geometry(recipe)
     w = frames.shape[2] // 2
     dyn = np.empty_like(photons)
-    for ch, (parity, _, _) in enumerate(halves):
+    yy, xx = np.mgrid[0:frames.shape[1], 0:w]
+    for ch, (parity, centre, radius_px) in enumerate(halves):
         x0 = 0 if ch == 0 else w
         own = photons[parity::2, :, x0:x0 + w]
         static = _running_median(own, int(half_frames), 1)
-        pedestal = float(np.median(static))
+        # the pedestal from inside the lit circle, as for movie 6 (real_dynamic.py)
+        pedestal = float(np.median(static[:, np.hypot(xx + x0 - centre[0], yy - centre[1]) <= radius_px]))
         dyn[parity::2, :, x0:x0 + w] = own - static + pedestal
         dyn[1 - parity::2, :, x0:x0 + w] = pedestal
     tifffile.imwrite(str(out), (dyn / cam.conversion + cam.offset).astype(np.float32))
