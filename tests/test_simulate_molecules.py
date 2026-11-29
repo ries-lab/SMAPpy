@@ -357,3 +357,29 @@ def test_out_of_focus_a_spot_widens_as_a_gaussian_beam_and_keeps_its_photons():
     # off, as every simulation drew it before: the focus's width at any z
     flat = OpticsSettings(sigma_nm=120.0)
     np.testing.assert_allclose(spot_sigma(np.array([0.0, 900.0]), flat), [120.0, 120.0])
+
+
+def test_widefield_bleaches_the_pool_so_late_landers_are_dimmer_and_tirf_keeps_it_fresh():
+    """Widefield lights every dye from the first frame, bound or not: the
+    molecules landing late have lost dyes in the cytosol, and fewer are seen.
+    TIRF or HILO lights only the bound, so after the first few dwell times
+    (nothing was lit before frame 0) as many are seen at the end as midway."""
+    def seen(illumination):
+        s = scene(molecules(motion="stuck", track="plane", density=0.5,
+                            detach_paused_rate_s=2.0, bleach_frames_1=100.0),
+                  n_frames=400, acquisition=AcquisitionSettings(illumination=illumination))
+        counts = np.bincount(ground_truth(s).emission.frame, minlength=400)
+        return counts[180:220].mean(), counts[-40:].mean()
+    middle, last = seen("widefield")
+    # a molecule bound now has been lit, as a dye, for every frame so far
+    assert last / middle == pytest.approx(np.exp(-180 / 100), abs=0.04)
+    middle, last = seen("tirf")
+    assert last / middle == pytest.approx(1.0, abs=0.06)
+
+
+def test_frames_of_a_colour_are_counted_from_the_first_frame():
+    from smappy.simulate.molecules import excited_before
+    lasers = np.resize(np.array([1, 2], np.int32), 6)          # 1 2 1 2 1 2
+    np.testing.assert_array_equal(excited_before(lasers, 6, [1, 1, 2, 2], [0, 4, 1, 5]),
+                                  [0, 2, 0, 2])
+    np.testing.assert_array_equal(excited_before(None, 6, [1, 2], [3, 5]), [3, 5])

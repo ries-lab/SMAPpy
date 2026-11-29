@@ -33,7 +33,11 @@ of them (`MoleculeSettings`), drawn here instead of the structures' stages
   Each dye is a fluorophore of its colour at its molecule's place, as bright as
   a gamma draw makes it, and bleaches after a geometric number of the frames it
   was excited in (``bleach_frames``): with alternating excitation a dye is lit,
-  and bleaches, only in its laser's frames.  Two dyes of one colour are two
+  and bleaches, only in its laser's frames.  With *widefield* illumination
+  every dye in the cell is lit from the first frame, bound or not, so a
+  molecule that lands late has had its dyes lit in the cytosol, may have lost
+  them, and the labelling -- the dual-coloured share with it -- falls over the
+  movie; with *TIRF or HILO* only the bound are lit, and the pool stays fresh.  Two dyes of one colour are two
   spots on top of each other, twice as bright until one bleaches.
 
 In 3D, in a cell (`CellSettings`): a slab above the coverslip, z from the
@@ -384,7 +388,12 @@ def molecule_component(c: ComponentSettings, field_nm: float, n_frames: int,
         dye, g = dye[lit], g[lit]
     bleach = np.where(dye_colour == 1, m.bleach_frames_1, m.bleach_frames_2)
     lasting = rng.geometric(np.minimum(1.0, 1.0 / bleach))  # excited frames before it bleaches
-    nth = np.arange(len(dye)) - np.searchsorted(dye, dye)   # dye is sorted
+    if getattr(acquisition, "illumination", "widefield") == "widefield":
+        # lit since the first frame, bound or not: the frames of its colour so far
+        nth = excited_before(lasers, n_frames, dye_colour[dye], g_frame[g])
+    else:
+        # TIRF or HILO: lit only while bound, the frames it has shone in so far
+        nth = np.arange(len(dye)) - np.searchsorted(dye, dye)   # dye is sorted
     alive = nth < lasting[dye]
     dye, g = dye[alive], g[alive]
     brightness = _gamma(np.where(dye_colour == 1, m.photons_1, m.photons_2),
@@ -417,6 +426,18 @@ def molecule_component(c: ComponentSettings, field_nm: float, n_frames: int,
                  "n_dye1": n_dye[ids, 0].tolist(), "n_dye2": n_dye[ids, 1].tolist()}
     return MoleculeTruth(fluorophores, blinks, emission, (displacement, g_state[g]),
                          blur[g], g_mol[g].astype(np.int64), n_dye[dye_mol], table, n)
+
+
+def excited_before(lasers, n_frames: int, colour, frame) -> np.ndarray:
+    """How many frames before ``frame`` lit ``colour``: all of them with
+    simultaneous excitation (``lasers`` None), else those of its laser."""
+    if lasers is None:
+        return np.asarray(frame, np.int64)
+    counts = np.zeros((int(lasers.max()) + 2, n_frames + 1), np.int64)
+    for c in np.unique(lasers):
+        counts[c, 1:] = np.cumsum(lasers == c)
+    colour = np.minimum(np.asarray(colour), counts.shape[0] - 1)
+    return counts[colour, np.asarray(frame)]
 
 
 def _reflect(arc, length):

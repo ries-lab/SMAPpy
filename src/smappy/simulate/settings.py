@@ -460,6 +460,14 @@ class AcquisitionSettings:
                             help="simultaneous: every colour in every frame; alternating: "
                                  "one laser per frame, in the order below, a dye emitting "
                                  "and bleaching only in its laser's frames")
+    illumination: str = param("widefield", label="illumination",
+                              choices=(("widefield", "widefield: the whole cell"),
+                                       ("tirf", "TIRF or HILO: near the coverslip")),
+                              help="molecules: widefield lights every dye from the first "
+                                   "frame, bound or not, so one that lands late may have "
+                                   "bleached in the cytosol and the labelling falls over the "
+                                   "movie; TIRF or HILO lights a dye only while it is bound, "
+                                   "and the pool in the cell stays fresh")
     order: str = param("1 2", label="order",
                        help="alternating: the colours excited frame after frame, from "
                             "frame 0, repeated")

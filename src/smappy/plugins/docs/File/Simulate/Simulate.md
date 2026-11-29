@@ -496,7 +496,13 @@ which cannot tell them apart.
 colour 1 in frame 0, colour 2 in frame 1, and so on), as a microscope that
 switches its lasers does; a dye is then seen, and bleaches, only in its own
 laser's frames, and a structure component of that colour is seen only then
-too.  Each colour has its own background: the scene's *background* is colour
+too.  *illumination* says which dyes are lit: *widefield* lights the whole
+cell from the first frame, so a dye bleaches whether or not its molecule is
+bound, and one that lands late may come with its dyes already bleached in
+the cytosol -- the labelling, and the share of dual-coloured molecules,
+falls over the movie, at a rate the movie's overall fading shows.  *TIRF or
+HILO* lights only what is near the coverslip, here the bound molecules: the
+pool in the cell stays fresh and so does the labelling of those that land.  Each colour has its own background: the scene's *background* is colour
 1's, *background, colour 2* the other's.  On a split camera each lies in its
 colour's half, and with alternating excitation only while its laser is on.
 *background varies by* makes the background uneven over the field, the same
@@ -803,7 +809,15 @@ about a fifth of the molecules seen show both colours.
 
 ### components.molecules.bleach_frames_1
 Counted in the frames the dye is excited in: with alternating excitation a
-dye lasts twice as long in time as with simultaneous.
+dye lasts twice as long in time as with simultaneous.  With *widefield* illumination the count
+runs from the first frame for every dye in the cell, so this also sets how
+fast the whole movie fades: the share of a colour's light left after $n$ of
+its frames is $e^{-n / b}$ for this $b$.  The kinesin preset's 400 and 1400
+come from that fading in M5's movies, about a third and a tenth over 150
+frames of each colour.
+
+### acquisition.illumination
+Molecules only; structure components bleach by their own photophysics.
 
 ### acquisition.excitation
 The order may repeat a colour ("1 1 2") or leave one out ("1": colour 2
