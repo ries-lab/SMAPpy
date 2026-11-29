@@ -67,3 +67,38 @@ Far-red agrees; GFP does not: movie 6's GFP half has twice the passing localizat
 spots the simulation lacks (with the 13 px box they were rejected, so the calibration did not see them).  In the
 dynamic layer the real GFP background is half the simulation's: more of the real background is static.  GFP
 comparisons from the simulation need care until it is re-tuned; far-red ones hold better.
+
+## 5. Movies 1-7 (`real_movies.py`)
+
+Walkers per 100 um^2 (shuffled frames), dynamic layer N = 40, 7 px box, today's linker:
+
+| movie | usual cutoff GFP \| far-red | all cutoff-0.6 fits | admitted by the filter (n40, 4) |
+| --- | --- | --- | --- |
+| 1 | 9.6 (1.4) \| 5.2 (1.4) | 11.3 (2.6) \| 5.7 (1.2) | 15.5 (1.9) \| 6.5 (1.8) |
+| 2 | 10.0 (2.5) \| 2.8 (0.6) | 11.9 (3.7) \| 2.8 (0.6) | 13.3 (3.2) \| 3.6 (0.8) |
+| 3 | 0.8 (0.2) \| 15.7 (7.1) | 1.7 (0.5) \| 16.1 (8.7) | 17.6 (0.6) \| 16.1 (8.7) |
+| 4 | 2.3 (1.4) \| 8.9 (3.8) | 2.8 (1.5) \| 9.3 (4.2) | 14.5 (1.9) \| 10.5 (4.0) |
+| 5 | 3.6 (1.7) \| 7.1 (2.4) | 4.2 (2.6) \| 7.1 (2.8) | 13.8 (2.5) \| 9.1 (3.2) |
+| 6 | 33.5 (9.3) \| 24.0 (6.1) | 35.7 (12.4) \| 24.8 (6.7) | 54.7 (13.1) \| 30.9 (7.5) |
+| 7 | 20.6 (3.9) \| 15.5 (5.0) | 21.6 (5.9) \| 16.3 (5.7) | 35.2 (5.6) \| 20.0 (5.6) |
+
+The admission raises the GFP count in every movie with the chance count nearly unchanged; far-red a little.  In
+movies 3-5 the usual fits find almost no GFP walkers and the admitted ones 14-18: to be checked by eye before it is
+believed.  A blind kymograph test of movie 6 (16 walkers only the admission finds, 8 the usual fits find too,
+shuffled; `blind_kymo.py`, key beside the figure) is for judging by eye.
+
+## 6. A motion-aware linker (`motion_link.py`)
+
+Each track end predicts x and x + v dt (v from its last 6 points), cost = distance to the nearer prediction over
+the expected spread, all links of a frame chosen together.  In-focus recall (precision) against today's linker
+(memory 3) on the dynamic layer's usual fits:
+
+| | base1 | base2 | slow1 | movie 6 walkers (shuffled) |
+| --- | --- | --- | --- | --- |
+| today's linker | 0.27 \| 0.26 (0.63 \| 0.74) | 0.34 \| 0.23 (0.66 \| 0.67) | 0.19 \| 0.17 (0.36 \| 0.39) | 33.5 (9.3) \| 24.0 (6.1) |
+| motion, unlinked cost 9, memory 5 | 0.30 \| 0.28 (0.56 \| 0.69) | 0.36 \| 0.22 (0.61 \| 0.60) | 0.22 \| 0.23 (0.33 \| 0.43) | 55.6 (42.5) \| 45.4 (32.7) |
+| motion, unlinked cost 4, memory 5 | 0.27 \| 0.25 (0.72 \| 0.78) | 0.32 \| 0.21 (0.69 \| 0.69) | 0.16 \| 0.14 (0.32 \| 0.36) | 32.0 (6.8) \| 20.8 (3.0) |
+
+No clear gain.  Loose, the velocity prediction follows chance alignments through the clutter: on movie 6 it makes
+walkers from shuffled frames.  Strict, it gives today's count above chance with fewer chance walkers, and in the
+simulation higher precision for slightly lower recall.  The linker is not where walkers are lost now.

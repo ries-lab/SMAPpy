@@ -262,6 +262,8 @@ def score_half(locs, truth, ch, parity, centre, radius_px, h, track_ids=None, fi
         "detected": len(detected),
         "detected_kind": {kd: sum(d["kind"] == kd for d in detected) for kd in sorted(kinds)},
         "precision": sum(d["kind"] == "right" for d in detected) / max(len(detected), 1),
+        # walker tracks holding another molecule's fits too: swaps and mislinks
+        "impure_walker_tracks": sum(d["purity"] < 0.9 for d in detected),
         "tracks_per_called_walker": (sum(d["kind"] == "right" for d in detected)
                                      / max(stages["called"], 1)),
         "speed_ratio_median": (float(np.median([e["speed_fit_nm_s"] / e["speed_true_nm_s"]
