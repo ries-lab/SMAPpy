@@ -122,7 +122,7 @@ def score_half(locs, truth, ch, parity, centre, radius_px, h):
     keep = own & (g["xy_err_nm"] <= compare.FILTER["xy_err_nm"]) \
         & (g["logl_rel"] >= compare.FILTER["logl_rel"]) & (g["sigma_nm"] <= compare.FILTER["sigma_nm"])
     x, y, k = g["x_nm"][keep], g["y_nm"][keep], g["frame"][keep] // 2
-    tid, r, walk = compare.walkers(x, y, k)
+    _, r, walk = compare.walkers(x, y, k)
 
     # each passing fit's true spot
     # the truth is on the main half's chip: its disc there
@@ -225,8 +225,6 @@ def score_half(locs, truth, ch, parity, centre, radius_px, h):
     confusion = np.zeros((5, 3), int)
     np.add.at(confusion, (np.where(fit_state >= 0, fit_state, 4), pred), 1)
 
-    # what the rejected fits were
-    rx, ry = g["x_nm"][own & ~keep], g["y_nm"][own & ~keep]
     kinds = {d["kind"] for d in detected}
     n_frames = int(g["frame"].max() // 2 + 1)
     stages = {s: sum(v == s for v in stage.values()) for s in ("called", "linked", "located", "missed")}
@@ -300,7 +298,7 @@ def report(out):
 
 if __name__ == "__main__":
     recipe = Path(sys.argv[1])
-    cutoff = float(os.environ.get("CUTOFF", 1.2))
+    cutoff = float(os.environ.get("CUTOFF", "1.2"))
     tag = "" if cutoff == 1.2 else f"_c{cutoff:g}"
     if len(sys.argv) > 2:
         from smappy.io.formats import load
@@ -311,7 +309,6 @@ if __name__ == "__main__":
         locs = compare.fit(recipe, layout=("right-left mirrored", "left"), cutoff=cutoff)
         save(locs, str(recipe.parent / (recipe.name.split(".")[0] + f"{tag}.locs.hdf5")))
     out = score(recipe, locs)
-    json.dump({ch: {k: v for k, v in s.items() if k != "errors"} | {"errors": s["errors"]}
-               for ch, s in out.items()},
-              open(recipe.parent / (recipe.name.split(".")[0] + f"{tag}.score.json"), "w"), indent=1, default=float)
+    with open(recipe.parent / (recipe.name.split(".")[0] + f"{tag}.score.json"), "w") as fh:
+        json.dump(out, fh, indent=1, default=float)
     print(report(out))
