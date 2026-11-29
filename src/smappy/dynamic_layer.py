@@ -12,7 +12,8 @@ fitter sees a spot on the background it would have seen there, and its noise est
 the truth away from static spots.
 
 **The pedestal is a map, not a number** (`pedestal_map`): the static layer's median over time,
-then a median over 15 x 15 pixels, which a static spot (a few pixels across) does not move.  The
+then a median over 15 x 15 pixels, which a static spot (a few pixels across) does not move,
+smoothed by a Gaussian of 5 pixels.  The
 benchmarks first added one number, the median of the whole half; in movie 6 61 % of the GFP half
 lies outside the lit disc, so it was 223 photons where the disc's level is 508, and the fits
 inside the disc had a noise model 2.3 times too low (main's 72fa8cd4, measured with the disc's
@@ -183,7 +184,11 @@ def pedestal_map(static: np.ndarray, size_px: int = PEDESTAL_PX) -> np.ndarray:
     from scipy.ndimage import median_filter
     static = np.asarray(static, np.float32)
     level = np.median(static, axis=0) if static.ndim == 3 else static
-    return median_filter(level, size=int(size_px), mode="nearest").astype(np.float32)
+    from scipy.ndimage import gaussian_filter
+    # a median filter leaves plateaus with sharp steps between them, which the peak finder's
+    # difference of Gaussians answers with maxima of its own: smoothed over a third of the window
+    flat = median_filter(level, size=int(size_px), mode="nearest")
+    return gaussian_filter(flat, size_px / 3.0, mode="nearest").astype(np.float32)
 
 
 def layers(own: np.ndarray, half_frames: int = 40, every: int = 5,

@@ -99,12 +99,12 @@ def test_the_walking_test_passes_a_steady_walker_and_fails_a_diffuser_and_a_jump
 # ---------------------------------------------------------------------- a small simulation
 @pytest.fixture(scope="module")
 def movie(tmp_path_factory):
-    """The kinesin preset, small: 160 frames of two 128 px halves, written as a TIFF."""
+    """The kinesin preset, small: 160 frames of two 160 px halves, written as a TIFF."""
     from smappy.plugins import Context, settings_from
     from smappy.plugins.simulate import Simulate, SimulateSettings, preset_values
     values = preset_values(PRESET)
-    values.update({"n_frames": 160, "camera.size_px": 128, "field_um": 13.5,
-                   "cell.footprint_um": 7.0, "cell.filaments": 12, "cell.tubes": 20,
+    values.update({"n_frames": 160, "camera.size_px": 160, "field_um": 16.9,
+                   "cell.footprint_um": 10.0, "cell.filaments": 12, "cell.tubes": 20,
                    "acquisition.blur_steps": 2, "camera.tiff": True})
     s = settings_from(SimulateSettings, values)
     s.seed = 3
@@ -180,7 +180,7 @@ def test_the_dynamic_layer_finds_more_in_focus_walkers_than_a_raw_fit(movie):
     r_raw, n = _walker_recall(movie["truth"], raw.locs)
     r_dyn, _ = _walker_recall(movie["truth"], dynamic.locs)
     assert n > 200
-    assert r_dyn > 1.5 * r_raw, (r_raw, r_dyn)            # 0.09 against 0.18 when written
+    assert r_dyn > 1.5 * r_raw, (r_raw, r_dyn)            # 0.06 against 0.11 when written
     # a fit without the filter admits nothing
     assert not np.any(np.asarray(dynamic.locs["admitted"]))
 
@@ -213,9 +213,9 @@ def test_the_halves_are_overlaid_linked_per_colour_and_the_tracks_are_regions(fi
     channel = np.asarray(locs["channel"])
     assert set(np.unique(channel)) == {0, 1}
     assert np.array_equal(channel, np.asarray(locs["camera_channel"]))
-    # the second half moved onto the first: both colours within the first half's 128 px
+    # the second half moved onto the first: both colours within the first half's 160 px
     x = np.asarray(locs["x_nm"]) / 105.6
-    assert np.percentile(x[channel == 1], 99) < 135
+    assert np.percentile(x[channel == 1], 99) < 167
     track = np.asarray(locs["track_id"])
     tracked = track >= 0
     # a track holds one colour

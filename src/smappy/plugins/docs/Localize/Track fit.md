@@ -44,9 +44,11 @@ molecule) nor for a sparse movie of bright spots, where
 whole movie in memory and fits no live acquisition: the median at each frame
 needs the frames after it.
 
-On movie 6 of M5's dual-colour kinesin data it finds about 55 GFP and 31
-far-red walking tracks per 100 µm² of the lit field, against 34 and 24 with
-the dynamic layer alone and far fewer with a standard fit.  By eye, nearly
+On movie 6 of M5's dual-colour kinesin data it finds about 70 GFP and 28
+far-red walking tracks per 100 µm² of the lit field.  With the movie's frames
+shuffled -- every spot kept, no motion -- the same counting finds 25 and 4:
+chance alignments of spots that happen to line up.  What lies above that,
+about 45 and 24 walkers per 100 µm², is what the method adds to chance.  By eye, nearly
 all of the GFP walkers only the admitted dim fits find are walkers; in the
 far-red half about half of what the walking test calls a walker is not one
 -- that half needs a stricter test, a matter for later.
@@ -65,11 +67,11 @@ from smappy.pipeline import FitSettings, LocalizationEngine
 from smappy.plugins.fit import DetectionSettings, GaussianModelSettings
 from smappy.track_fit import TieredFinder, TrackOptions, fit_half
 values = preset_values("Kinesin tracking (two colours)")
-values.update({"n_frames": 140, "camera.size_px": 112, "field_um": 11.8, "cell.footprint_um": 6.0,
-               "cell.filaments": 10, "cell.tubes": 16, "acquisition.blur_steps": 2,
+values.update({"n_frames": 140, "camera.size_px": 160, "field_um": 16.9, "cell.footprint_um": 10.0,
+               "cell.filaments": 12, "cell.tubes": 20, "acquisition.blur_steps": 2,
                "camera.tiff": True})
 sim = settings_from(SimulateSettings, values)
-sim.seed = 5
+sim.seed = 3
 folder = Path(tempfile.mkdtemp())
 sim.camera.path = str(folder / "kinesin.sim.yaml")
 Simulate().run(Context(), sim)
@@ -120,7 +122,7 @@ would have seen there -- are the *dynamic layer*, which is fitted.  A molecule t
 bleaches while the median still holds it leaves a dark hole; the peak
 finder looks for bright spots and never fits a hole.
 
-```figure One own frame of the GFP half: as recorded, its static layer, and the dynamic layer that is fitted.  The circles are the walkers in focus at that moment (the simulation's truth): the static spots around them are gone from the dynamic layer.
+```figure One own frame of the GFP half: as recorded, its static layer, and the dynamic layer that is fitted -- the frame less the static layer, on the static layer's level without its spots.  The circles are the walkers in focus at that moment (the simulation's truth): the static spots around them are gone from the dynamic layer, the lit field's shape stays.
 k = len(gfp) // 2
 here = walk & (t["frame"] == own[0][k])
 fig.set_size_inches(7.5, 2.7)
@@ -131,6 +133,7 @@ for ax, image, title in zip(axes, (gfp[k], static[k], dynamic[k]), ("raw", "stat
     hi = np.percentile(image, 99.8) if title == "dynamic layer" else top
     ax.imshow(image, cmap="gray", vmin=lo, vmax=hi)
     ax.plot(t["x_nm"][here] / 105.6, t["y_nm"][here] / 105.6, "o", mfc="none", color="#e0453a", ms=9)
+    ax.set(xlim=(-0.5, image.shape[1] - 0.5), ylim=(image.shape[0] - 0.5, -0.5))
     ax.set_title(title, fontsize=9)
     ax.set_xticks([]); ax.set_yticks([])
 fig.tight_layout()
@@ -237,13 +240,19 @@ computed exactly at every 5th frame and the last, and linearly
 interpolated between: the exact median at every frame took 13 s per half of
 a 150-frame movie, the sampled one 2.5 s, and the static layer changes
 slowly.  The dynamic layer is $D_t = F_t - S_t + P$, with the pedestal $P$
-the static layer's median over time, median-filtered over 15 × 15 pixels:
-a static spot covers a few pixels and does not move it.  A single number --
+the static layer's median over time, median-filtered over 15 × 15 pixels
+and smoothed by a Gaussian of 5 pixels: a static spot covers a few pixels
+and does not move it, and the smoothing takes out the median filter's
+plateaus, which the peak finder would otherwise answer with maxima of their
+own -- in the simulations they cost two thirds of the walkers' fits.  A single number --
 the median of the whole half -- was tried first: where the lit disc covers
 only part of the half, as in M5's movies (61 % of the GFP half outside it),
 it lay far below the disc's level and the fit inside the disc got a noise
 model 2.3 times too low.  The map gives each pixel its surroundings' level,
-inside the disc, outside it and across its edge.  It is handed to the fit as camera counts again,
+inside the disc, outside it and across its edge.  On movie 6 the honest
+level lets more fits pass: about 70 GFP walkers per 100 µm² against 56 with
+the single number, and 25 against 12 on shuffled frames -- the same number
+above chance, with more chance alignments among the denser fits.  It is handed to the fit as camera counts again,
 $D_t / g + o$ with the camera's gain $g$ and offset $o$, so the fit's noise
 model is the usual one.  Under a static spot the noise is underestimated:
 the pedestal stands in for the static spot's shot noise.
