@@ -308,6 +308,10 @@ The **localization table** gains:
   over a `pair_id` shows both colours in
   [Track view](plugin:Analysis/Tracking/Track view).
 
+With two colours the table also keeps the pair counts beside their chance
+control, `track_pairs` in its metadata (together, co-moving, and the same by
+chance, with the shift), so a later step or a saved file has them.
+
 A **region table of the tracks**, *per track_id: Classify tracks*: `class`
 (the code above), `n_locs`, `span_s`, `sigma_nm` (the track's own
 precision), `walking_score`, `longest_walk_nm`, `walk_speed_nm_s` (the

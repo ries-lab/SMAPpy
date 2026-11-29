@@ -34,6 +34,8 @@ LABEL = "Classify tracks"
 #: and the metadata key naming the codes
 CLASS_COLUMN = "track_class"
 CLASS_NAMES = "track_classes"
+#: the metadata key of the pair counts and their chance control, two colours only
+PAIRS = "track_pairs"
 EXCITATION = (("auto", "auto"), ("every frame", "every frame"), ("alternating", "alternating"))
 #: the classes' colours in the figures: walker, stopped, diffusing, unclear, short, stuck
 HUES = {"walker": "#1f77b4", "stopped": "#ff7f0e", "diffusing": "#2ca02c",
@@ -295,6 +297,16 @@ class ClassifyTracks(Plugin):
             pair_table = pv
         out = Localizations(out_cols, dict(locs.metadata))
         out.metadata[CLASS_NAMES] = list(TC.CLASSES)
+        if pairs is not None:
+            # kept with the table, so a later step or a saved file has the chance beside the
+            # pairs (the tracking summary's dual share)
+            out.metadata[PAIRS] = {"together": len(pairs.ids),
+                                   "comoving": int(pairs.comoving.sum()),
+                                   "chance_together": len(chance.ids),
+                                   "chance_comoving": int(chance.comoving.sum()),
+                                   "chance_shift_nm": float(popts.chance_shift_nm)}
+        else:
+            out.metadata.pop(PAIRS, None)
         remember(out, CLASS_COLUMN, "", grouped="max")
         if "pair_id" in out_cols:
             remember(out, "pair_id", "", grouped="max")
@@ -351,9 +363,7 @@ class ClassifyTracks(Plugin):
                     for c in np.unique(track_colour).astype(int)}
         summary = {"counts": counts, "areas_um2": area, "area_from": area_how,
                    "pairs": None if pairs is None else
-                   {"together": len(pairs.ids), "comoving": int(pairs.comoving.sum()),
-                    "chance_together": len(chance.ids),
-                    "chance_comoving": int(chance.comoving.sum())},
+                   {k: v for k, v in out.metadata[PAIRS].items() if k != "chance_shift_nm"},
                    "timeline": timeline}
 
         def draw(figure):

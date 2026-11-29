@@ -159,6 +159,7 @@ def test_the_plugin_writes_classes_and_pairs_and_counts_per_lit_area():
     assert v["comoving"].tolist() == [1.0, 1.0, 0.0] and v["dual"].tolist() == v["comoving"].tolist()
     assert result.data["pairs"] == {"together": 1, "comoving": 1, "chance_together": 0,
                                     "chance_comoving": 0}
+    assert out.metadata["track_pairs"] == {**result.data["pairs"], "chance_shift_nm": 3000.0}
     assert result.data["areas_um2"] == {0: 100.0, 1: 50.0} and result.data["area_from"] == "lit"
     assert "track_id" in result.id_regions and "pair_id" in result.id_regions
     assert "own frames the fit's record" in result.text
