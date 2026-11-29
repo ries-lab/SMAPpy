@@ -102,3 +102,20 @@ the expected spread, all links of a frame chosen together.  In-focus recall (pre
 No clear gain.  Loose, the velocity prediction follows chance alignments through the clutter: on movie 6 it makes
 walkers from shuffled frames.  Strict, it gives today's count above chance with fewer chance walkers, and in the
 simulation higher precision for slightly lower recall.  The linker is not where walkers are lost now.
+
+## 7. The blind test on movie 6 (Jonas, by eye)
+
+24 kymographs (`blind_kymo.py`, seed 1; key `movie6_blind_key.json`), shown one at a time without fits.  W walker,
+P walker with a pause, S stuck, D diffusing, N nothing clear, ? unsure:
+
+| | GFP | far-red |
+| --- | --- | --- |
+| found only with the admitted dim fits (8 each) | 7 W, 1 ? | 3 W, 2 N, 1 D, 1 S, 1 ? |
+| found by the usual fits too (4 each) | 3 W, 1 P | 2 W, 2 N |
+
+In GFP the walkers only the admission finds are walkers (7 of 8), as are the usual ones: the ~20 more GFP walkers
+per 100 um^2 are real.  In far-red half of what either method calls a walker is not one, the admitted ones no better:
+the walking test is too lenient for the far-red half's low signal (~190 photons on ~15 background), and the
+shuffled-frame control does not show it.  Small numbers -- 8 and 4 per cell.  Jonas's remarks: several walkers
+pause at a start or end (2, 23), two run close together (5), some split or change brightness and speed (3, 19, 23),
+one may be out of focus (1).

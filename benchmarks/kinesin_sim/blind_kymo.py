@@ -55,6 +55,15 @@ if __name__ == "__main__":
         ax.set_xlabel("um", fontsize=8)
         ax.set_ylabel("s", fontsize=8)
         ax.tick_params(labelsize=7)
+        single, sax = plt.subplots(figsize=(5, 5))
+        sax.imshow(img, aspect="auto", cmap="gray", vmin=lo, vmax=hi, origin="upper",
+                   extent=(s[0] * PX / 1000, s[-1] * PX / 1000, ks[-1] * 0.1, ks[0] * 0.1))
+        sax.set_title(f"{number} ({('GFP', 'far-red')[ch]}): is it a walker?")
+        sax.set_xlabel("along the line (um)")
+        sax.set_ylabel("time (s), runs down")
+        single.tight_layout()
+        single.savefig(figure.parent / f"{figure.stem}_{number:02d}.png", dpi=110)
+        plt.close(single)
         key[number] = {"half": ("GFP", "far-red")[ch], "found by": kind, "fits": len(t),
                        "first_frame": int(table["frame"][t].min()),
                        "x_px": float(np.mean(table["x_nm"][t]) / PX),
