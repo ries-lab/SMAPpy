@@ -1,11 +1,13 @@
 # Kinesins in a cell on a widefield microscope with a split camera, aimed at
-# M5's dual-colour kinesin movies (50 ms frames, 640 and 488 nm in turn, a
+# M5's dual-colour kinesin movies (50 ms frames, 488 and 640 nm in turn, a
 # Fusion sCMOS of 105.6 nm pixels): walkers on microtubules that pause and
 # detach, molecules stuck on them, slow diffusion on ER-like tubes and a
-# haze of fast cytosolic molecules, each a dimer whose two sites carry the
-# far-red dye (colour 1, the left half), GFP (colour 2, the right half,
-# mirrored) or nothing.  Background, photons and bleaching from the fits of
-# those movies; in 3D, in a cell 2.5 um thick whose coverslip is 400 nm below
+# haze of fast cytosolic molecules, each a dimer whose two sites carry GFP
+# (colour 1, 488 nm, the left half), the far-red dye (colour 2, 640 nm, the
+# right half, mirrored) or nothing.  Each half's background and photons from
+# the fits of those movies -- the left half's high background is 488 nm
+# excitation's autofluorescence and haze -- GFP bleaching fast, the far-red
+# dye slowly; in 3D, in a cell 2.5 um thick whose coverslip is 400 nm below
 # the focus, spots widening out of focus, the background varying over the
 # field; the truth per localization in track_id_true and state_true.
 n_frames: 300
@@ -36,14 +38,18 @@ components:
     structure: {kind: molecules, density_um2: 0.02}
     molecules: {motion: walking, track: filaments, speed_um_s: 0.55, speed_std_um_s: 0.2,
                 pause_rate_s: 0.3, resume_rate_s: 1.0, detach_rate_s: 0.4,
-                detach_paused_rate_s: 0.4}
+                detach_paused_rate_s: 0.4,
+                bleach_frames_1: 20.0, bleach_frames_2: 60.0}
   - name: stuck
     structure: {kind: molecules, density_um2: 0.04}
-    molecules: {motion: stuck, track: filaments, detach_paused_rate_s: 0.2}
+    molecules: {motion: stuck, track: filaments, detach_paused_rate_s: 0.2,
+                bleach_frames_1: 20.0, bleach_frames_2: 60.0}
   - name: diffusing
     structure: {kind: molecules, density_um2: 0.03}
-    molecules: {motion: diffusing, track: tubes, d_um2_s: 0.05, detach_rate_s: 0.33}
+    molecules: {motion: diffusing, track: tubes, d_um2_s: 0.05, detach_rate_s: 0.33,
+                bleach_frames_1: 20.0, bleach_frames_2: 60.0}
   - name: haze
     structure: {kind: molecules, density_um2: 4.0}
     molecules: {motion: cytosolic, d_um2_s: 5.0, detach_rate_s: 0.5,
-                photons_1: 800.0, photons_2: 100.0}
+                photons_1: 800.0, photons_2: 100.0, bleach_frames_1: 20.0,
+                bleach_frames_2: 60.0}
