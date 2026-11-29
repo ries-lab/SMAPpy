@@ -263,8 +263,8 @@ def test_the_kinesin_preset_writes_the_truth_a_tracking_benchmark_reads(tmp_path
     assert md["cell_outline"]["radius_nm"] == 15000.0
     assert md["lit_discs_um"]["colour_1"] == pytest.approx(14.35)
     source = open_stack(result.written)
-    assert source.shape == (300, 600)
-    assert next(iter(source.frames(chunk=2)))[1].shape == (2, 300, 600)
+    assert source.shape == (390, 780)
+    assert next(iter(source.frames(chunk=2)))[1].shape == (2, 390, 780)
 
 
 def test_a_mirrored_split_fitted_by_halves_and_overlaid_gives_back_the_truth(tmp_path):

@@ -9,14 +9,20 @@
 # radius) on a cell a little larger; each half's level inside and outside it
 # and under the other laser, and the fading inside, measured from those movies
 # (benchmarks/kinesin_sim/measure_movies.py); the densities and brightnesses
-# set so a fit of the simulation and of movie 6 compare inside the discs
-# (benchmarks/kinesin_sim/compare.py).  In 3D, in a cell 2.5 um thick, the
+# set so a fit of the simulation and of movie 6 with a 7 px box compare
+# inside the discs, raw and less a running median
+# (benchmarks/kinesin_sim/gfp_tune.py).  Each half is 390 px square so that
+# the disc covers as much of it as in movie 6's 490 x 304 px halves (39 %
+# for GFP): the detector's dynamic cutoff is set by every local maximum of
+# the half, inside the disc and out.  Sites carry GFP more often than the
+# far-red dye (0.6 against 0.3), a protein tag against a dye's labelling.
+# In 3D, in a cell 2.5 um thick, the
 # whole cell lit (widefield); the truth per localization in track_id_true
 # and state_true.
 n_frames: 300
 frame_time_ms: 50.0
-field_um: 31.68
-background: 450.0
+field_um: 41.18
+background: 480.0
 output: camera
 key:
   n_frames: frames
@@ -29,41 +35,41 @@ key:
   components.2.structure.density_um2: density
   components.3.structure.density_um2: density
   components.4.structure.density_um2: density
-acquisition: {excitation: alternating, order: "1 2", illumination: widefield, background_2: 7.0,
+acquisition: {excitation: alternating, order: "1 2", illumination: widefield, background_2: 9.0,
               background_variation: 0.15, background_scale_um: 3.0,
               background_fading_frames: 650.0, disc_1_um: 14.35, disc_2_um: 12.67,
               disc_edge_um: 0.6, outside_1: 150.0, outside_2: 10.0, off_1: 8.0, off_2: 65.0,
               blur_steps: 10}
 cell: {coverslip_nm: -400.0, thickness_nm: 2500.0, footprint_um: 15.0, roughness: 0.08,
-       filaments: 40, filament_persistence_um: 10.0, filament_height_nm: 1200.0, tilt_deg: 3.0,
-       tubes: 80, tube_persistence_um: 2.0, tube_height_nm: 600.0}
+       filaments: 68, filament_persistence_um: 10.0, filament_height_nm: 1200.0, tilt_deg: 3.0,
+       tubes: 135, tube_persistence_um: 2.0, tube_height_nm: 600.0}
 optics: {pixelsize_nm: 105.6, sigma_nm: 120.0, defocus: true, depth_nm: 400.0}
-camera: {size_px: 300, split: true, split_arrangement: right-left mirrored,
+camera: {size_px: 390, split: true, split_arrangement: right-left mirrored,
          split_sigma_nm: 126.0, conversion: 0.24, offset: 100.0, read_noise: 5.6}
 components:
   - name: walkers
     structure: {kind: molecules, density_um2: 0.5}
     molecules: {motion: walking, track: filaments, speed_um_s: 0.55, speed_std_um_s: 0.2,
-                photons_1: 700.0, photons_2: 120.0, p_colour1: 0.45, p_colour2: 0.35,
+                photons_1: 700.0, photons_2: 120.0, p_colour1: 0.6, p_colour2: 0.3,
                 pause_rate_s: 0.3, resume_rate_s: 1.0, detach_rate_s: 0.4,
                 detach_paused_rate_s: 0.4, bleach_frames_1: 650.0, bleach_frames_2: 650.0}
   - name: stuck
     structure: {kind: molecules, density_um2: 0.9}
     molecules: {motion: stuck, track: filaments, detach_paused_rate_s: 0.2,
-                photons_1: 700.0, photons_2: 120.0, p_colour1: 0.45, p_colour2: 0.35,
+                photons_1: 700.0, photons_2: 120.0, p_colour1: 0.6, p_colour2: 0.3,
                 bleach_frames_1: 650.0, bleach_frames_2: 650.0}
   - name: diffusing
-    structure: {kind: molecules, density_um2: 0.9}
+    structure: {kind: molecules, density_um2: 2.2}
     molecules: {motion: diffusing, track: tubes, d_um2_s: 0.05, detach_rate_s: 1.0,
-                photons_1: 700.0, photons_2: 120.0, p_colour1: 0.45, p_colour2: 0.35,
+                photons_1: 700.0, photons_2: 120.0, p_colour1: 0.6, p_colour2: 0.3,
                 bleach_frames_1: 650.0, bleach_frames_2: 650.0}
   - name: haze
-    structure: {kind: molecules, density_um2: 10.0}
+    structure: {kind: molecules, density_um2: 5.0}
     molecules: {motion: cytosolic, d_um2_s: 5.0, detach_rate_s: 0.5,
                 photons_1: 1100.0, photons_2: 150.0, bleach_frames_1: 650.0,
                 bleach_frames_2: 650.0}
   - name: aggregates
-    structure: {kind: molecules, density_um2: 0.6}
+    structure: {kind: molecules, density_um2: 0.3}
     molecules: {motion: stuck, track: plane, detach_paused_rate_s: 0.02, sites: 1,
                 p_colour1: 1.0, p_colour2: 0.0, photons_1: 2000.0, photons_cv: 1.0,
                 size_nm: 300.0, size_spread: 0.6, bleach_frames_1: 650.0}

@@ -834,7 +834,9 @@ The mean run of a walker that never pauses is *speed* / *detachment*:
 
 ### components.molecules.p_colour1
 Per site, so a dimer is dual-coloured with $2 p_1 p_2$; with 0.3 each,
-about a fifth of the molecules seen show both colours.
+about a fifth of the molecules seen show both colours.  The kinesin preset
+labels a site with GFP at 0.6 and with the far-red dye at 0.3: GFP is part of
+the protein, the dye a labelling that takes on some sites only.
 
 ### components.molecules.bleach_frames_1
 Counted in the frames the dye is excited in: with alternating excitation a
@@ -850,7 +852,12 @@ about a fifth over 140 frames of each laser
 M5's 488 nm laser lights a disc of about 14.4 µm radius, its 640 nm one
 12.7 µm; make the frame larger than the disc (*size* times the pixel) to see
 it end.  An analysis of such frames keeps to the disc, as one of a real movie
-keeps to its illuminated circle.
+keeps to its illuminated circle.  How much of the frame the disc covers
+still matters to it: a fitter's dynamic cutoff is set by the local maxima
+of the whole frame, dark ones outside the disc included, so a disc that
+fills the frame raises the cutoff and fewer spots are found.  The kinesin
+preset's halves are 390 pixels square for that reason: the 488 nm disc then
+covers 39 % of its half, as in movie 6's 490 by 304 pixel halves.
 
 ### acquisition.off_2
 On M5 the far-red half sits at about 65 photons per pixel in the GFP frames
