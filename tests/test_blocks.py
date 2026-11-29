@@ -291,6 +291,55 @@ def test_a_nested_filter_before_a_measurement_is_not_warned_about():
     assert not [w for w in warnings if "nested block" in w]
 
 
+def test_a_measurement_after_a_filter_in_a_block_over_the_rois_stays_current():
+    from smappy import region_results
+    session = a_session(sizes=(40, 60), noise=0)
+    two_rois(session)
+    run(session, block({"plugin": "Test/Block/Drop"}, {"plugin": "Test/Block/Count"},
+                       regions="rois"))
+    project = session.rois
+    first, second = list(project.rois)
+    # Count's rows are signed with Drop before it; checked against the run
+    assert set(project.evaluations(first)) == {"Drop", "Count"}
+    rows = project.results()
+    assert len(rows) == 2 and all(r["all"] == r["kept"] for r in rows)
+    ctx = session.context()
+    found = [str(e) for e in region_results.available(ctx)]
+    assert any("Count" in e for e in found)
+    count = next(e for e in region_results.available(ctx) if e.label == "Count")
+    assert len(region_results.rows(ctx, count)) == 2
+    # a run logged before runs said what changed the table: the plugins asked
+    for logged in project.runs:
+        logged.pop("changes_table", None)
+    project._makers_cache = None
+    assert set(project.evaluations(first)) == {"Drop", "Count"}
+    # and moving an ROI makes both out of date, on that ROI only
+    project.move_roi(first, [5100.0, 5000.0])
+    assert project.evaluations(first) == {}
+    assert set(project.evaluations(second)) == {"Drop", "Count"}
+
+
+def test_a_file_keeps_only_the_runs_that_made_its_results():
+    session = a_session(sizes=(40, 60), noise=0)
+    two_rois(session)
+    steps = block({"plugin": "Test/Block/Drop"}, {"plugin": "Test/Block/Count"},
+                  regions="rois")
+    for _ in range(3):              # the second and third carry every row forward
+        run(session, steps)
+    project = session.rois
+    script = project.evaluate(steps=project.resolved(block=steps))     # a script's
+    project.evaluate(steps=project.resolved(block=steps), chain="block each")
+    assert len(project.runs) >= 3
+    saved = project.to_dict()
+    # the newest run, and the script's that `resolved` falls back to
+    assert [r["id"] for r in saved["runs"]] == [script["id"], project.runs[-1]["id"]]
+    # what is left still checks the rows: both current after reading back
+    project.from_dict(saved)
+    first = next(iter(project.rois))
+    assert len(project.runs) == 2
+    assert set(project.evaluations(first)) == {"Drop", "Count"}
+
+
 def test_the_rois_block_reports_its_status_and_stops_when_asked():
     import threading
     session = a_session(sizes=(20,) * 5, noise=0)

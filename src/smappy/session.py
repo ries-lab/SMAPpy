@@ -1002,7 +1002,8 @@ class Session:
         rois = self.roi_state()
         # a tile grid alone is worth keeping: it is where a systematic walk
         # through the file was left off
-        if rois and (rois["rois"] or rois["runs"] or rois.get("tile_nm")):
+        if rois and (rois["rois"] or rois["runs"] or rois.get("tables")
+                     or rois.get("tile_nm")):
             metadata["roi_project"] = rois
         if self._id_regions is not None:
             kept = {column: [t.to_dict() for t in tables.values() if len(t)]

@@ -106,6 +106,42 @@ def changes_table(step) -> bool:
         return bool(getattr(step.plugin, "changes_locs", False))
 
 
+def run_changes(run) -> set:
+    """The labels of the steps of a logged run that changed the region's
+    table -- what the steps after them measured, and so part of their rows'
+    signatures (`ROIProject.step_signature`).  A run logs them
+    (``changes_table``); for one logged before it did, the plugins are asked,
+    and one that is not installed counts as changing nothing."""
+    if "changes_table" in run:
+        return set(run.get("changes_table") or ())
+    from .. import plugins
+    out = set()
+    for record in run.get("pipeline") or []:
+        if not isinstance(record, dict):
+            continue
+        try:
+            cls = plugins.get(str(record.get("plugin") or ""))
+            settings = plugins.settings_from(cls.Settings, record.get("parameters") or {})
+            if cls().changes_locs_for(settings):
+                out.add(record.get("label"))
+        except Exception:
+            pass
+    return out
+
+
+def signed(inputs, identity, before=()) -> str:
+    """A step's signature (`ROIProject.step_signature`) from its identity."""
+    if not before:
+        return digest({"inputs": inputs, "step": identity})
+    return digest({"inputs": inputs, "step": identity, "after": list(before)})
+
+
+def record_identity(record) -> Dict[str, Any]:
+    """A logged step's identity (`pipeline.Step.identity`): its record
+    without its label."""
+    return {k: v for k, v in (record or {}).items() if k != "label"}
+
+
 #: shapes a run may draw over its region, and how many points in all: a
 #: picture to look at, so a few thousand are plenty
 OVERLAY_KINDS = ("line", "points", "circle")
@@ -737,6 +773,9 @@ class ROIProject:
         # an ROI of an id's positions in frame order (`trace`), by what they
         # depend on: drawing a few hundred tracks per redraw finds each once
         self._traces: Dict[tuple, np.ndarray] = {}
+        # which logged runs could have made a row, by the row's step
+        # (`_makers`), with the state of the log it was built from
+        self._makers_cache = None
         self.sources: Dict[str, Source] = {}
         self.rois: Dict[str, ROI] = {}
         self.size_nm = 300.0  # circle diameter or square side length
@@ -1497,10 +1536,7 @@ class ROIProject:
         region's table (`changes_table`): in a block what a step measures is
         what they left, so editing one of them is editing it.
         """
-        if not before:
-            return digest({"inputs": inputs, "step": step.identity()})
-        return digest({"inputs": inputs, "step": step.identity(),
-                       "after": list(before)})
+        return signed(inputs, step.identity(), before)
 
     def signatures(self, steps, inputs):
         """`step_signature` for each step, by label, in order."""
@@ -1570,15 +1606,93 @@ class ROIProject:
             if entry is None:
                 continue
             step = table.step(roi_id)
-            if entry.get("signature") and step:
-                identity = {k: v for k, v in step.items() if k != "label"}
-                current = entry["signature"] == digest({"inputs": inputs,
-                                                        "step": identity})
-            else:                         # stored without a step to check against
-                current = table.data_signature(roi_id) == data
+            current, _ = self._row_state(label, entry, step, inputs,
+                                         table.data_signature(roi_id) == data)
             if current:
                 found[label] = (entry, step)
         return found
+
+    def _makers(self):
+        """Which logged runs could have made a row, by the row's step:
+        ``{(label, identity digest): [(run, before digest, before), ...]}``,
+        newest run first, one per distinct ``before`` -- the identities of
+        the steps before it in that run that changed the region's table, which
+        its signature was made with (`step_signature`).  An older run with the
+        same step and the same ``before`` is left out: it could not have made
+        anything the newer one did not (`kept_runs`).  Built once per state
+        of the log."""
+        key = (id(self.runs), len(self.runs))
+        if self._makers_cache is not None and self._makers_cache[0] == key:
+            return self._makers_cache[1]
+        out: Dict[tuple, list] = {}
+        for run in reversed(self.runs):
+            changing = run_changes(run)
+            before = []
+            for record in run.get("pipeline") or []:
+                if not isinstance(record, dict):
+                    continue
+                identity = record_identity(record)
+                makers = out.setdefault((record.get("label"), digest(identity)), [])
+                tag = digest(before)
+                if all(tag != t for _, t, _ in makers):
+                    makers.append((run, tag, list(before)))
+                if record.get("label") in changing:
+                    before.append(identity)
+        self._makers_cache = (key, out)
+        return out
+
+    def kept_runs(self, roi_ids=None):
+        """The runs of the log worth saving: each that could have made a row
+        of these ROIs (all by default) that is stored (`_makers`), and the
+        newest run of steps that are not a chain's, which `resolved` falls
+        back to when the project has no block of its own.
+
+        The log grows with every run -- a *Measure all* that carried every
+        result forward, a click that measured one ROI again -- and a run
+        whose rows a later run of the same steps replaced says nothing a
+        file needs: the results say how they were made, and the runs left
+        are what checks them and names them (`groups`)."""
+        ids = None if roi_ids is None else {str(i) for i in roi_ids}
+        makers = self._makers()
+        keep = set()
+        for label, table in self.tables.items():
+            used = {k for rid, k in zip(table.ids, table.step_of)
+                    if k >= 0 and (ids is None or rid in ids)}
+            for k in used:
+                key = (label, digest(record_identity(table.steps[k])))
+                keep.update(id(run) for run, _, _ in makers.get(key, ()))
+        for run in reversed(self.runs):
+            if not run.get("chain") and run.get("pipeline"):
+                keep.add(id(run))
+                break
+        return [run for run in self.runs if id(run) in keep]
+
+    def _row_state(self, label, entry, step, inputs, same_data):
+        """``(current, run)`` for one stored row: whether it was measured on
+        the ROI's data as it is now, by the run that made it, and that run
+        (None when no logged run has its step).
+
+        A row is signed with the step that made it and, in a block, the
+        steps before it there that changed the table (`step_signature`):
+        so it is checked against each logged run with its step, by the steps
+        before it in that run -- a measurement after a filter is current
+        while the ROI's data are, whatever the project's own steps are now.
+        The newest run whose signature matches made it; when none does, the
+        newest run with its step is the one it is out of date against."""
+        if not (entry.get("signature") and step):
+            return same_data, None        # stored without a step to check against
+        identity = record_identity(step)
+        makers = self._makers().get((label, digest(identity)), [])
+        signature = entry["signature"]
+        for run, _, before in makers:
+            if signature == signed(inputs, identity, before):
+                return True, run
+        if not any(not before for _, _, before in makers):
+            # a run the log does not have (a file's absorbed results, a
+            # step renamed since): its step alone, as rows were signed before
+            if signature == digest({"inputs": inputs, "step": identity}):
+                return True, None
+        return False, makers[0][0] if makers else None
 
     def evaluation_steps(self, label, roi_ids=None):
         """The distinct steps that made the evaluation called ``label`` on these
@@ -1793,7 +1907,10 @@ class ROIProject:
         """A run in the log: its pipeline, when, how many ROIs, and the
         marks given (``chain``, ``scope``) when they say something."""
         run = {"id": uuid4().hex, "time": datetime.now(timezone.utc).isoformat(),
-               "pipeline": [step.as_record() for step in steps], "regions": regions}
+               "pipeline": [step.as_record() for step in steps], "regions": regions,
+               # what the steps after these measured, so that their rows'
+               # signatures can be checked without the plugins (`run_changes`)
+               "changes_table": [step.label for step in steps if changes_table(step)]}
         run.update({k: v for k, v in marks.items() if v})
         self.runs.append(run)
         return run
@@ -2427,7 +2544,7 @@ class ROIProject:
                             for s in self.sources.values()],
                 "rois": [asdict(r) for r in self.rois.values()],
                 "next_number": self.next_number,
-                "runs": self.runs,
+                "runs": self.kept_runs(self.rois),
                 # the results, a columnar table per evaluation (`RegionTable`)
                 "tables": self.tables_dict(self.rois),
                 # the block is provenance for the columns in `runs`, so it
@@ -2489,6 +2606,7 @@ class ROIProject:
             if len(table):
                 self.tables[table.label] = table
         self.block = block_from(doc)
+        self.runs = self.kept_runs()      # a file from before runs were pruned
 
     # ---------------------------------------------------------------- misc
     @property
