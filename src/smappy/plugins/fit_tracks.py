@@ -14,9 +14,11 @@ docstring has the steps); then the halves put on top of each other by the beads'
 of ``track_id`` with each track's colour, length, speed, eccentricity and whether it walks
 (`traces.walking`).
 
-What it leaves to plugins on the regions: classification beyond the walking test (the far-red
-half needs a stricter one, RESULTS.md section 7), pairing the colours (*MINFLUX dual colour*'s
-`dual_colour.link_traces`), kymographs.  A motion-aware linker was tried and gave nothing
+It also fits the static layer's spots -- the stuck molecules -- where the running median was
+computed exactly, as rows with ``layer`` 1, linked apart; marks every fit lit or not (``lit``);
+and keeps a record of the own frames and lit areas (`track_fit.RECORD`).  What it leaves to
+plugins on the regions: the classes and the pairing of the colours (*Classify tracks*, which also
+counts the stuck molecules), kymographs (*Track view*).  A motion-aware linker was tried and gave nothing
 (RESULTS.md section 6), so the linker is today's.
 """
 from __future__ import annotations
@@ -77,6 +79,19 @@ class StaticLayerSettings:
     every: int = param(5, label="computed every", unit="frames", min=1, advanced=True,
                        help="the median computed exactly at every n-th frame and "
                             "interpolated between; 1: exact everywhere")
+    spots: bool = param(True, label="fit its spots",
+                        help="fit the static layer where it is computed exactly, every n-th "
+                             "frame: the stuck molecules, as rows with layer 1")
+    duplicate_nm: float = param(150.0, label="same spot within", unit="nm", min=0.0,
+                                advanced=True,
+                                help="a dynamic fit this near a static spot in its frame is "
+                                     "the same molecule and is dropped")
+    link_nm: float = param(150.0, label="spots linked within", unit="nm", min=1.0,
+                           advanced=True,
+                           help="the farthest a static spot moves between two of the "
+                                "static layer's frames and is still one molecule")
+    link_memory: int = param(1, label="spots' memory", unit="frames", min=0, advanced=True,
+                             help="the static layer's frames a static spot may be missed in")
 
 
 @dataclass
@@ -199,14 +214,20 @@ def options_of(settings: TrackFitSettings):
                       "sigma_nm": m.usual_sigma_nm},
         loose_filter={"xy_err_nm": m.loose_xy_err_nm, "logl_rel": -np.inf,
                       "sigma_nm": m.loose_sigma_nm},
-        near_nm=float(m.near_nm))
+        near_nm=float(m.near_nm), static_spots=bool(s.spots),
+        duplicate_nm=float(s.duplicate_nm))
 
 
 # ---------------------------------------------------------------------- the linking
-def link_colours(locs, own_frame, tracks: TracksSettings):
+def link_colours(locs, own_frame, tracks: TracksSettings,
+                 static: Optional["StaticLayerSettings"] = None):
     """``locs`` with ``track_id`` and ``track_length``: each colour (``channel``) linked on its
     own by *Link tracks*' linker, jumps and memory counted in ``own_frame`` -- the half's own
-    frames, so a memory of 3 is three frames the half was lit in -- and the number of tracks."""
+    frames, so a memory of 3 is three frames the half was lit in -- and the number of tracks.
+
+    The static layer's spots (``layer`` 1) are linked apart, by ``static``'s distance and memory
+    counted in the static layer's frames (``own_frame // every``), and numbered after the dynamic
+    tracks: a stuck molecule is one track over the movie, never joined to a walker's."""
     from ..group import length_column
     from ..locs import Localizations
     from ..mathparse import remember
@@ -216,9 +237,25 @@ def link_colours(locs, own_frame, tracks: TracksSettings):
     if not n:
         return locs, 0
     colour = np.asarray(locs["channel"] if "channel" in locs else np.zeros(n), np.int64)
-    track, length = link_tracks(locs["x_nm"], locs["y_nm"], own_frame, max_jump_nm=tracks.max_jump_nm,
-                                memory=int(tracks.memory), min_length=int(tracks.min_length),
-                                groups=colour)
+    own_frame = np.asarray(own_frame, np.int64)
+    layer = np.asarray(locs["layer"], np.int64) if "layer" in locs else np.zeros(n, np.int64)
+    track = np.full(n, -1, np.int64)
+    length = np.zeros(n, np.int64)
+    dyn = layer == 0
+    x, y = np.asarray(locs["x_nm"]), np.asarray(locs["y_nm"])
+    if dyn.any():
+        track[dyn], length[dyn] = link_tracks(x[dyn], y[dyn], own_frame[dyn],
+                                              max_jump_nm=tracks.max_jump_nm,
+                                              memory=int(tracks.memory),
+                                              min_length=int(tracks.min_length), groups=colour[dyn])
+    st = ~dyn
+    if st.any():
+        s = static or StaticLayerSettings()
+        t, ln = link_tracks(x[st], y[st], own_frame[st] // max(int(s.every), 1),
+                            max_jump_nm=s.link_nm, memory=int(s.link_memory), min_length=1,
+                            groups=colour[st])
+        t = np.where(t >= 0, t + int(track.max()) + 1, -1)       # after every dynamic id
+        track[st], length[st] = t, ln
     metadata = dict(locs.metadata)
     metadata[WRITTEN] = sorted(set(metadata.get(WRITTEN, [])) | {"track_id"})
     out = Localizations({**locs.columns, "track_id": track,
@@ -227,6 +264,9 @@ def link_colours(locs, own_frame, tracks: TracksSettings):
     remember(out, length_column("track_id"), "", grouped="max")
     if "admitted" in out:
         remember(out, "admitted", "", grouped="max")      # a blink with an admitted fit in it
+    for name in ("layer", "lit"):
+        if name in out:
+            remember(out, name, "", grouped="max")
     return out, int(len(np.unique(track[track >= 0])))
 
 
@@ -252,6 +292,8 @@ def track_values(locs, frame_time_s: Optional[float], tracks: TracksSettings):
     if "channel" in locs:                   # two colours: each track's
         colour = np.asarray(locs["channel"], np.float64)[r.order]
         values["channel"] = r.first(colour) if len(r.ids) else np.zeros(0)
+    if "layer" in locs:                     # 1: a static-layer spot's track
+        values["layer"] = r.first(np.asarray(locs["layer"], np.float64)[r.order]) if len(r.ids) else np.zeros(0)
     values.update({"n_locs": st["n_locs"], "frame_first": r.first(frame) if len(r.ids) else np.zeros(0),
               "frame_last": r.last(frame) if len(r.ids) else np.zeros(0),
               f"duration_{unit}": st["duration"], "displacement_nm": st["displacement_nm"],
@@ -270,7 +312,7 @@ class FitTracks(_FitPlugin):
                    "layer taken out, dim fits kept along the motion filter's paths, two colours' "
                    "halves overlaid by beads, linked into tracks, the tracks as regions.")
     Settings = TrackFitSettings
-    version = "2"
+    version = "3"
     channel_part = "choice"
     preview_help = ("one frame of each half with the frames the median needs around it: raw, "
                     "static and dynamic layers, the usual (+) and admitted (x) fits, the motion "
@@ -355,7 +397,15 @@ class FitTracks(_FitPlugin):
                                 else None)
                if engine is not None and engine.own_frames else np.asarray(locs["frame"]))
         ctx.report("linking")
-        locs, n_tracks = link_colours(locs, own, settings.tracks)
+        locs, n_tracks = link_colours(locs, own, settings.tracks, settings.static)
+        if engine is not None and engine.own_frames:
+            from ..track_fit import RECORD
+            locs.metadata[RECORD] = engine.record()
+            dropped = sum(engine.duplicates)
+            if engine.record()["static_spots"]:
+                n_static = int(np.sum(np.asarray(locs["layer"]) == 1)) if "layer" in locs else 0
+                notes.append(f"static layer: {n_static} spots fitted (layer 1), {dropped} dynamic "
+                             f"fits dropped as the same molecule")
         t = settings.tracks
         notes.append(f"track_id: {n_tracks} tracks (maximum jump {t.max_jump_nm:g} nm, memory "
                      f"{t.memory} own frames, at least {t.min_length} localizations"
@@ -385,14 +435,16 @@ class FitTracks(_FitPlugin):
         lines = [result.text]
         two = "channel" in values
         colour = values["channel"] if two else np.zeros(len(ids))
-        walking = values["walking"] > 0
+        static = values["layer"] > 0 if "layer" in values else np.zeros(len(ids), bool)
+        walking = (values["walking"] > 0) & ~static
         located = np.asarray(locs["channel"]) if two else np.zeros(len(locs))
         for c in np.unique(colour).astype(int):
             m = colour == c
             n_admitted = int(np.sum((located == c) & (np.asarray(locs["admitted"]) > 0)))
             lines.append((f"colour {c + 1}: " if two else "")
-                         + f"{int(m.sum())} tracks, {int((m & walking).sum())} walk; "
-                         f"{n_admitted} admitted fits")
+                         + f"{int((m & ~static).sum())} tracks, {int((m & walking).sum())} walk; "
+                         f"{n_admitted} admitted fits"
+                         + (f"; {int((m & static).sum())} static spots' tracks" if static.any() else ""))
         lines.append(f"the tracks kept as 'per track_id: {LABEL}'")
         speed = values.get("speed_nm_s", values.get("speed_nm_per_frame"))
         plots = {**result.plots, "tracks": Plot(lambda figure: draw_tracks(
@@ -419,7 +471,10 @@ class FitTracks(_FitPlugin):
         state.titles["beads"] = ("beads: none" if not beads
                                  else f"beads: {dict(SOURCES)[settings.beads.source]}")
         state.active["static.half_frames"] = settings.static.on
-        state.active["static.every"] = settings.static.on
+        for name in ("every", "spots", "duplicate_nm", "link_nm", "link_memory"):
+            state.active[f"static.{name}"] = settings.static.on
+        for name in ("duplicate_nm", "link_nm", "link_memory"):
+            state.active[f"static.{name}"] = settings.static.on and settings.static.spots
         for name in ("speed_min_um_s", "speed_max_um_s", "n_speeds", "n_directions", "threshold",
                      "near_nm", "loose_xy_err_nm", "loose_sigma_nm"):
             state.active[f"motion.{name}"] = settings.motion.on

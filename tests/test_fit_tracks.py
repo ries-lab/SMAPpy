@@ -233,7 +233,31 @@ def test_the_halves_are_overlaid_linked_per_colour_and_the_tracks_are_regions(fi
     assert walking.sum() >= 10
     # the walkers' speeds are the preset's, 0.55 +- 0.2 um/s
     assert np.median(v["speed_nm_s"][walking]) == pytest.approx(550, rel=0.35)
-    assert (v["n_locs"] >= 5).all()
+    # the dynamic layer's tracks are at least the minimum length; the static layer's spots are
+    # linked apart, numbered after them, and may be one spot
+    static = v["layer"] > 0
+    assert (v["n_locs"][~static] >= 5).all()
+    assert static.any() and not (walking & static).any()
+
+
+@pytest.mark.slow
+def test_the_static_layer_s_spots_are_kept_apart_and_the_fit_records_its_frames_and_lit_area(fitted):
+    from smappy.track_fit import RECORD
+    locs = fitted.locs
+    layer = np.asarray(locs["layer"])
+    track = np.asarray(locs["track_id"])
+    # static spots only in the frames where the median was computed exactly: every 5th own frame
+    record = locs.metadata[RECORD]
+    assert record["static_every"] == 5 and record["static_spots"]
+    for c, half in enumerate(record["halves"]):
+        assert half["step"] == 2                         # the preset alternates
+        m = (layer == 1) & (np.asarray(locs["camera_channel"]) == c)
+        own = (np.asarray(locs["frame"])[m] - half["first"]) // half["step"]
+        assert m.any() and (own % 5 == 0).all()
+        assert 0 < half["lit_area_um2"] <= 16.9 ** 2
+    # the static tracks never share an id with a dynamic one
+    assert not set(track[(layer == 1) & (track >= 0)]) & set(track[(layer == 0) & (track >= 0)])
+    assert set(np.unique(np.asarray(locs["lit"]))) <= {0, 1}
 
 
 @pytest.mark.slow
@@ -260,6 +284,7 @@ def test_the_preview_redraws_a_new_threshold_from_the_score_it_kept(movie):
 def test_one_colour_on_the_whole_chip_finds_the_walkers_without_colours_or_beads(movie, tmp_path):
     """The GFP half's own frames as a movie of their own: one colour, every frame lit."""
     import tifffile
+
     from smappy.io.tiff import open_stack
     frames = np.concatenate([b for _, b in open_stack(movie["tif"]).frames(chunk=200)])
     w = frames.shape[2] // 2
@@ -284,3 +309,48 @@ def test_one_colour_on_the_whole_chip_finds_the_walkers_without_colours_or_beads
     recall, n = _walker_recall(shifted, as_half)
     both = _walker_recall(truth, _run(movie).locs)[0]
     assert recall == pytest.approx(both, abs=0.05), (recall, both)
+
+
+def _true_state(truth, locs, within_nm: float = 200.0):
+    """Each localization's true state (`simulate.molecules.STATES`; -1: no true spot within
+    ``within_nm`` in its frame) -- the nearest true spot of its frame."""
+    from scipy.spatial import cKDTree
+    t = {k: np.asarray(truth[k]) for k in ("frame", "x_nm", "y_nm", "state_true")}
+    key = 1e7
+    tree = cKDTree(np.c_[t["x_nm"] + t["frame"] * key, t["y_nm"]])
+    f = np.asarray(locs["frame"])
+    d, i = tree.query(np.c_[np.asarray(locs["x_nm"]) + f * key, np.asarray(locs["y_nm"])],
+                      distance_upper_bound=within_nm)
+    ok = np.isfinite(d)
+    out = np.full(len(f), -1)
+    out[ok] = t["state_true"][i[ok]]
+    return out
+
+
+@pytest.mark.slow
+def test_classify_tracks_on_the_fit_finds_walkers_stuck_molecules_and_pairs_above_chance(fitted, movie):
+    from smappy.plugins import Context
+    from smappy.plugins.classify_tracks import ClassifyTracks, ClassifyTracksSettings
+    from smappy.simulate.molecules import STATES
+    from smappy.track_classes import STUCK, WALKER
+    result = ClassifyTracks().run(Context(locs=fitted.locs), ClassifyTracksSettings())
+    locs = result.locs
+    cls = np.asarray(locs["track_class"])
+    state = _true_state(movie["truth"], locs)
+    track = np.asarray(locs["track_id"])
+    # the walker class: mostly true walkers (the prototype's precision on the preset, 0.71-0.75)
+    walkers = np.unique(track[cls == WALKER])
+    assert len(walkers) >= 5
+    walking = [np.mean(state[track == w] == STATES["walking"]) > 0.5 for w in walkers]
+    assert np.mean(walking) >= 0.6
+    # the stuck class: the static layer's long-lived spots, on true stuck molecules
+    stuck = np.unique(track[cls == STUCK])
+    assert len(stuck) >= 3
+    assert (np.asarray(locs["layer"])[cls == STUCK] == 1).all()
+    on_stuck = [np.mean(state[track == s] == STATES["stuck"]) > 0.5 for s in stuck]
+    assert np.mean(on_stuck) >= 0.6
+    # some of the preset's molecules carry both dyes: more pairs than chance gives (a few in
+    # this small movie; movie 6, 208 against 25)
+    pairs = result.data["pairs"]
+    assert pairs["together"] > pairs["chance_together"]
+    assert result.data["area_from"] == "lit"

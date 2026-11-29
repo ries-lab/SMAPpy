@@ -14,7 +14,14 @@ What the kinesin benchmarks showed works (``benchmarks/kinesin_sim/RESULTS.md``;
    each candidate marked by whether the usual cutoff finds it too (`TieredFinder`);
 5. **what is kept**: the fits that pass the usual cutoff and the usual quality filter, and the
    dim ones the filter vouches for -- near a path's point in their frame, passing a loose filter
-   (`motion_filter.admit`).
+   (`motion_filter.admit`);
+6. **the static layer's spots** (on request, `static_spots`): the running median fitted where it
+   was computed exactly, every ``static_every``-th own frame, kept as the usual fits are, marked
+   ``layer`` 1 -- the stuck molecules, which *Classify tracks* counts; a dynamic fit within
+   ``duplicate_nm`` of one in that frame is the same molecule seen twice and is dropped.  Every
+   fit says whether it lies in the half's lit part (``lit``: the pedestal map above the middle
+   of its 2-98 % range), and the lit part's area is kept (`TrackEngine.lit_area_um2`), so a
+   density is per area actually lit -- not diluted by the dark edges of a disc of illumination.
 
 The fit itself is the standard one: `multichannel.SplitEngine`'s per-channel
 `pipeline.LocalizationEngine`s, handed the dynamic layer as counts.  The movie is held whole:
@@ -34,7 +41,8 @@ import numpy as np
 
 from .locs import Localizations
 
-__all__ = ["TrackOptions", "TieredFinder", "TrackEngine", "passes", "USUAL_FILTER", "LOOSE_FILTER"]
+__all__ = ["TrackOptions", "TieredFinder", "TrackEngine", "passes", "lit_mask", "USUAL_FILTER",
+           "LOOSE_FILTER"]
 
 #: the usual quality filter, what a fit passing the usual cutoff must also pass to be kept:
 #: the kinesin benchmarks' (``compare.FILTER``)
@@ -72,10 +80,37 @@ class TrackOptions:
     usual_filter: Optional[Dict[str, float]] = None      # None: `USUAL_FILTER`
     loose_filter: Optional[Dict[str, float]] = None      # None: `LOOSE_FILTER`
     near_nm: float = 200.0
+    static_spots: bool = True                # step 6: fit the static layer's samples too
+    duplicate_nm: float = 150.0              # a dynamic fit this near a static spot: dropped
 
     def __post_init__(self):
         self.usual_filter = dict(USUAL_FILTER if self.usual_filter is None else self.usual_filter)
         self.loose_filter = dict(LOOSE_FILTER if self.loose_filter is None else self.loose_filter)
+
+
+def lit_mask(pedestal: np.ndarray) -> np.ndarray:
+    """The lit part of a half (h, w) bool: its pedestal map (`dynamic_layer.pedestal_map`) above
+    the middle of its 2-98 % range.  A disc of illumination on a dark chip splits there; a half lit
+    evenly is lit nearly everywhere -- its range is noise around one level, half above the middle.
+    (How the walker densities of the single-colour movies were measured, 2026-11-29.)"""
+    p = np.asarray(pedestal, np.float64)
+    if not p.size:
+        return np.zeros(p.shape, bool)
+    lo, hi = np.percentile(p, [2.0, 98.0])
+    if not hi > lo:
+        return np.ones(p.shape, bool)
+    return p > 0.5 * (lo + hi)
+
+
+def _at(mask: np.ndarray, x_px, y_px) -> np.ndarray:
+    """``mask`` at pixel positions (x, y), False outside it."""
+    h, w = mask.shape
+    ix = np.floor(np.asarray(x_px, np.float64) + 0.5)
+    iy = np.floor(np.asarray(y_px, np.float64) + 0.5)
+    ok = np.isfinite(ix) & np.isfinite(iy) & (ix >= 0) & (ix < w) & (iy >= 0) & (iy < h)
+    out = np.zeros(len(ix), bool)
+    out[ok] = mask[iy[ok].astype(np.int64), ix[ok].astype(np.int64)]
+    return out
 
 
 # ------------------------------------------------------------------- detection
@@ -175,26 +210,10 @@ def fit_half(stack: np.ndarray, engine, finder, camera, options: TrackOptions,
     if np.ndim(camera.offset) != 0:
         raise ValueError("a camera offset per pixel is not supported here: the dynamic layer is "
                          "handed to the fit as counts with one offset")
-    counts = dynamic / np.float32(camera.adu_to_photons) + np.float32(camera.offset)
-    getattr(finder, "reset", lambda: None)()
-    frames = range(n) if fit_frames is None else [int(k) for k in fit_frames]
-    if fit_frames is None:
-        engine.detect(counts, 0)
-    else:
-        for k in frames:
-            engine.detect(counts[k:k + 1], k)
-    batch = engine.take()
-    fitted = engine.fitted(batch) if batch is not None else None
-    if fitted is None or not len(fitted):
-        fitted = Localizations({"frame": np.zeros(0, np.int64), "x_nm": np.zeros(0, np.float32),
-                                "y_nm": np.zeros(0, np.float32)}, {})
+    fitted, strong = _fit_stack(dynamic, engine, finder, camera,
+                                range(n) if fit_frames is None else fit_frames)
     f = np.asarray(fitted["frame"])
-    # the fit reports positions on the chip, the camera ROI's corner added (none on a half's own
-    # pixels, `SplitEngine`); the candidates and the paths are in the frames' pixels
     ox, oy = camera.roi_offset
-    strong = (finder.strong(f, np.asarray(fitted["peak_x_pix"]) - ox,
-                            np.asarray(fitted["peak_y_pix"]) - oy)
-              if "peak_x_pix" in fitted else np.zeros(len(f), bool))
     usual = strong & passes(fitted, options.usual_filter)
     loose = passes(fitted, options.loose_filter)
     seconds = own_frame_s if own_frame_s > 0 else np.nan
@@ -208,11 +227,88 @@ def fit_half(stack: np.ndarray, engine, finder, camera, options: TrackOptions,
                     "vx_nm_s": a["vx"].astype(np.float32), "vy_nm_s": a["vy"].astype(np.float32)})
     every = Localizations({**columns, "usual": usual.astype(np.int8)}, dict(fitted.metadata))
     kept = Localizations(columns, dict(fitted.metadata))[a["keep"]]
+
+    # step 6: the static layer's spots, where its median was computed exactly
+    lit = lit_mask(pedestal) if pedestal is not None else None
+    static_locs, duplicates = None, 0
+    if options.static_spots and static is not None and fit_frames is None:
+        report("static spots")
+        samples = np.arange(0, n, max(int(options.static_every), 1))
+        sf, s_strong = _fit_stack(static[samples], engine, finder, camera, range(len(samples)))
+        keep = s_strong & passes(sf, options.usual_filter)
+        sf = sf[keep]
+        sf.columns["frame"] = samples[np.asarray(sf["frame"], np.int64)].astype(np.int64)
+        m = len(sf)
+        extra = {"admitted": np.zeros(m, np.int8), "motion_score": np.full(m, np.nan, np.float32),
+                 "vx_nm_s": np.full(m, np.nan, np.float32), "vy_nm_s": np.full(m, np.nan, np.float32)}
+        static_locs = Localizations({**sf.columns, **extra}, dict(sf.metadata))
+        same = duplicate_rows(kept["frame"], kept["x_nm"], kept["y_nm"], static_locs["frame"],
+                              static_locs["x_nm"], static_locs["y_nm"], options.duplicate_nm)
+        duplicates = int(same.sum())
+        kept = kept[~same]
+    parts = [(kept, 0)] + ([(static_locs, 1)] if static_locs is not None else [])
+    for part, layer in parts:
+        part.columns["layer"] = np.full(len(part), layer, np.int8)
+        if lit is not None:
+            part.columns["lit"] = _at(lit, np.asarray(part["x_nm"]) / px - ox,
+                                      np.asarray(part["y_nm"]) / py - oy).astype(np.int8)
+    if static_locs is not None and len(static_locs):
+        from .locs import concat
+        kept = concat([kept, static_locs]) if len(kept) else static_locs
+    lit_area = (float(lit.sum()) * px * py * 1e-6) if lit is not None else None
     return {"locs": kept, "all": every, "points": points, "score": score, "static": static,
-            "dynamic": dynamic, "pedestal": pedestal}
+            "dynamic": dynamic, "pedestal": pedestal, "lit_area_um2": lit_area,
+            "duplicates": duplicates}
+
+
+def _fit_stack(stack, engine, finder, camera, frames):
+    """``(fits, strong)`` of the frames ``frames`` of ``stack`` (photons), handed to ``engine`` as
+    counts; ``strong``: which fits' candidates the usual cutoff found too (`TieredFinder`).  Frames
+    are counted in ``stack``."""
+    counts = np.asarray(stack, np.float32) / np.float32(camera.adu_to_photons) + np.float32(camera.offset)
+    getattr(finder, "reset", lambda: None)()
+    frames = [int(k) for k in frames]
+    if len(frames) == len(counts) and frames == list(range(len(counts))):
+        engine.detect(counts, 0)
+    else:
+        for k in frames:
+            engine.detect(counts[k:k + 1], k)
+    batch = engine.take()
+    fitted = engine.fitted(batch) if batch is not None else None
+    if fitted is None or not len(fitted):
+        fitted = Localizations({"frame": np.zeros(0, np.int64), "x_nm": np.zeros(0, np.float32),
+                                "y_nm": np.zeros(0, np.float32)}, {})
+    f = np.asarray(fitted["frame"])
+    # the fit reports positions on the chip, the camera ROI's corner added (none on a half's own
+    # pixels, `SplitEngine`); the candidates are in the frames' pixels
+    ox, oy = camera.roi_offset
+    strong = (finder.strong(f, np.asarray(fitted["peak_x_pix"]) - ox,
+                            np.asarray(fitted["peak_y_pix"]) - oy)
+              if "peak_x_pix" in fitted else np.zeros(len(f), bool))
+    return fitted, strong
+
+
+def duplicate_rows(frame, x, y, s_frame, s_x, s_y, distance_nm: float) -> np.ndarray:
+    """Which rows (``frame``, ``x``, ``y``) lie within ``distance_nm`` of a row of the second set
+    in the same frame: the dynamic fits that are a static spot seen again."""
+    from scipy.spatial import cKDTree
+    frame, s_frame = np.asarray(frame, np.int64), np.asarray(s_frame, np.int64)
+    out = np.zeros(len(frame), bool)
+    if not len(frame) or not len(s_frame) or not distance_nm > 0:
+        return out
+    for k in np.intersect1d(np.unique(frame), np.unique(s_frame)):
+        a, b = np.flatnonzero(frame == k), np.flatnonzero(s_frame == k)
+        d, _ = cKDTree(np.c_[np.asarray(s_x, float)[b], np.asarray(s_y, float)[b]]).query(
+            np.c_[np.asarray(x, float)[a], np.asarray(y, float)[a]])
+        out[a] = d <= distance_nm
+    return out
 
 
 # ------------------------------------------------------------------- the engine
+#: the table's metadata key of `TrackEngine.record`
+RECORD = "track_fit"
+
+
 class TrackEngine:
     """The movie in, steps 1-5 per half at its end (`end`), the kept fits out -- driven by
     `pipeline.drive` as every fitter's engine is: `push` holds the blocks, `flush` has nothing
@@ -250,6 +346,8 @@ class TrackEngine:
         self.own_frames: List[np.ndarray] = []
         self.said: List[str] = []
         self.paths: List[int] = []
+        self.lit_area_um2: List[Optional[float]] = []      # per half, its lit part (`lit_mask`)
+        self.duplicates: List[int] = []                     # per half, dynamic fits dropped
         self.stats = {"frames": 0, "localizations": 0, "admitted": 0, "candidates": 0,
                       "rois": 0, "detect_seconds": 0.0, "fit_seconds": 0.0}
 
@@ -290,7 +388,7 @@ class TrackEngine:
         halves = self.halves(photons)
         own, self.said = own_frames(brightness(halves), self.options.excitation)
         parts = []
-        self.own_frames, self.paths = [], []
+        self.own_frames, self.paths, self.lit_area_um2, self.duplicates = [], [], [], []
         for c, half in enumerate(halves):
             o = own[c]
             step = float(np.median(np.diff(o))) if len(o) > 1 else 1.0
@@ -304,6 +402,8 @@ class TrackEngine:
             parts.append(locs)
             self.own_frames.append(first + o)
             self.paths.append(int(len(np.unique(done["points"]["path"]))))
+            self.lit_area_um2.append(done["lit_area_um2"])
+            self.duplicates.append(done["duplicates"])
             self.stats["admitted"] += int(np.sum(np.asarray(locs["admitted"]) > 0))
         for engine in self.engines:
             for key in ("candidates", "rois", "detect_seconds", "fit_seconds"):
@@ -333,6 +433,21 @@ class TrackEngine:
             m = half == c
             out[m] = np.searchsorted(o, frame[m])
         return out
+
+    def record(self) -> dict:
+        """What a reader of the table needs of the fit, kept in its metadata (`RECORD`): per
+        half (``camera_channel``, colour) the own frames' first and step -- under alternating
+        excitation every other frame -- the lit area, the static layer's sampling and the
+        dynamic fits dropped as duplicates of static spots."""
+        halves = []
+        for c, o in enumerate(self.own_frames):
+            step = int(np.median(np.diff(o))) if len(o) > 1 else 1
+            halves.append({"first": int(o[0]) if len(o) else 0, "step": max(step, 1),
+                           "lit_area_um2": self.lit_area_um2[c] if c < len(self.lit_area_um2) else None,
+                           "duplicates": self.duplicates[c] if c < len(self.duplicates) else 0})
+        return {"halves": halves, "frame_time_s": self.frame_time_s,
+                "static_every": int(self.options.static_every),
+                "static_spots": bool(self.options.static_spots and self.options.static_half_frames > 0)}
 
     def __str__(self) -> str:
         s = self.stats

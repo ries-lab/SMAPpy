@@ -1,6 +1,6 @@
 ---
-version: "2"
-covers: [smappy.plugins.fit_tracks.FitTracks, smappy.plugins.fit_tracks.FitTracks.finish, smappy.plugins.fit_tracks.FitTracks.preview, smappy.plugins.fit_tracks.link_colours, smappy.plugins.fit_tracks.track_values, smappy.plugins.fit_tracks.options_of, smappy.track_fit.TrackEngine, smappy.track_fit.fit_half, smappy.track_fit.TieredFinder, smappy.track_fit.passes, smappy.dynamic_layer.own_frames, smappy.dynamic_layer.running_median, smappy.dynamic_layer.layers, smappy.motion_filter.walker_score, smappy.motion_filter.path_points, smappy.motion_filter.admit, smappy.motion_filter.motion_score, smappy.traces.walking, smappy.traces.steady, smappy.traces.line_velocity, smappy.channel_overlay.overlay_table, smappy.tracking.link.link_tracks, smappy.region_runs.column_table]
+version: "3"
+covers: [smappy.plugins.fit_tracks.FitTracks, smappy.plugins.fit_tracks.FitTracks.finish, smappy.plugins.fit_tracks.FitTracks.preview, smappy.plugins.fit_tracks.link_colours, smappy.plugins.fit_tracks.track_values, smappy.plugins.fit_tracks.options_of, smappy.track_fit.TrackEngine, smappy.track_fit.fit_half, smappy.track_fit.TieredFinder, smappy.track_fit.passes, smappy.track_fit.lit_mask, smappy.track_fit.duplicate_rows, smappy.track_fit.TrackEngine.record, smappy.dynamic_layer.own_frames, smappy.dynamic_layer.running_median, smappy.dynamic_layer.layers, smappy.motion_filter.walker_score, smappy.motion_filter.path_points, smappy.motion_filter.admit, smappy.motion_filter.motion_score, smappy.traces.walking, smappy.traces.steady, smappy.traces.line_velocity, smappy.channel_overlay.overlay_table, smappy.tracking.link.link_tracks, smappy.region_runs.column_table]
 ---
 
 ## What it does
@@ -54,7 +54,13 @@ chance alignments of spots that happen to line up.  What lies above that,
 about 45 and 24 walkers per 100 µm², is what the method adds to chance.  By eye, nearly
 all of the GFP walkers only the admitted dim fits find are walkers; in the
 far-red half about half of what the walking test calls a walker is not one
--- that half needs a stricter test, a matter for later.
+-- that half needs a stricter test: [Classify tracks](plugin:Analysis/Tracking/Classify tracks),
+run after this fit, sorts the tracks into walkers, stopped, diffusing and
+stuck molecules and pairs the two colours.
+
+It also fits the **static layer's spots** -- the stuck molecules the
+running median holds -- and keeps them beside the moving ones, marked
+`layer` 1, so that *Classify tracks* can count them.
 
 ## How it works
 
@@ -201,22 +207,36 @@ ax.invert_yaxis()
 ax.title.set_fontsize(9)
 ```
 
-**6. The halves overlaid.**  The second half's localizations are moved
+**6. The static layer's spots.**  The running median is fitted too, where
+it was computed exactly: every 5th own frame (*computed every*).  Its spots
+are the molecules that stay put -- stuck motors, aggregates -- and are kept
+as the usual fits are (usual cutoff and filter), marked `layer` 1.  A
+moving fit within 150 nm of a static spot in that frame (*same spot
+within*) is the same molecule seen in both layers and is dropped.  Every
+fit, moving or static, says whether it lies in the half's **lit part**
+(`lit`): where the pedestal is above the middle of its 2–98 % range, so a
+disc of illumination counts and the dark corners do not.  The lit part's
+area is kept with the table, for densities per area lit.
+
+**7. The halves overlaid.**  The second half's localizations are moved
 onto the first by the beads' [registration](plugin:Panels/Glossary), as
 [Overlay channels](plugin:Analysis/After fit/Overlay channels) does: from a
 saved `_2ct.h5`, beads already fitted as two channels, or bead movies fitted
 here (*beads*).  `channel` is written from the half, `camera_channel`.  Then
 the steps of *after the fit* run -- drift correction and the like.
 
-**7. Tracks.**  Each colour is linked on its own by
+**8. Tracks.**  Each colour is linked on its own by
 [Link tracks](plugin:Analysis/Tracking/Link tracks)' linker, counting in its
 own frames: a [jump](plugin:Panels/Glossary) of at most 300 nm between two
 own frames, a [memory](plugin:Panels/Glossary) of 3 own frames, at least 5
 localizations per track.  A linker that predicts each track's next place
 from its velocity was tried and found no more walkers, and on shuffled
-frames made walkers from chance alignments, so the linker is today's.
+frames made walkers from chance alignments, so the linker is today's.  The static spots are linked apart, in the
+static layer's frames (150 nm, a memory of one of them, *spots linked
+within* and *spots' memory*), and numbered after the moving tracks: a stuck
+molecule is one track over the movie and never joins a walker's.
 
-**8. The tracks as regions.**  Per track: its colour, number of
+**9. The tracks as regions.**  Per track: its colour, its layer (static spots' tracks 1), number of
 localizations, first and last frame, duration, displacement from the first
 point to the last, speed (a straight line fitted to its positions against
 time), eccentricity (the spread along its long axis over that across) and
@@ -324,6 +344,16 @@ usual cutoff fits fewer and admits fewer.
 7 pixels: in a dense field a larger box catches a neighbour.  The kinesin
 benchmarks found more walkers with 7 than with the standard 13.
 
+### static.spots
+Off saves a few seconds and gives no stuck count: *Classify tracks* then has
+no stuck class.  On movie 6, 4520 static spots were fitted and 671 moving
+fits dropped as their duplicates (5 % of the GFP half's, 1 % of the
+far-red's).
+
+### static.duplicate_nm
+About a fit box's half width.  Larger drops moving fits that pass close by
+a stuck molecule; smaller keeps a stuck molecule's flicker as moving fits.
+
 ### motion.threshold
 4 to 6.  Lower admits more dim fits and more chance alignments -- false
 paths are mostly diffusing molecules that happened to move straight for a
@@ -357,20 +387,30 @@ beads.  Besides a fitter's usual columns:
   that passed the usual cutoff and filter;
 * `motion_score`, `vx_nm_s`, `vy_nm_s` -- the nearest walking path point's
   score and its path's velocity, NaN away from paths;
+* `layer` -- 0 a fit of the dynamic layer, 1 a spot of the static layer;
+* `lit` -- 1 when the fit lies in its half's lit part, 0 outside it;
 * `track_id`, `track_length` -- the track and its number of localizations;
   -1 is in no track.
+
+The table also keeps the fit's **record** (`track_fit` in its metadata):
+each half's own frames (the first and the spacing), its lit area in µm²,
+the static layer's sampling and how many moving fits were dropped as
+duplicates.  [Classify tracks](plugin:Analysis/Tracking/Classify tracks)
+reads it.
 
 The **tracks as regions**: a region table of `track_id`, *per track_id: Fit
 moving spots*, with the columns `channel` (two colours only), `n_locs`, `frame_first`,
 `frame_last`, `duration_s`, `displacement_nm`, `speed_nm_s`, `eccentricity`,
-`admitted_share` (the share of its localizations that were admitted) and
-`walking` (1 or 0).  It is what the Regions tab, *Filter regions* and the
+`admitted_share` (the share of its localizations that were admitted),
+`layer` (1 for a static spots' track) and `walking` (1 or 0).  It is what the Regions tab, *Filter regions* and the
 region summaries read: [Filter regions](plugin:Analysis/Regions/Filter regions)
 on `walking` keeps the walkers' localizations.
 
 The **text** says which frames each half was found to be lit in, how the
-halves were registered, and -- per colour, for two -- the tracks, how many
-walk and how many fits were admitted.  The **tracks** figure draws the walking tracks
+halves were registered, how many static spots were fitted and moving fits
+dropped as their duplicates, and -- per colour, for two -- the tracks, how
+many walk, how many fits were admitted and how many static spots' tracks
+there are.  The **tracks** figure draws the walking tracks
 over the field and their speeds.
 
 The **Preview** shows one frame of each half with the frames the median
