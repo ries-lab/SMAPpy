@@ -1,0 +1,46 @@
+# Kinesin in widefield movies, from the raw movie to one row of numbers: the
+# moving spots fitted on the frames less their static layer, the static
+# layer's spots beside them, both colours overlaid by the beads and linked
+# into tracks (Fit moving spots); each track a class, the colours paired
+# against chance (Classify tracks); the walkers boxed in the raw frames and
+# counted per area and minute (Tracking summary).  A batch runs it over a
+# folder of movies, one row of summary.csv each.  The plan behind it is
+# docs/track-fit-plan.md.  Shipped as a chain: every step is the shipped
+# plugin with its settings; the movie (`fit.source.path`) is the file the
+# chain runs on, never kept in it.
+schema: smappy-chain-v1
+path: Analysis/Tracking/Workflow/Kinesin tracking
+description: >-
+  Fits the moving spots of a movie, links them into tracks, sorts the tracks
+  into walkers, stuck, stopped and diffusing, pairs the colours and counts it
+  all per area and minute, in one run.
+grouping: ungrouped                 # tracks are made of localizations
+interface:
+  fit.channels.split: read
+  fit.excitation.mode: excitation
+  fit.beads.source: registration from
+  fit.beads.path: registration file
+  fit.beads.beads: bead movies
+  classes.classes.min_walk_nm: walker walks
+steps:
+  - plugin: Localize/Track fit
+    label: fit
+    version: "3"
+    values: {}                     # the fitted table saved beside the movie, as the fitter does
+  - plugin: Analysis/Process/Layers
+    label: layers
+    version: "2"
+    values:
+      layers:
+        - grouped: false           # tracks are made of localizations
+          start: empty             # the fitter chose its fits; the default filter's
+          bounds: []               # sigma <= 180 nm would drop its dim, wide ones
+      remove: false
+  - plugin: Analysis/Tracking/Classify tracks
+    label: classes
+    version: "1"
+    values: {}
+  - plugin: Analysis/Tracking/Tracking summary
+    label: summary
+    version: "1"
+    values: {}                     # the movie in the result window; save as... saves it
