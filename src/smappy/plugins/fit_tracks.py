@@ -1,5 +1,7 @@
 """*Fit moving spots*: a fitter for walkers -- kinesin on microtubules -- in dense, dim,
-high-background widefield movies from a split camera, one dye in each half, often lit in turn.
+high-background widefield movies of one colour, or of two from a split camera, one dye in each
+half, often lit in turn.  Two colours only add inputs, steps and outputs (Jonas, 2026-11-29): the
+beads, the overlay, a colour per localization and per track; the rest is the same.
 
 A fitter of its own, not an option of the standard ones, which stay as they are
 (``docs/track-fit-plan.md``, agreed 2026-11-29).  It bundles what the kinesin benchmarks showed
@@ -57,10 +59,10 @@ LABEL = "Fit moving spots"
 @dataclass
 class ExcitationSettings:
     """Which frames light which half."""
-    mode: str = param("auto", label="excitation", choices=EXCITATION,
-                      help="alternating: each half lit every other frame, found from the "
-                           "brightness of the half that stands out most (never the laser "
-                           "metadata), or typed; simultaneous: every frame is both halves'")
+    mode: str = param("simultaneous", label="excitation", choices=EXCITATION,
+                      help="simultaneous: every frame is every half's; alternating: each half "
+                           "lit every other frame, found from the brightness of the half that "
+                           "stands out most (never the laser metadata), or typed")
 
 
 @dataclass
@@ -151,10 +153,6 @@ class TracksSettings:
                                   help="the walking test: the largest step's share of the way at most")
 
 
-def _channels() -> ChannelsSettings:
-    return ChannelsSettings(split="two channels")
-
-
 def _detection() -> DetectionSettings:
     return DetectionSettings(cutoff=0.6)
 
@@ -170,7 +168,9 @@ class TrackFitSettings:
     source: SourceSettings = field(default_factory=SourceSettings)
     camera: CameraSettings = param(default_factory=CameraSettings, label="microscope",
                                    collapsed=True, kind="microscope")
-    channels: ChannelsSettings = param(default_factory=_channels, label="channels", collapsed=True)
+    # whole chip: one colour; two channels: two colours, one in each half, with beads, the overlay
+    # and a colour per localization and track
+    channels: ChannelsSettings = param(default_factory=ChannelsSettings, label="channels", collapsed=True)
     excitation: ExcitationSettings = param(default_factory=ExcitationSettings, label="excitation")
     static: StaticLayerSettings = param(default_factory=StaticLayerSettings, label="static layer")
     detection: DetectionSettings = field(default_factory=_detection)
@@ -231,7 +231,7 @@ def link_colours(locs, own_frame, tracks: TracksSettings):
 
 
 def track_values(locs, frame_time_s: Optional[float], tracks: TracksSettings):
-    """``(ids, values)`` of the region table: per track its colour, n, first and last frame,
+    """``(ids, values)`` of the region table: per track its colour (two colours only), n, first and last frame,
     duration, displacement, speed (a line fitted against time, `traces.line_velocity`),
     eccentricity, the share of admitted fits and the walking test (`traces.walking`)."""
     from .. import traces as T
@@ -246,18 +246,19 @@ def track_values(locs, frame_time_s: Optional[float], tracks: TracksSettings):
                      tracks.min_progress, tracks.max_jump_share)
     vx, vy = T.line_velocity(r, x, y, t)
     unit = "s" if clock else "frames"
-    colour = (np.asarray(locs["channel"], np.float64)[r.order] if "channel" in locs
-              else np.zeros(len(x)))
     admitted = (np.asarray(locs["admitted"], np.float64)[r.order] if "admitted" in locs
                 else np.zeros(len(x)))
-    values = {"channel": r.first(colour) if len(r.ids) else np.zeros(0),
-              "n_locs": st["n_locs"], "frame_first": r.first(frame) if len(r.ids) else np.zeros(0),
+    values = {}
+    if "channel" in locs:                   # two colours: each track's
+        colour = np.asarray(locs["channel"], np.float64)[r.order]
+        values["channel"] = r.first(colour) if len(r.ids) else np.zeros(0)
+    values.update({"n_locs": st["n_locs"], "frame_first": r.first(frame) if len(r.ids) else np.zeros(0),
               "frame_last": r.last(frame) if len(r.ids) else np.zeros(0),
               f"duration_{unit}": st["duration"], "displacement_nm": st["displacement_nm"],
               ("speed_nm_s" if clock else "speed_nm_per_frame"): np.hypot(vx, vy),
               "eccentricity": st["eccentricity"],
               "admitted_share": r.sums(admitted) / np.maximum(r.n, 1) if len(r.ids) else np.zeros(0),
-              "walking": walk.astype(np.float64)}
+              "walking": walk.astype(np.float64)})
     return r.ids, values
 
 
@@ -265,11 +266,11 @@ def track_values(locs, frame_time_s: Optional[float], tracks: TracksSettings):
 @register("Localize/Track fit")
 class FitTracks(_FitPlugin):
     name = "Fit moving spots"
-    description = ("Fit walkers in dense, dim two-colour widefield movies: the static layer taken "
-                   "out, dim fits kept along the motion filter's paths, the halves overlaid by "
-                   "beads, each colour linked into tracks, the tracks as regions.")
+    description = ("Fit walkers in dense, dim widefield movies of one or two colours: the static "
+                   "layer taken out, dim fits kept along the motion filter's paths, two colours' "
+                   "halves overlaid by beads, linked into tracks, the tracks as regions.")
     Settings = TrackFitSettings
-    version = "1"
+    version = "2"
     channel_part = "choice"
     preview_help = ("one frame of each half with the frames the median needs around it: raw, "
                     "static and dynamic layers, the usual (+) and admitted (x) fits, the motion "
@@ -328,10 +329,10 @@ class FitTracks(_FitPlugin):
         from .registration import registration_plot
         notes, plots = [], {}
         engine = getattr(self, "_engine", None)
-        if engine is not None and engine.said:
-            notes.append("own frames: " + "; ".join(f"colour {c + 1} {s}"
-                                                    for c, s in enumerate(engine.said)))
         two = "camera_channel" in locs and settings.channels.two
+        if engine is not None and engine.said:
+            notes.append("own frames: " + ("; ".join(f"colour {c + 1} {s}" for c, s in enumerate(engine.said))
+                                           if two else engine.said[0]))
         if two and settings.beads.source != "none" and len(locs):
             beads = with_fitter(settings.beads, settings)
             transform, how, measured, path = registration_for(locs, beads, ctx.report, ctx.stop)
@@ -342,24 +343,23 @@ class FitTracks(_FitPlugin):
             notes.append(f"the second half put onto the first: registration {how}")
             if measured is not None:
                 plots["beads"] = registration_plot(measured)
-        else:
+        elif two:
             from ..locs import Localizations
-            channel = (np.asarray(locs["camera_channel"]).astype(np.int32) if "camera_channel" in locs
-                       else np.zeros(len(locs), np.int32))
+            channel = np.asarray(locs["camera_channel"]).astype(np.int32)
             locs = Localizations({**locs.columns, "channel": channel}, dict(locs.metadata))
-            if two:
-                notes.append("no registration (beads: none): each half where the chip has it")
+            notes.append("no registration (beads: none): each half where the chip has it")
         wanted = replace(settings.finish, overlay=False)
         done = finish_localizations(locs, with_session_merge(wanted, ctx.session), ctx.report)
         locs = done.locs
         own = (engine.own_index(locs["frame"], locs["camera_channel"] if "camera_channel" in locs
-                                else np.zeros(len(locs)))
+                                else None)
                if engine is not None and engine.own_frames else np.asarray(locs["frame"]))
         ctx.report("linking")
         locs, n_tracks = link_colours(locs, own, settings.tracks)
         t = settings.tracks
         notes.append(f"track_id: {n_tracks} tracks (maximum jump {t.max_jump_nm:g} nm, memory "
-                     f"{t.memory} own frames, at least {t.min_length} localizations)")
+                     f"{t.memory} own frames, at least {t.min_length} localizations"
+                     + (", each colour on its own)" if two else ")"))
         return Finished(locs, changed=True, notes=done.notes + notes,
                         plots={**done.plots, **plots}, history=done.history)
 
@@ -383,13 +383,15 @@ class FitTracks(_FitPlugin):
                 "parameters": settings_values(settings)}
         table = column_table(locs, "track_id", LABEL, ids, values, step, session=ctx.session)
         lines = [result.text]
-        colour = values["channel"]
+        two = "channel" in values
+        colour = values["channel"] if two else np.zeros(len(ids))
         walking = values["walking"] > 0
+        located = np.asarray(locs["channel"]) if two else np.zeros(len(locs))
         for c in np.unique(colour).astype(int):
             m = colour == c
-            n_admitted = int(np.sum((np.asarray(locs["channel"]) == c)
-                                    & (np.asarray(locs["admitted"]) > 0)))
-            lines.append(f"colour {c + 1}: {int(m.sum())} tracks, {int((m & walking).sum())} walk; "
+            n_admitted = int(np.sum((located == c) & (np.asarray(locs["admitted"]) > 0)))
+            lines.append((f"colour {c + 1}: " if two else "")
+                         + f"{int(m.sum())} tracks, {int((m & walking).sum())} walk; "
                          f"{n_admitted} admitted fits")
         lines.append(f"the tracks kept as 'per track_id: {LABEL}'")
         speed = values.get("speed_nm_s", values.get("speed_nm_per_frame"))
@@ -479,7 +481,7 @@ class FitTracks(_FitPlugin):
                              dynamic=done["dynamic"][k - lo], x=x, y=y, admitted=adm,
                              px=pts["x"][here], py=pts["y"][here], score=score,
                              frame=int(o[k] + start)))
-            lines.append(f"colour {c + 1}, frame {int(o[k] + start)} ({said[c]}): {int((~adm).sum())} usual "
+            lines.append((f"colour {c + 1}, " if len(halves) > 1 else "") + f"frame {int(o[k] + start)} ({said[c]}): {int((~adm).sum())} usual "
                          f"fits, {int(adm.sum())} admitted, {int(here.sum())} path points")
         self._preview_cache = (key, scores)
         threshold = options.threshold
@@ -489,7 +491,8 @@ class FitTracks(_FitPlugin):
             for c, (row, r) in enumerate(zip(axes, rows)):
                 vmax = np.percentile(r["raw"], 99.8) or None
                 row[0].imshow(r["raw"], cmap="gray", vmax=vmax)
-                row[0].set_title(f"colour {c + 1}: raw, frame {r['frame']}", fontsize=9)
+                row[0].set_title((f"colour {c + 1}: " if len(rows) > 1 else "")
+                                 + f"raw, frame {r['frame']}", fontsize=9)
                 if r["static"] is not None:
                     row[1].imshow(r["static"], cmap="gray", vmax=vmax)
                 row[1].set_title("static layer" if r["static"] is not None else "no static layer",
@@ -537,8 +540,9 @@ def draw_tracks(figure, locs, ids, walking, colour, speed, clock: bool) -> None:
         if segs:
             a.add_collection(LineCollection(segs, colors=hues[c % 2], linewidths=1.0,
                                             label=f"colour {c + 1}"))
-        b.hist(speed[walking & (colour == c)][np.isfinite(speed[walking & (colour == c)])],
-               bins=30, histtype="step", color=hues[c % 2], label=f"colour {c + 1}")
+        mine_speed = speed[walking & (colour == c)]
+        b.hist(mine_speed[np.isfinite(mine_speed)], bins=30, histtype="step", color=hues[c % 2],
+               label=f"colour {c + 1}")
     a.autoscale()
     a.set_aspect("equal")
     a.invert_yaxis()

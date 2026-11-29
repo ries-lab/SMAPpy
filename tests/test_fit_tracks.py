@@ -125,7 +125,9 @@ def _settings(movie, **parts):
     c.conversion, c.offset = sim.camera.conversion, sim.camera.offset
     c.pixelsize_um, c.read_noise_e = sim.optics.pixelsize_nm / 1000, sim.camera.read_noise * sim.camera.conversion
     c.frame_time_ms, c.em_on = sim.frame_time_ms, False
+    s.channels.split = "two channels"
     s.channels.layout, s.channels.main_channel = "right-left mirrored", "left"
+    s.excitation.mode = "auto"
     s.output.save = False
     for name, changes in parts.items():
         for key, value in changes.items():
@@ -252,3 +254,33 @@ def test_the_preview_redraws_a_new_threshold_from_the_score_it_kept(movie):
     for a, b in zip(rows, again.data["halves"]):
         assert len(b["px"]) <= len(a["px"])
         assert np.array_equal(a["score"], b["score"])
+
+
+@pytest.mark.slow
+def test_one_colour_on_the_whole_chip_finds_the_walkers_without_colours_or_beads(movie, tmp_path):
+    """The GFP half's own frames as a movie of their own: one colour, every frame lit."""
+    import tifffile
+    from smappy.io.tiff import open_stack
+    frames = np.concatenate([b for _, b in open_stack(movie["tif"]).frames(chunk=200)])
+    w = frames.shape[2] // 2
+    path = tmp_path / "one_colour.tif"
+    tifffile.imwrite(str(path), frames[0::2, :, :w])
+    one = _run({**movie, "tif": str(path)}, channels={"split": "whole chip"},
+               excitation={"mode": "simultaneous"})
+    locs = one.locs
+    for column in ("channel", "camera_channel"):
+        assert column not in locs
+    assert "channel" not in one.data["region_values"]
+    assert "colour" not in one.text
+    walking = one.data["region_values"]["walking"] > 0
+    assert walking.sum() >= 5
+    assert np.any(np.asarray(locs["admitted"]) > 0)
+    # the same walkers' spots as the two-colour fit's GFP half, frames numbered as the movie's
+    truth = movie["truth"]
+    shifted = {k: np.asarray(truth[k]) for k in truth.keys()}
+    shifted["frame"] = shifted["frame"] // 2
+    from smappy.locs import Localizations
+    as_half = Localizations({**locs.columns, "camera_channel": np.zeros(len(locs), np.int8)}, {})
+    recall, n = _walker_recall(shifted, as_half)
+    both = _walker_recall(truth, _run(movie).locs)[0]
+    assert recall == pytest.approx(both, abs=0.05), (recall, both)

@@ -1,5 +1,5 @@
 ---
-version: "1"
+version: "2"
 covers: [smappy.plugins.fit_tracks.FitTracks, smappy.plugins.fit_tracks.FitTracks.finish, smappy.plugins.fit_tracks.FitTracks.preview, smappy.plugins.fit_tracks.link_colours, smappy.plugins.fit_tracks.track_values, smappy.plugins.fit_tracks.options_of, smappy.track_fit.TrackEngine, smappy.track_fit.fit_half, smappy.track_fit.TieredFinder, smappy.track_fit.passes, smappy.dynamic_layer.own_frames, smappy.dynamic_layer.running_median, smappy.dynamic_layer.layers, smappy.motion_filter.walker_score, smappy.motion_filter.path_points, smappy.motion_filter.admit, smappy.motion_filter.motion_score, smappy.traces.walking, smappy.traces.steady, smappy.traces.line_velocity, smappy.channel_overlay.overlay_table, smappy.tracking.link.link_tracks, smappy.region_runs.column_table]
 ---
 
@@ -15,14 +15,17 @@ or two.  A standard fit
 spot as one blob, and its threshold, set by the bright static spots, rejects
 most of the dim walkers.
 
-*Fit moving spots* is a fitter made for this.  It takes the movie of a split
-camera, one dye in each half (a [splitter](plugin:Panels/Glossary)), often
-lit by the two lasers in turn, and the beads that register the halves.  It
-gives back the localizations of both colours in one coordinate frame, linked
+*Fit moving spots* is a fitter made for this.  It takes a movie of one
+colour -- the whole camera chip -- or of two: a split camera with one dye in
+each half (a [splitter](plugin:Panels/Glossary)), often lit by the two
+lasers in turn ([alternating excitation](plugin:Panels/Glossary)), and the
+beads that register the halves.  It gives back the localizations, linked
 into [tracks](plugin:Panels/Glossary), and the tracks as
 [regions](plugin:Panels/Glossary): a
 [region table](plugin:Panels/Glossary) with a row per track that says its
-colour, length, speed and whether it walks.
+length, speed and whether it walks.  Two colours add what only they have:
+the overlay of the halves by the beads, and a colour per localization and
+per track.  Everything else is the same for one colour and two.
 
 It does three things a standard fit does not:
 
@@ -295,9 +298,16 @@ its two ends alone.
 ## Parameters
 
 ### excitation.mode
-*auto* is right for alternating and simultaneous movies alike; type the
-parity only for a movie whose halves are both too dim to tell (a contrast
-below 1.5, said in the run's text).
+*simultaneous* for one colour, and for two colours lit together.  For two
+colours lit in turn choose *alternating (from brightness)*, which finds the
+parity from the halves' brightness; type the parity only for a movie whose
+halves are both too dim to tell (a contrast below 1.5, said in the run's
+text), where *alternating* takes every frame as both halves'.
+
+### channels.split
+*whole chip* is one colour: no beads, no overlay, no colour columns.  *two
+channels* is two colours, one in each half: the part's *layout* says where
+the halves lie, and *beads* how the second is put onto the first.
 
 ### static.half_frames
 Above the frames a walker takes to cross 250 nm: 40 own frames suits 0.2
@@ -337,12 +347,12 @@ imprecise fits; raise it for faster movers or slower frame rates.
 
 ## Output
 
-The **localization table**: every kept fit, both colours, on the chip --
-with the second half moved onto the first when there are beads.  Besides a
-fitter's usual columns:
+The **localization table**: every kept fit, on the chip -- for two
+colours both, with the second half moved onto the first when there are
+beads.  Besides a fitter's usual columns:
 
-* `channel` -- the colour, 0 the main half, 1 the other (`camera_channel`,
-  the half it was seen in, is the same);
+* `channel` -- two colours only: the colour, 0 the main half, 1 the other
+  (`camera_channel`, the half it was seen in, is the same);
 * `admitted` -- 1 for a dim fit the motion filter vouched for, 0 for one
   that passed the usual cutoff and filter;
 * `motion_score`, `vx_nm_s`, `vy_nm_s` -- the nearest walking path point's
@@ -351,7 +361,7 @@ fitter's usual columns:
   -1 is in no track.
 
 The **tracks as regions**: a region table of `track_id`, *per track_id: Fit
-moving spots*, with the columns `channel`, `n_locs`, `frame_first`,
+moving spots*, with the columns `channel` (two colours only), `n_locs`, `frame_first`,
 `frame_last`, `duration_s`, `displacement_nm`, `speed_nm_s`, `eccentricity`,
 `admitted_share` (the share of its localizations that were admitted) and
 `walking` (1 or 0).  It is what the Regions tab, *Filter regions* and the
@@ -359,8 +369,8 @@ region summaries read: [Filter regions](plugin:Analysis/Regions/Filter regions)
 on `walking` keeps the walkers' localizations.
 
 The **text** says which frames each half was found to be lit in, how the
-halves were registered, and per colour the tracks, how many walk and how
-many fits were admitted.  The **tracks** figure draws the walking tracks
+halves were registered, and -- per colour, for two -- the tracks, how many
+walk and how many fits were admitted.  The **tracks** figure draws the walking tracks
 over the field and their speeds.
 
 The **Preview** shows one frame of each half with the frames the median

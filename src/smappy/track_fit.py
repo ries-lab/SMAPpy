@@ -220,7 +220,8 @@ class TrackEngine:
 
     ``finders`` is one per half (`TieredFinder`s, maybe in a region's wrapper); ``layout`` the
     halves on the frames (`channels.ChannelLayout`), None for the whole chip as one half.  The
-    table's positions are on the chip, as every fitter's, with ``camera_channel`` the half;
+    table's positions are on the chip, as every fitter's, with ``camera_channel`` the half (none
+    for the whole chip, one colour);
     ``frame`` is the movie's.  After `end`, `own_frames` holds each half's own frames (movie
     numbers) and `said` how they were found; ``report`` hears the steps.
     """
@@ -293,7 +294,8 @@ class TrackEngine:
         for c, half in enumerate(halves):
             o = own[c]
             step = float(np.median(np.diff(o))) if len(o) > 1 else 1.0
-            tell = (lambda text, c=c: self.report(f"colour {c + 1}: {text}"))
+            tell = ((lambda text, c=c: self.report(f"colour {c + 1}: {text}")) if len(halves) > 1
+                    else self.report)
             done = fit_half(half[o], self.engines[c], self.finders[c], self.engines[c].camera,
                             self.options, step * (self.frame_time_s or 0.0), report=tell)
             locs = done["locs"]
@@ -318,14 +320,14 @@ class TrackEngine:
     def _on_chip(self, c: int, locs: Localizations) -> Localizations:
         if self._split is not None:
             return self._split._on_chip(c, locs)
-        locs.columns["camera_channel"] = np.zeros(len(locs), np.int8)
-        return locs
+        return locs                           # one colour: no half to name
 
     def own_index(self, frame, camera_channel) -> np.ndarray:
         """Each row's own frame: its place among its half's own frames (`own_frames`), what the
         linker counts jumps and memory in."""
         frame = np.asarray(frame, np.int64)
-        half = np.asarray(camera_channel, np.int64)
+        half = (np.zeros(len(frame), np.int64) if camera_channel is None
+                else np.asarray(camera_channel, np.int64))
         out = np.zeros(len(frame), np.int64)
         for c, o in enumerate(self.own_frames):
             m = half == c
