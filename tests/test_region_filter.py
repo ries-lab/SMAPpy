@@ -105,6 +105,14 @@ def test_a_filter_on_a_result_neither_dates_nor_narrows_the_next_measurement():
     assert len(table_) == 3                                # but all three measured
 
 
+def data_of(project, roi_id):
+    """The ROI's data signature as it is: a made-up row stored with it
+    describes the ROI (`ROIProject.stored`)."""
+    import json
+    from smappy.roi_manager.core import digest, json_text
+    return digest(json.loads(json_text(project.inputs(project.rois[roi_id]))))
+
+
 def overlapping_rois():
     """Two ROIs overlapping on one blob, and a third apart, with made-up
     results: ROI A has the corners, ROI B the diameter, ROI C both."""
@@ -121,7 +129,8 @@ def overlapping_rois():
     a, b, c = list(project.rois)
     made = RegionTable("Made up")
     for roi_id, corners, diameter in ((a, 8, 50), (b, 3, 110), (c, 8, 108)):
-        made.set(roi_id, {"values": {"corners": corners, "diameter_nm": diameter}})
+        made.set(roi_id, {"values": {"corners": corners, "diameter_nm": diameter}},
+                 data=data_of(project, roi_id))
     project.tables["Made up"] = made
     return session, project, (a, b, c), xy
 

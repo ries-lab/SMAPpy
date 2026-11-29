@@ -317,6 +317,11 @@ def test_a_measurement_after_a_filter_in_a_block_over_the_rois_stays_current():
     project.move_roi(first, [5100.0, 5000.0])
     assert project.evaluations(first) == {}
     assert set(project.evaluations(second)) == {"Drop", "Count"}
+    # kept, and said to be out of date, rather than gone from the ROI's panel
+    record, states = project.latest(first)
+    assert states["Count"] == states["Drop"] == "stale"
+    assert record["steps"]["Count"]["values"]["n"] == rows[0]["n"]
+    assert project.latest(second)[1]["Count"] == "current"
 
 
 def test_a_file_keeps_only_the_runs_that_made_its_results():

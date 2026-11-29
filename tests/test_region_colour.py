@@ -9,7 +9,7 @@ from smappy.region_colour import name, numeric_values, parse, region_values_onto
 from smappy.region_filter import ANNOTATIONS
 from smappy.render import FieldOfView
 
-from test_region_filter import clusters, overlapping_rois
+from test_region_filter import clusters, data_of, overlapping_rois
 
 N_LOCS = "per cluster_id › Region statistics › n_locs"
 
@@ -237,7 +237,8 @@ def test_the_results_window_exports_the_ticked_columns_exactly_with_each_rois_pl
     header, rows = window.rows_as_text()
     assert header == ["ROI", "diameter_nm / Made up"]
     # exact, not the four digits the cells show
-    project.tables["Made up"].set(a, {"values": {"corners": 8, "diameter_nm": 50.123456}})
+    project.tables["Made up"].set(a, {"values": {"corners": 8, "diameter_nm": 50.123456}},
+                                  data=data_of(project, a))
     window._fill()
     window.save_csv(tmp_path / "t.csv")
     assert "50.123456" in (tmp_path / "t.csv").read_text()

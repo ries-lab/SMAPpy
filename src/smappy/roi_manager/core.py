@@ -1595,8 +1595,17 @@ class ROIProject:
         not matter: a result belongs to the ROI, and says itself how it was
         made.
         """
-        stored = str(roi_id)
-        if not any(stored in table for table in self.tables.values()):
+        return {label: (entry, step) for label, (entry, step, current, _)
+                in self.stored(roi_id).items() if current}
+
+    def stored(self, roi_id):
+        """Every evaluation this ROI has, current or not: ``{label: (entry,
+        step, current, run)}``, newest first, where ``run`` is the logged run
+        that made it (`_row_state`; None when the log has none).  What
+        `evaluations` keeps the current ones of, and what shows a stale one
+        as stale rather than not at all (`latest`, `groups`)."""
+        key = str(roi_id)
+        if not any(key in table for table in self.tables.values()):
             return {}          # its data is not cut out for nothing: 60 us an ROI
         inputs = json.loads(json_text(self.inputs(self.rois[roi_id])))
         data = digest(inputs)
@@ -1606,10 +1615,9 @@ class ROIProject:
             if entry is None:
                 continue
             step = table.step(roi_id)
-            current, _ = self._row_state(label, entry, step, inputs,
-                                         table.data_signature(roi_id) == data)
-            if current:
-                found[label] = (entry, step)
+            current, run = self._row_state(label, entry, step, inputs,
+                                           table.data_signature(roi_id) == data)
+            found[label] = (entry, step, current, run)
         return found
 
     def _makers(self):
@@ -2080,9 +2088,11 @@ class ROIProject:
             return (record, states) if states else (None, {})
         found = self.entries(roi_id, steps)
         # and what else has measured this ROI: a chain's evaluators, or a
-        # renamed one that is no longer in the pipeline
-        for label, (entry, _) in self.evaluations(roi_id).items():
-            found.setdefault(label, (entry, "current"))
+        # renamed one that is no longer in the pipeline -- out of date ones
+        # too, marked: a corner count that left the panel without a word
+        # when the ROI moved read as never measured
+        for label, (entry, _, current, _) in self.stored(roi_id).items():
+            found.setdefault(label, (entry, "current" if current else "stale"))
         if all(entry is None for entry, _ in found.values()):
             return None, {label: state for label, (_, state) in found.items()}
         record = {"file_id": self.rois[roi_id].file_id,
