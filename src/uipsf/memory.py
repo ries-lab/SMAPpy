@@ -27,7 +27,10 @@ which `solve.problem.MEASURED_MARGIN` covers; torch's operations release the GIL
 during them.  Before it, Windows measured nothing and a rule of 16 kB per value chunked M2's NA 1.43 beads
 about right and NA 1.50's up to ten times too large.
 
-Where even that fails `measure` returns None, and the caller falls back to a rule.
+Where even that fails `measure` returns None, and the caller falls back to a rule.  So it does on a Mac
+whose allocator keeps freed pages counted however asked (`_MacMeter.hands_back`, macOS 27.2): a footprint
+that reads reused memory as nothing would size chunks a thousand times too large.  Apple's GPU is measured
+by its driver and is not affected.
 
 A CUDA card on Windows does not fail when it is full: the driver (WDDM's system-memory fallback) hands out
 system memory instead, and the work crawls -- a customer's 8 GB card held 7.7 GB while the process grew by 34
@@ -118,11 +121,37 @@ class _MacMeter:
     class _Info(ctypes.Structure):
         _fields_ = [("uuid", ctypes.c_uint8 * 16), ("v", ctypes.c_uint64 * 64)]   # v4 has 35; room to spare
 
+    PROBE = 64 << 20               # bytes `hands_back` allocates, touches and frees
+
     def __init__(self):
         self.lib = ctypes.CDLL("/usr/lib/libproc.dylib")
         self.lib.proc_reset_footprint_interval        # noqa: B018 -- AttributeError where it is missing
         self.libc = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
         self.libc.malloc_zone_pressure_relief.restype = ctypes.c_size_t
+        self.libc.malloc.restype = ctypes.c_void_p
+        self.libc.malloc.argtypes = [ctypes.c_size_t]
+        self.libc.free.argtypes = [ctypes.c_void_p]
+
+    def hands_back(self) -> bool:
+        """Whether memory freed and released leaves the footprint: else work that reuses it reads 0.  On macOS
+        27.2 (November 2026) `malloc_zone_pressure_relief` returned nothing and freed pages stayed counted: 200
+        MB measured twice read 200 and 0, one emitter of the memory test 80 kB where three read 248 MB.  A
+        block of `PROBE` bytes, touched so that it is resident, freed and released, must take at least half of
+        itself out of the footprint."""
+        v = self._fields()
+        if v is None:
+            return False
+        block = self.libc.malloc(self.PROBE)
+        if not block:
+            return False
+        ctypes.memset(block, 1, self.PROBE)
+        held = self._fields()
+        self.libc.free(block)
+        self.release()
+        after = self._fields()
+        if held is None or after is None:
+            return False
+        return int(held[self.FOOTPRINT]) - int(after[self.FOOTPRINT]) >= self.PROBE // 2
 
     def release(self):
         self.libc.malloc_zone_pressure_relief(None, 0)      # every zone, as much as it can
@@ -252,7 +281,8 @@ def _linux_rss():
 def _meter():
     try:
         if sys.platform == "darwin":
-            return _MacMeter()
+            mac = _MacMeter()
+            return mac if mac.hands_back() else None
         if sys.platform == "win32":
             return _SamplingMeter(_windows_private_bytes, _windows_heapmin) if _windows_private_bytes() else None
         if sys.platform.startswith("linux"):

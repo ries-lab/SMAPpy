@@ -3062,7 +3062,8 @@ per value) says all the emitters might not fit at once: one emitter's normal equ
 chunk of one takes, its peak read from the system (`memory.measure`: CUDA's allocator; on Apple's GPU what
 Metal's driver holds after the work, its cache emptied before; on the CPU the footprint's interval maximum
 on macOS or ``VmHWM`` after ``clear_refs`` on Linux, the allocator's free pages released first -- without
-that a second measurement read 0).  A chunk of n is taken to hold `MEASURED_MARGIN` (1.25) × n × that, and
+that a second measurement read 0; a Mac whose allocator does not hand them back, macOS 27.2, is not measured
+on the CPU and falls back to the rule, `memory._MacMeter.hands_back`).  A chunk of n is taken to hold `MEASURED_MARGIN` (1.25) × n × that, and
 takes `HOST_SHARE` (0.8) of the available memory, counting what MPS' allocator holds unused.  Measured,
 one emitter cached per model, region shape, device and tangents (one normal equations of one bead, ~0.5 s):
 

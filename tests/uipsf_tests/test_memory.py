@@ -89,6 +89,17 @@ def test_the_estimated_peak_of_a_chunk_is_what_it_holds_measured(monkeypatch):
     assert floor * chunked.peak_bytes < held <= chunked.peak_bytes
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS' meter")
+def test_a_mac_that_keeps_freed_memory_counted_measures_nothing_rather_than_too_little(monkeypatch):
+    """macOS 27.2 kept freed pages in the footprint however asked, and work that reused them read 0: one
+    emitter 80 kB where three held 248 MB.  Such a meter is no meter -- the caller's rule sizes the chunks."""
+    from uipsf import memory
+    monkeypatch.setattr(memory._MacMeter, "hands_back", lambda self: False)
+    assert memory._meter() is None
+    monkeypatch.setattr(memory._MacMeter, "hands_back", lambda self: True)
+    assert isinstance(memory._meter(), memory._MacMeter)
+
+
 def test_an_unknown_amount_of_memory_leaves_the_chunks_as_before(monkeypatch):
     model, _, batch = small_beads(OPTICS, n=6)
     monkeypatch.setattr(device, "available_memory_bytes", lambda: None)
