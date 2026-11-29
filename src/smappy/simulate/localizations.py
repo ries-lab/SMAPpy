@@ -47,6 +47,17 @@ class GroundTruth:
     # and its diffusive state (-1 for a component that does not move)
     motion_nm: Optional[np.ndarray] = None
     state: Optional[np.ndarray] = None
+    # with molecules (`molecules`): each row's motion blur, (n, K, 2) nm from its
+    # position, NaN for a step it was not bound in or for a row of another kind;
+    # its track id; each fluorophore's molecule's dyes of each colour, (n_fl, 2);
+    # the molecules' truth and their tracks, by component
+    blur_nm: Optional[np.ndarray] = None
+    track_id: Optional[np.ndarray] = None
+    dyes: Optional[np.ndarray] = None
+    molecules: Optional[dict] = None
+    paths: Optional[dict] = None
+    # the colour excited in each frame, None when all are (`AcquisitionSettings`)
+    lasers: Optional[np.ndarray] = None
 
     def positions(self) -> np.ndarray:
         """Where each emitting row was, motion and drift included:
@@ -135,10 +146,13 @@ def _log_integral(tau):
 
 def spot_sigma(z_nm, optics) -> np.ndarray:
     """The PSF's width at ``z_nm``: for an astigmatic one the geometric mean of
-    x and y, ``sqrt(sx * sy)``, the width of the circle of the same area."""
-    from .camera import astigmatic_sigmas
+    x and y, ``sqrt(sx * sy)``, the width of the circle of the same area;
+    widened away from the focus with *out of focus*."""
+    from .camera import astigmatic_sigmas, defocused_sigma
     z = np.asarray(z_nm, float)
     if not optics.astigmatism:
+        if getattr(optics, "defocus", False):
+            return defocused_sigma(z, optics.sigma_nm, optics.depth_nm)
         return np.full(z.shape, optics.sigma_nm)
     sx, sy = astigmatic_sigmas(z, optics.sigma_nm, optics.focal_offset_nm, optics.depth_nm)
     return np.sqrt(sx * sy)
@@ -237,8 +251,10 @@ def localizations(truth: GroundTruth) -> Localizations:
     if truth.state is not None:
         # the tracks' truth, as the tracking tools read it (`tracking.columns`)
         state = truth.state[rows]
-        columns["track_id_true"] = np.where(state >= 0, owner + 1, -1).astype(np.int64)
+        columns["track_id_true"] = (truth.track_id[rows] if truth.track_id is not None
+                                    else np.where(state >= 0, owner + 1, -1)).astype(np.int64)
         columns["state_true"] = state.astype(np.int32)
+    columns.update(molecule_columns(truth, owner))
     metadata = _metadata(truth, "smappy blinking structure")
     metadata.update({"n_localizations": n, "close_emitters": out.close,
                      "min_separation_nm": out.min_separation_nm,
@@ -246,6 +262,15 @@ def localizations(truth: GroundTruth) -> Localizations:
                      # the name the plugin's text and older scripts read
                      "n_unresolvable_dropped": n_close if out.close == "remove" else 0})
     return Localizations(columns, metadata)
+
+
+def molecule_columns(truth: GroundTruth, owner) -> dict:
+    """The dyes of each row's molecule, with molecules (`molecules`): what
+    the colour assignment and the dual-colour analysis are scored on."""
+    if truth.dyes is None:
+        return {}
+    return {"n_dye1_true": truth.dyes[owner, 0].astype(np.int32),
+            "n_dye2_true": truth.dyes[owner, 1].astype(np.int32)}
 
 
 def draw_background(settings: SimulationSettings, n: int, rng) -> np.ndarray:
@@ -293,4 +318,25 @@ def _metadata(truth: GroundTruth, what: str) -> dict:
             # fitted to one site should give back
             "copies": truth.poses,
             "drift_truth": (truth.drift_nm.round(3).tolist()
-                            if truth.drift_nm is not None else None)}
+                            if truth.drift_nm is not None else None),
+            **_molecule_metadata(truth)}
+
+
+def _molecule_metadata(truth: GroundTruth) -> dict:
+    """With molecules: the state codes, the molecules' truth and their tracks
+    (`molecules`); with alternating excitation, which colour each frame saw."""
+    out = {}
+    if truth.lasers is not None:
+        a = truth.settings.acquisition
+        out["excitation"] = {"mode": a.excitation, "order": a.order,
+                             "colour_per_frame": truth.lasers.tolist()}
+    if truth.molecules is not None:
+        from .molecules import STATES
+        out["states"] = {str(v): k for k, v in STATES.items()}
+        out["molecules"] = truth.molecules
+        used = {c.molecules.track for c in truth.settings.components
+                if c.enabled and c.structure.kind == "molecules"
+                and c.molecules.motion != "cytosolic"}
+        out["tracks"] = {kind: [c.round(1).tolist() for c in curves]
+                         for kind, curves in (truth.paths or {}).items() if kind in used}
+    return out

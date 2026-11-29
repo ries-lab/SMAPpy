@@ -1,0 +1,49 @@
+# Kinesins in a cell on a widefield microscope with a split camera, aimed at
+# M5's dual-colour kinesin movies (50 ms frames, 640 and 488 nm in turn, a
+# Fusion sCMOS of 105.6 nm pixels): walkers on microtubules that pause and
+# detach, molecules stuck on them, slow diffusion on ER-like tubes and a
+# haze of fast cytosolic molecules, each a dimer whose two sites carry the
+# far-red dye (colour 1, the left half), GFP (colour 2, the right half,
+# mirrored) or nothing.  Background, photons and bleaching from the fits of
+# those movies; in 3D, in a cell 2.5 um thick whose coverslip is 400 nm below
+# the focus, spots widening out of focus, the background varying over the
+# field; the truth per localization in track_id_true and state_true.
+n_frames: 300
+frame_time_ms: 50.0
+field_um: 25.0
+background: 490.0
+output: camera
+key:
+  n_frames: frames
+  acquisition.excitation: excitation
+  components.0.structure.density_um2: density
+  components.0.molecules.speed_um_s: speed
+  components.0.molecules.p_colour1: colour 1 per site
+  components.0.molecules.p_colour2: colour 2 per site
+  components.1.structure.density_um2: density
+  components.2.structure.density_um2: density
+  components.3.structure.density_um2: density
+acquisition: {excitation: alternating, order: "1 2", background_2: 13.0,
+              background_variation: 0.3, background_scale_um: 5.0, blur_steps: 10}
+cell: {coverslip_nm: -400.0, thickness_nm: 2500.0, filaments: 30, filament_persistence_um: 10.0,
+       filament_height_nm: 1200.0, tilt_deg: 3.0, tubes: 60, tube_persistence_um: 2.0,
+       tube_height_nm: 600.0}
+optics: {pixelsize_nm: 105.6, sigma_nm: 120.0, defocus: true, depth_nm: 400.0}
+camera: {size_px: 237, split: true, split_arrangement: right-left mirrored,
+         split_sigma_nm: 126.0, conversion: 0.24, offset: 100.0, read_noise: 4.0}
+components:
+  - name: walkers
+    structure: {kind: molecules, density_um2: 0.02}
+    molecules: {motion: walking, track: filaments, speed_um_s: 0.55, speed_std_um_s: 0.2,
+                pause_rate_s: 0.3, resume_rate_s: 1.0, detach_rate_s: 0.4,
+                detach_paused_rate_s: 0.4}
+  - name: stuck
+    structure: {kind: molecules, density_um2: 0.04}
+    molecules: {motion: stuck, track: filaments, detach_paused_rate_s: 0.2}
+  - name: diffusing
+    structure: {kind: molecules, density_um2: 0.03}
+    molecules: {motion: diffusing, track: tubes, d_um2_s: 0.05, detach_rate_s: 0.33}
+  - name: haze
+    structure: {kind: molecules, density_um2: 4.0}
+    molecules: {motion: cytosolic, d_um2_s: 5.0, detach_rate_s: 0.5,
+                photons_1: 800.0, photons_2: 100.0}

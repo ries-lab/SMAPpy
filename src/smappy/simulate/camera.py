@@ -36,6 +36,7 @@ from typing import Optional, Tuple
 import numpy as np
 
 from ..locs import Localizations
+from .localizations import spot_sigma  # noqa: E402  (no cycle: it imports camera lazily)
 from .settings import (BlinkingSettings, CameraOutputSettings, LabellingSettings,
                        OpticsSettings, SimulationSettings, StructureSettings)
 
@@ -62,48 +63,176 @@ def render(truth, start: int = 0, stop: Optional[int] = None,
     if fourpi is not None:
         from ..fourpi import frame_size
         height, width = frame_size(fourpi[1])
-        cavity = cavity_phases(s)
     out = np.empty((max(stop - start, 0), height, width), np.uint16)
     background = frame_backgrounds(s)
+    halves = half_backgrounds(s)
+    varies = background_map(s, layout) if fourpi is None else None
     em = truth.emission
     xyz = truth.positions()
+    blur = getattr(truth, "blur_nm", None)
     for a in range(start, stop, chunk):
         b = min(a + chunk, stop)
         lo, hi = np.searchsorted(em.frame, [a, b])
         image = np.empty((b - a, height, width))
-        image[:] = background[a:b, None, None]
-        rows = slice(lo, hi)
-        frame = em.frame[rows] - a
-        if hi > lo:
-            px = xyz[rows, :2] / s.optics.pixelsize_nm
-            if fourpi is not None:
-                from ..fourpi import add_frames
-                add_frames(image, fourpi[0], fourpi[1], frame, px[:, 0], px[:, 1], xyz[rows, 2],
-                           em.photons[rows], cavity[em.frame[rows]])
-            elif dual is None and s.optics.calibration:
-                if is_dual_calibration(s.optics.calibration):
-                    raise ValueError(psf_problem(replace(s, output="camera")))
-                _draw_spline(image, frame, px, xyz[rows, 2], em.photons[rows], spline_for(s.optics))
-            elif dual is None:
-                _draw(image, frame, px, em.photons[rows], *_widths(xyz[rows, 2], s.optics))
-            else:
-                ratio = truth.fluorophores.ratio[em.owner[rows]]
-                main = px + layout["origin"]
-                secondary = layout["to_secondary"](main)
-                for half, (at, share) in enumerate(((main, 1 - ratio), (secondary, ratio))):
-                    if layout["splines"] is not None:
-                        _draw_spline(image, frame, at, xyz[rows, 2],
-                                     em.photons[rows] * share, layout["splines"][half])
-                        continue
-                    optics = replace(s.optics, sigma_nm=dual["sigma_nm"][half])
-                    _draw(image, frame, at, em.photons[rows] * share,
-                          *_widths(xyz[rows, 2], optics))
+        if halves is None:
+            image[:] = background[a:b, None, None]
+        else:
+            _fill_halves(image, halves[a:b], s, layout)
+        if varies is not None:
+            image *= varies
+        rows = np.arange(lo, hi)
+        if blur is not None and hi > lo:
+            # a molecule that moved within the exposure is drawn at each step of it --
+            # or, where the smear is small beside its spot (out of focus), as that
+            # spot widened by the smear's variance, which is all the steps would add
+            smear = blur[lo:hi].astype(float)
+            moved = np.nanmax(np.abs(smear), axis=(1, 2), initial=0.0) > 0.5
+            spread = np.nan_to_num(np.nanvar(smear[:, :, :2], axis=1)) if moved.any() \
+                else np.zeros((hi - lo, 2))
+            width = spot_sigma(xyz[rows, 2], s.optics)
+            steps = moved & (spread.sum(axis=1) > 0.25 * width ** 2)
+            smooth = moved & ~steps
+            spots = _blur_spots(rows[steps], em, xyz, blur)
+            if len(spots[0]):
+                _draw_rows(image, s, truth, layout, dual, fourpi, a, *spots, smooth=True)
+            if smooth.any():
+                _draw_rows(image, s, truth, layout, dual, fourpi, a, rows[smooth],
+                           xyz[rows[smooth]], em.photons[rows[smooth]], smooth=True,
+                           spread=spread[smooth])
+            rows = rows[~moved]
+        if len(rows):
+            _draw_rows(image, s, truth, layout, dual, fourpi, a, rows, xyz[rows],
+                       em.photons[rows])
         for k in range(b - a):
             rng = np.random.default_rng([s.seed, 3, a + k])
             out[a - start + k] = _camera(image[k], rng, s.camera.conversion,
                                          s.camera.offset, s.camera.read_noise,
                                          s.camera.em_gain)
     return out
+
+
+def _draw_rows(image, s, truth, layout, dual, fourpi, a, rows, xyz, photons,
+               smooth: bool = False, spread=None) -> None:
+    """Add the spots of emission ``rows`` (at ``xyz``, with ``photons``) into
+    the block of frames starting at ``a``: one camera, a split one, a spline
+    or a 4Pi model.  ``smooth`` draws Gaussians with `_draw_many`, the
+    vectorised drawer the many steps of a smear need; ``spread`` (n, 2) nm²
+    widens each Gaussian by that variance in x and y (a smear drawn as one
+    spot; a spline or 4Pi spot is drawn at its centre, unwidened)."""
+    em = truth.emission
+    frame = em.frame[rows] - a
+    px = xyz[:, :2] / s.optics.pixelsize_nm
+    gaussian = _draw_many if smooth else _draw
+    if fourpi is not None:
+        from ..fourpi import add_frames
+        add_frames(image, fourpi[0], fourpi[1], frame, px[:, 0], px[:, 1], xyz[:, 2],
+                   photons, cavity_phases(s)[em.frame[rows]])
+    elif dual is None and s.optics.calibration:
+        if is_dual_calibration(s.optics.calibration):
+            raise ValueError(psf_problem(replace(s, output="camera")))
+        _draw_spline(image, frame, px, xyz[:, 2], photons, spline_for(s.optics))
+    elif dual is None:
+        gaussian(image, frame, px, photons, *_widths(xyz[:, 2], s.optics, spread))
+    else:
+        ratio = truth.fluorophores.ratio[em.owner[rows]]
+        main = px + layout["origin"]
+        secondary = layout["to_secondary"](main)
+        for half, (at, share) in enumerate(((main, 1 - ratio), (secondary, ratio))):
+            if layout["splines"] is not None:
+                _draw_spline(image, frame, at, xyz[:, 2], photons * share,
+                             layout["splines"][half])
+                continue
+            optics = replace(s.optics, sigma_nm=dual["sigma_nm"][half])
+            gaussian(image, frame, at, photons * share, *_widths(xyz[:, 2], optics, spread))
+
+
+def _blur_spots(rows, em, xyz, blur):
+    """The steps of each smeared row as spots of their own: the emission row
+    each comes from, where it was, and its share of the row's photons."""
+    if not len(rows):
+        return rows, np.zeros((0, 3)), np.zeros(0)
+    steps = blur[rows].astype(float)                      # (n, K, 3)
+    bound = np.isfinite(steps[:, :, 0])
+    n_bound = np.maximum(bound.sum(axis=1), 1)
+    row_of, step = np.nonzero(bound)
+    at = xyz[rows[row_of]].copy()
+    at[:, :steps.shape[2]] += steps[row_of, step]
+    return rows[row_of], at, em.photons[rows[row_of]] / n_bound[row_of]
+
+
+def half_backgrounds(s) -> Optional[np.ndarray]:
+    """Each colour's background per frame, (n_frames, 2) photons per pixel,
+    the colour's whole background while its laser is on and none while
+    another's is -- or None for the one flat background of every frame, which
+    is what a scene with simultaneous excitation and no second background
+    has (`AcquisitionSettings`)."""
+    from .kinetics import draw
+    acquisition = getattr(s, "acquisition", None)
+    if acquisition is None or (acquisition.excitation != "alternating"
+                               and acquisition.background_2 is None):
+        return None
+    first = frame_backgrounds(s)
+    level = s.background if acquisition.background_2 is None else acquisition.background_2
+    spread = s.background_std * level / s.background if s.background > 0 else s.background_std
+    second = draw(level, spread, s.n_frames, np.random.default_rng([s.seed, 2, 2]))
+    lasers = acquisition.lasers(s.n_frames)
+    if lasers is not None:
+        first = np.where(lasers == 1, first, 0.0)
+        second = np.where(lasers == 2, second, 0.0)
+    return np.column_stack([first, second])
+
+
+def background_map(s, layout=None) -> Optional[np.ndarray]:
+    """How the background varies over the frame, (height, width), mean 1 --
+    or None while it is flat (*background varies by* 0): a smooth random
+    field, white noise blurred over *over* and made log-normal,
+    ``exp(v f - v^2 / 2)`` with ``f`` of unit spread, so it is positive and
+    its mean is 1 whatever ``v``.  Drawn on the sample's grid (one camera, or
+    the main half) and, on a split camera, read in the second half through
+    the map between them, so both colours see the same cell, mirrored where
+    the second half is.  Flat on a split camera with a calibration of its own."""
+    from scipy.ndimage import gaussian_filter, map_coordinates
+    acquisition = getattr(s, "acquisition", None)
+    v = getattr(acquisition, "background_variation", 0.0)
+    if acquisition is None or v <= 0:
+        return None
+    if layout is not None and layout["splines"] is not None:
+        return None
+    size = s.camera.size_px
+    rng = np.random.default_rng([s.seed, 9])
+    field = gaussian_filter(rng.normal(size=(size, size)),
+                            acquisition.background_scale_um * 1000.0 / s.optics.pixelsize_nm,
+                            mode="wrap")
+    field = (field - field.mean()) / max(field.std(), 1e-12)
+    sample = np.exp(v * field - v ** 2 / 2)
+    if layout is None:
+        return sample
+    across = layout["shape"][1] > layout["shape"][0]
+    v_px, u_px = np.mgrid[0:size, 0:size].astype(float)
+    chip = np.column_stack([u_px.ravel() + (size if across else 0),
+                            v_px.ravel() + (0 if across else size), np.ones(size * size)])
+    main = chip @ np.asarray(layout["transformation"], float).T      # second half -> main
+    main = main[:, :2] / main[:, 2:3]
+    second = map_coordinates(sample, [main[:, 1], main[:, 0]], order=1,
+                             mode="nearest").reshape(size, size)
+    return np.hstack([sample, second]) if across else np.vstack([sample, second])
+
+
+def _fill_halves(image, halves, s, layout) -> None:
+    """The colours' backgrounds into a block of frames: on a split camera
+    without a calibration of its own, each in its colour's half (colour 1's in
+    the main half); otherwise, on one camera, the two added."""
+    if layout is None or layout["splines"] is not None:
+        image[:] = halves.sum(axis=1)[:, None, None]
+        return
+    size = s.camera.size_px
+    main, second = halves[:, 0, None, None], halves[:, 1, None, None]
+    if layout["shape"][1] > layout["shape"][0]:             # side by side, the main left
+        image[:, :, :size] = main
+        image[:, :, size:] = second
+    else:                                                   # one above the other, the main upper
+        image[:, :size] = main
+        image[:, size:] = second
 
 
 def frame_backgrounds(s: SimulationSettings) -> np.ndarray:
@@ -113,21 +242,35 @@ def frame_backgrounds(s: SimulationSettings) -> np.ndarray:
                 np.random.default_rng([s.seed, 2]))
 
 
-def _widths(z_nm, optics: OpticsSettings):
-    """The spot's widths in pixels times sqrt(2), erf's scale."""
+def _widths(z_nm, optics: OpticsSettings, spread=None):
+    """The spot's widths in pixels times sqrt(2), erf's scale: the focus's,
+    astigmatic, or widening out of focus (*out of focus*); ``spread`` (n, 2)
+    nm² is added to the variances, a smear's."""
     if optics.astigmatism:
         sx, sy = astigmatic_sigmas(z_nm, optics.sigma_nm, optics.focal_offset_nm,
                                    optics.depth_nm)
+    elif getattr(optics, "defocus", False):
+        sx = sy = defocused_sigma(z_nm, optics.sigma_nm, optics.depth_nm)
     else:
         sx = sy = np.full(len(z_nm), optics.sigma_nm)
+    if spread is not None:
+        sx, sy = np.sqrt(sx ** 2 + spread[:, 0]), np.sqrt(sy ** 2 + spread[:, 1])
     k = np.sqrt(2.0) / optics.pixelsize_nm
     return sx * k, sy * k
+
+
+def defocused_sigma(z_nm, sigma_nm: float, depth_nm: float) -> np.ndarray:
+    """The width of a spot ``z_nm`` from the focal plane: a Gaussian beam's,
+    ``sigma_0 sqrt(1 + (z / d)^2)`` -- the astigmatic model's with both foci
+    at the focal plane (`astigmatic_sigmas`)."""
+    z = np.asarray(z_nm, dtype=np.float64)
+    return sigma_nm * np.sqrt(1 + (z / depth_nm) ** 2)
 
 
 def camera_truth(truth, dual: Optional[dict] = None) -> Localizations:
     """Every spot drawn, at its true position (drift included), with the
     photons it emitted in that frame and its nearest neighbour's distance."""
-    from .localizations import _metadata
+    from .localizations import _metadata, molecule_columns
     s = truth.settings
     em = truth.emission
     xyz = truth.positions()
@@ -144,6 +287,12 @@ def camera_truth(truth, dual: Optional[dict] = None) -> Localizations:
         "component": fl.component[em.owner].astype(np.int32),
         "copy": fl.copy[em.owner].astype(np.int32),
     }
+    if truth.state is not None:
+        # the tracks' truth, as `localizations` writes it
+        columns["track_id_true"] = (truth.track_id if truth.track_id is not None else
+                                    np.where(truth.state >= 0, em.owner + 1, -1)).astype(np.int64)
+        columns["state_true"] = truth.state.astype(np.int32)
+    columns.update(molecule_columns(truth, em.owner))
     metadata = _metadata(truth, "smappy camera frames")
     metadata.update({"pixelsize_nm": s.optics.pixelsize_nm,
                      "conversion": s.camera.conversion, "offset": s.camera.offset,
@@ -384,6 +533,37 @@ def _draw(image, frame, xy_px, photons, sx, sy) -> None:
         image[frame[k], iy[0]:iy[-1] + 1, ix[0]:ix[-1] + 1] += photons[k] * np.outer(py, px)
 
 
+def _draw_many(image, frame, xy_px, photons, sx, sy, block: int = 20000) -> None:
+    """`_draw` for many spots at once, the same pixel-integrated Gaussians
+    added with one `np.bincount` per block of spots: the steps of the
+    motion blur are ten spots per molecule and frame, and a haze of them
+    over a movie is millions, which `_draw`'s loop takes minutes for."""
+    from scipy.special import erf
+    if len(frame) == 0:
+        return
+    n_frames, height, width = image.shape
+    flat = image.reshape(-1)
+    # by width, so each block's window is as large as its own widest spot needs:
+    # an out-of-focus haze mixes spots ten times as wide as the focus's
+    by_width = np.argsort(np.maximum(sx, sy), kind="stable")
+    for a in range(0, len(frame), block):
+        sl = by_width[a:a + block]
+        half = int(np.ceil(4 * max(sx[sl].max(), sy[sl].max()) / np.sqrt(2.0)))
+        offsets = np.arange(-half, half + 1)
+        cx, cy = xy_px[sl, 0], xy_px[sl, 1]
+        ix = np.rint(cx).astype(np.int64)[:, None] + offsets
+        iy = np.rint(cy).astype(np.int64)[:, None] + offsets
+        wx, wy = sx[sl][:, None], sy[sl][:, None]
+        px = 0.5 * (erf((ix + 0.5 - cx[:, None]) / wx) - erf((ix - 0.5 - cx[:, None]) / wx))
+        py = 0.5 * (erf((iy + 0.5 - cy[:, None]) / wy) - erf((iy - 0.5 - cy[:, None]) / wy))
+        px[(ix < 0) | (ix >= width)] = 0.0
+        py[(iy < 0) | (iy >= height)] = 0.0
+        values = photons[sl][:, None, None] * py[:, :, None] * px[:, None, :]
+        index = (frame[sl][:, None, None] * height + np.clip(iy, 0, height - 1)[:, :, None]) * width \
+            + np.clip(ix, 0, width - 1)[:, None, :]
+        flat += np.bincount(index.reshape(-1), weights=values.reshape(-1), minlength=flat.size)
+
+
 def _camera(image, rng, conversion: float, offset: float, read_noise: float,
             em_gain: float = 0.0):
     """Photons to ADU: Poisson, the EM multiplication if any, the gain and
@@ -544,32 +724,46 @@ def split_layout(s: SimulationSettings) -> dict:
                 "transformation": np.asarray(cal.transformation, float),
                 "geometry": geometry, "splines": (cal.main, cal.secondary)}
     size = s.camera.size_px
-    h = dual_transformation(size)
+    arrangement = getattr(s.camera, "split_arrangement", "up-down")
+    h = dual_transformation(size, arrangement)
     forward = np.linalg.inv(h)
-    return {"shape": (2 * size, size), "origin": np.zeros(2),
+    across = arrangement.startswith("right-left")
+    return {"shape": (size, 2 * size) if across else (2 * size, size), "origin": np.zeros(2),
             "to_secondary": lambda xy: (np.c_[xy, np.ones(len(xy))] @ forward.T)[:, :2],
             "transformation": h,
-            "geometry": dual_geometry(size),
+            "geometry": dual_geometry(size, arrangement),
             "splines": None}
 
 
-def dual_geometry(size_px: int = 100) -> dict:
+def dual_geometry(size_px: int = 100, arrangement: str = "up-down") -> dict:
     """The built-in splitter's two channels: a chip of ``size_px`` x ``2 size_px``, the upper half
-    main, neither mirrored -- the geometry of `dual_transformation`."""
+    main, neither mirrored -- the geometry of `dual_transformation` -- or, ``right-left
+    mirrored``, ``2 size_px`` wide, the left half main and the right its mirror image in x,
+    as M5's splitter lays them (its database entry: right-left, the reflected arm mirrored)."""
     from ..calibrate.dual import split_geometry
+    if arrangement.startswith("right-left"):
+        return split_geometry("right-left mirrored", "left", (size_px, 2 * size_px))
     return split_geometry("up-down", "upper", (2 * size_px, size_px))
 
 
-def dual_transformation(size_px: int = 100) -> np.ndarray:
+def dual_transformation(size_px: int = 100, arrangement: str = "up-down") -> np.ndarray:
     """The 3x3 map from the secondary (lower) half to the main (upper) half,
     in chip pixels -- the direction `calibrate.dual` and `ChannelTransform`
-    use.  Its inverse is where a molecule in the main half appears below."""
+    use.  Its inverse is where a molecule in the main half appears below.
+    ``right-left mirrored``: the secondary half is the right one, and a
+    molecule at x in the left half appears at ``2 size - 1 - x`` there, give
+    or take the same small shift, turn and scale."""
     centre = np.array([(size_px - 1) / 2, (size_px - 1) / 2])
     a = np.deg2rad(DUAL_ANGLE_DEG)
     rotation = DUAL_SCALE * np.array([[np.cos(a), -np.sin(a)], [np.sin(a), np.cos(a)]])
     forward = np.eye(3)                              # main -> secondary
+    across = arrangement.startswith("right-left")
+    if across:
+        mirror = np.diag([-1.0, 1.0])                # about the half's centre
+        rotation = rotation @ mirror
     forward[:2, :2] = rotation
-    forward[:2, 2] = centre - rotation @ centre + np.array(DUAL_SHIFT_PX) + [0, size_px]
+    forward[:2, 2] = (centre - rotation @ centre + np.array(DUAL_SHIFT_PX)
+                      + ([size_px, 0] if across else [0, size_px]))
     return np.linalg.inv(forward)
 
 

@@ -97,7 +97,9 @@ def write_transform(settings, path) -> Path:
     from ..calibrate.transform import save_channel_transform
     from .camera import dual_geometry, dual_transformation
     size = settings.camera.size_px
-    transform = ChannelTransform(dual_transformation(size), dual_geometry(size),
+    arrangement = getattr(settings.camera, "split_arrangement", "up-down")
+    transform = ChannelTransform(dual_transformation(size, arrangement),
+                                 dual_geometry(size, arrangement),
                                  {"source": "smappy simulation"})
     save_channel_transform(path, transform, overwrite=True)
     return Path(path)

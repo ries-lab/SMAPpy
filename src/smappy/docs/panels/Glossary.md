@@ -291,6 +291,9 @@ papers and in other software.
   between them at fixed rates; what is seen -- here, how far it moves --
   depends on the state.  Fitting it gives the states and the rates of
   switching.
+* **motion blur**: a molecule that moves during the camera's exposure is
+  smeared along its path rather than drawn as one sharp spot -- wider and
+  dimmer at its peak the faster it moves.
 
 ## Two colours
 

@@ -156,15 +156,36 @@ def component_state(scene: SceneSettings) -> FormState:
         state.choices[at + "photophysics_from"] = [("", "its own")] + others[1:]
         kind = c.structure.kind
         structure = kind == "structure"
+        molecules = kind == "molecules"
         state.shown.update({
             at + "structure.preset": structure,
             at + "structure.file": structure and c.structure.preset == "file",
             at + "structure.density_um2": not structure,
             at + "structure.z_range_nm": kind == "homogeneous",
             at + "placement": structure,
-            at + "blinking": not c.photophysics_from,
-            at + "split_ratio": split,
+            at + "blinking": not c.photophysics_from and not molecules,
+            at + "split_ratio": split and not molecules,
+            # molecules carry their dyes' colours, labelling, photophysics and motion
+            at + "channel": not molecules,
+            at + "labelling": not molecules,
+            at + "photophysics_from": not molecules,
+            at + "motion": not molecules,
+            at + "molecules": molecules,
+            at + "molecules.ratio_1": split,
+            at + "molecules.ratio_2": split,
         })
+        if molecules:
+            m = c.molecules.motion
+            walking = m == "walking"
+            state.active.update({
+                at + "molecules.track": m != "cytosolic",
+                at + "molecules.speed_um_s": walking,
+                at + "molecules.speed_std_um_s": walking,
+                at + "molecules.pause_rate_s": walking,
+                at + "molecules.resume_rate_s": walking,
+                at + "molecules.detach_rate_s": m != "stuck",
+                at + "molecules.detach_paused_rate_s": m in ("walking", "stuck"),
+                at + "molecules.d_um2_s": m in ("diffusing", "cytosolic")})
         mode = c.placement.mode
         for name in ("n", "density_um2", "rotation", "tilt_deg", "jitter_nm",
                      "min_distance_nm"):
@@ -211,14 +232,26 @@ def present_density(scene: SceneSettings, c) -> float:
     its on time of the frames.  0 for a structure, where it means little."""
     if c.structure.kind == "structure":
         return 0.0
+    if c.structure.kind == "molecules":
+        return c.structure.density_um2
     b = c.blinking
     on = 1.0 if b.activation == "always" else min(1.0, b.blinks * b.on_time / scene.n_frames)
     return c.structure.density_um2 * c.labelling.efficiency * on
 
 
 def colours(scene: SceneSettings) -> int:
-    """How many colours (`channel`) the switched-on components are in."""
-    return len({c.channel for c in scene.components if c.enabled})
+    """How many colours (`channel`) the switched-on components are in; a
+    component of molecules is in each colour its dyes may be."""
+    found = set()
+    for c in scene.components:
+        if not c.enabled:
+            continue
+        if c.structure.kind == "molecules":
+            found.update(k for k, p in ((1, c.molecules.p_colour1), (2, c.molecules.p_colour2))
+                         if p > 0)
+        else:
+            found.add(c.channel)
+    return len(found)
 
 
 def motion_notice(scene: SceneSettings) -> Optional[Notice]:
@@ -227,7 +260,12 @@ def motion_notice(scene: SceneSettings) -> Optional[Notice]:
     from ..simulate import jump_nm, spacing_nm
     bits = []
     for c in scene.components:
-        if not (c.enabled and c.motion.diffusion):
+        if not c.enabled:
+            continue
+        if c.structure.kind == "molecules":
+            bits.append(molecule_line(scene, c))
+            continue
+        if not c.motion.diffusion:
             continue
         d = max(c.motion.d_um2_s, c.motion.d2_um2_s if c.motion.slow_fraction > 0 else 0.0)
         jump = jump_nm(d, scene.frame_time_ms)
@@ -236,6 +274,34 @@ def motion_notice(scene: SceneSettings) -> Optional[Notice]:
                  else "")
         bits.append(f"{c.name}: rms jump {jump:.0f} nm{apart}")
     return Notice("; ".join(bits), kind="info") if bits else None
+
+
+def molecule_line(scene: SceneSettings, c) -> str:
+    """What a component of molecules moves in a frame, and how long one
+    stays bound (`simulate.molecules`)."""
+    from ..simulate import jump_nm
+    from ..simulate.molecules import mean_bound_s
+    m = c.molecules
+    life = mean_bound_s(m)
+    stays = f"bound {life:.1f} s on average" if life < 1e6 else "bound for good"
+    if m.motion == "walking":
+        move = f"walks {m.speed_um_s * scene.frame_time_ms:.0f} nm a frame"
+    elif m.motion == "stuck":
+        move = "still"
+    else:
+        move = f"rms jump {jump_nm(m.d_um2_s, scene.frame_time_ms):.0f} nm"
+    return f"{c.name}: {move}, {stays}"
+
+
+def scene_state(scene: SceneSettings, state: FormState) -> None:
+    """The scene's own parts: the excitation order only while alternating,
+    the cell only while it holds a component of molecules, the halves'
+    arrangement only for a split camera without a calibration of its own."""
+    state.shown["cell"] = any(c.enabled and c.structure.kind == "molecules"
+                              for c in scene.components)
+    state.active["acquisition.order"] = scene.acquisition.excitation == "alternating"
+    state.shown["camera.split_arrangement"] = scene.camera.split
+    state.active["camera.split_arrangement"] = not scene.optics.calibration
 
 
 # ------------------------------------------------------------------ the plugin
@@ -280,6 +346,7 @@ class Simulate(Plugin):
         those it reads; the camera's settings for a camera only; and, for
         a camera, *Fit this*."""
         state = component_state(settings)
+        scene_state(settings, state)
         camera = settings.output == "camera"
         from ..simulate.camera import psf_problem
         problem = psf_problem(settings)

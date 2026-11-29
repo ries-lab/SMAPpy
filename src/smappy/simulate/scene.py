@@ -190,7 +190,28 @@ def scene_truth(scene: SceneSettings):
     rng = np.random.default_rng(scene.seed)
     parts, placements, poses, names = [], {}, {}, []
     n_labels = 0
-    for index, c in enumerate(active(scene)):
+    on = active(scene)
+    acquisition = getattr(scene, "acquisition", None)
+    lasers = acquisition.lasers(scene.n_frames) if acquisition is not None else None
+    paths = None
+    if any(c.structure.kind == "molecules" for c in on):
+        from .molecules import make_paths
+        # their own generator, so the tracks are the same whichever components use them
+        paths = make_paths(scene.cell, scene.field_um * 1000.0,
+                           np.random.default_rng([scene.seed, 7]))
+    molecules = {}
+    for index, c in enumerate(on):
+        k = scene.components.index(c)
+        if c.structure.kind == "molecules":
+            from .molecules import molecule_component
+            got = molecule_component(c, scene.field_um * 1000.0, scene.n_frames,
+                                     scene.frame_time_ms, acquisition, scene.cell, paths, rng)
+            got.fluorophores.component = np.full(len(got.fluorophores), k, np.int32)
+            parts.append((got.fluorophores, got.blinks, got.emission, got.motion, got))
+            molecules[c.name] = got.table
+            n_labels += got.n_molecules
+            names.append(c.name)
+            continue
         labels = component_labels(scene, c, rng, placements)
         placements[c.name] = labels.placements
         poses[c.name] = labels.poses
@@ -200,21 +221,68 @@ def scene_truth(scene: SceneSettings):
         blinks.offset = blink_offsets(len(blinks), c.labelling.linkage_free_nm, rng)
         emitted = emission(blinks, scene.n_frames)
         moved = motion(c.motion, emitted, scene.frame_time_ms, rng)
-        k = scene.components.index(c)
+        if lasers is not None:
+            # alternating excitation: a dye is seen only in its laser's frames
+            lit = lasers[emitted.frame] == c.channel
+            emitted = Emission(emitted.owner[lit], emitted.frame[lit],
+                               emitted.photons[lit], emitted.blink[lit])
+            if moved is not None:
+                moved = (moved[0][lit], moved[1][lit])
         n = len(fluorophores)
         fluorophores.component = np.full(n, k, np.int32)
         fluorophores.channel = np.full(n, c.channel, np.int32)
         fluorophores.ratio = np.full(n, c.split_ratio)
-        parts.append((fluorophores, blinks, emitted, moved))
+        parts.append((fluorophores, blinks, emitted, moved, None))
         n_labels += len(labels)
         names.append(c.name)
-    fluorophores, blinks, emitted, moved = _merge(parts, scene.n_frames)
+    extra = _merge_molecules(parts)
+    fluorophores, blinks, emitted, moved = _merge([p[:4] for p in parts], scene.n_frames)
     drift = drift_trace(scene.n_frames, rng) if scene.drift else None
     one = len(parts) == 1
     displacement, state = moved if moved is not None else (None, None)
-    return GroundTruth(scene, names[0] if one else ", ".join(names), n_labels,
-                       fluorophores, blinks, emitted, drift,
-                       next(iter(poses.values())) if one else poses, displacement, state)
+    truth = GroundTruth(scene, names[0] if one else ", ".join(names), n_labels,
+                        fluorophores, blinks, emitted, drift,
+                        None if one and not poses else next(iter(poses.values())) if one else poses,
+                        displacement, state)
+    if extra is not None:
+        truth.blur_nm, truth.track_id, truth.dyes = extra
+        truth.molecules = molecules
+        truth.paths = paths
+    truth.lasers = lasers
+    return truth
+
+
+def _merge_molecules(parts):
+    """What molecule components add, merged as `_merge` merges the rest:
+    each emission row's blur (NaN for a row of another kind), its track id --
+    the molecule, numbered after every fluorophore so a diffusing label of
+    another component (``owner + 1``) never shares one -- and each
+    fluorophore's dyes.  None when there are no molecules."""
+    if not any(p[4] is not None for p in parts):
+        return None
+    k = max(p[4].blur.shape[1] for p in parts if p[4] is not None)
+    n_fl = sum(len(p[0]) for p in parts)
+    blur, track, dyes, frames = [], [], [], []
+    owner_base = molecule_base = 0
+    for fl, bl, em, mv, got in parts:
+        frames.append(em.frame)
+        if got is None:
+            blur.append(np.full((len(em), k, 3), np.nan, np.float32))
+            moving = mv is not None
+            track.append(np.where(mv[1] >= 0, em.owner + owner_base + 1, -1) if moving
+                         else np.full(len(em), -1))
+            dyes.append(np.zeros((len(fl), 2), np.int64))
+        else:
+            blur.append(got.blur)
+            track.append(got.molecule + n_fl + molecule_base + 1)
+            dyes.append(got.dyes)
+            molecule_base += got.n_molecules
+        owner_base += len(fl)
+    order = np.argsort(np.concatenate(frames), kind="stable")   # as `_merge` sorts
+    if len(parts) == 1:
+        order = np.arange(len(order))
+    return (np.concatenate(blur)[order], np.concatenate(track)[order].astype(np.int64),
+            np.concatenate(dyes))
 
 
 def _merge(parts, n_frames):

@@ -22,6 +22,9 @@ each a structure, homogeneous labels or beads with its own labelling,
 photophysics, colour and optional diffusion, one placed where another's
 copies are or blinking as another does -- a two-colour pore, a background,
 fiducials, diffusing particles.  A single structure is a scene of one.
+A component may also be **molecules** that bind, move and leave (`molecules`):
+kinesins walking along microtubules with pauses, stuck or diffusing ones,
+the cytosolic haze, in a 3D cell, two-colour dimers, with motion blur.
 
 Single-particle tracks are a model of their own (`tracks`): Brownian
 particles with diffusive states and blinking, the truth in ``track_id_true``.

@@ -23,7 +23,7 @@ SIMULATION_FILTER = "Simulations (*.sim.yaml);;All files (*)"
 FROM_FILE = "file"
 #: what a component's labels are (`StructureSettings.kind`)
 STRUCTURE_KINDS = (("structure", "a structure"), ("homogeneous", "homogeneous"),
-                   ("beads", "beads"))
+                   ("beads", "beads"), ("molecules", "molecules that bind and leave"))
 
 
 @dataclass
@@ -44,7 +44,8 @@ class StructureSettings:
                            "polygons and images at a density, and copies of them")
     density_um2: float = param(1.0, label="density", unit="/µm²", min=0,
                                help="homogeneous labels, or beads, per µm² of the "
-                                    "scene's field")
+                                    "scene's field; molecules: those bound in a frame, "
+                                    "on average, labelled or not")
     z_range_nm: float = param(0.0, label="z range", unit="nm", min=0,
                               help="homogeneous labels spread evenly over this "
                                    "range of z about 0")
@@ -138,8 +139,13 @@ class OpticsSettings:
                                    help="astigmatic: x is in focus at +this z, "
                                         "y at -this")
     depth_nm: float = param(400.0, label="focal depth", unit="nm", min=1, advanced=True,
-                            help="astigmatic: how far from its focus a width has "
-                                 "grown by sqrt(2)")
+                            help="astigmatic or out of focus: how far from its focus a "
+                                 "width has grown by sqrt(2)")
+    defocus: bool = param(False, label="out of focus",
+                          help="the spot widens away from the focal plane, its photons "
+                               "spread over more pixels, as sqrt(1 + (z / focal depth)²); "
+                               "off: the same width at any z (astigmatic spots always "
+                               "widen)")
     calibration: str = param("", label="PSF calibration", kind="open_file",
                              file_filter="Calibrations (*_3dcal.mat *_3Dcal.mat *.h5);;"
                                          "All files (*)",
@@ -182,6 +188,10 @@ class LocalizationOutputSettings:
                              "is EM gain there")
 
 
+#: how a split camera's halves lie (`camera.split_layout`)
+SPLIT_ARRANGEMENTS = (("up-down", "up-down"), ("right-left mirrored", "side by side, mirrored"))
+
+
 @dataclass
 class CameraOutputSettings:
     """Camera frames, for a fitter to fit."""
@@ -208,6 +218,11 @@ class CameraOutputSettings:
                         help="two halves, one above the other: each molecule in "
                              "both, its component's split ratio of the light in the "
                              "lower one, for the two-colour fit")
+    split_arrangement: str = param("up-down", label="halves", choices=SPLIT_ARRANGEMENTS,
+                                   help="split camera: one half above the other, or side by "
+                                        "side with the right half a mirror image of the left "
+                                        "in x, as M5's splitter makes it; the main half is the "
+                                        "upper or the left")
     split_sigma_nm: Optional[float] = param(None, label="second half's PSF",
                                             unit="nm", min=1,
                                             help="split camera: the PSF width in the "
@@ -329,6 +344,77 @@ class MotionSettings:
                        help="diffuse in 3D; off: in the plane, as in a membrane")
 
 
+#: what a component of molecules does while bound (`molecules`), the code each
+#: is written as in ``state_true``
+MOLECULE_MOTIONS = (("walking", "walking, with pauses"), ("stuck", "stuck"),
+                    ("diffusing", "diffusing"), ("cytosolic", "cytosolic"))
+MOLECULE_TRACKS = (("filaments", "filaments"), ("tubes", "tubes"), ("plane", "anywhere"))
+
+
+@dataclass
+class MoleculeSettings:
+    """Molecules that bind, move and leave, each with up to a few dyes in two
+    colours (`smappy.simulate.molecules`): kinesins walking on microtubules,
+    pausing and detaching, molecules stuck or diffusing on membranes, and the
+    cytosolic haze.  How many are bound is the structure's *density*."""
+    motion: str = param("walking", label="motion", choices=MOLECULE_MOTIONS,
+                        help="walking: along a track at a speed, pausing (stuck) and walking "
+                             "on; stuck: still; diffusing: Brownian along a track or in "
+                             "the plane; cytosolic: fast Brownian in the plane, briefly in "
+                             "focus -- the label written to state_true")
+    track: str = param("filaments", label="on", choices=MOLECULE_TRACKS,
+                       help="the cell's filaments (microtubules) or tubes (ER), which "
+                            "a walker follows toward the end it grew to, or anywhere on "
+                            "the basal membrane, at the coverslip")
+    speed_um_s: float = param(0.55, label="speed", unit="µm/s", min=0,
+                              help="walking: the mean speed, one per molecule")
+    speed_std_um_s: float = param(0.2, label="std", unit="µm/s", min=0, beside=True,
+                                  help="the spread of the speed between molecules (a "
+                                       "gamma distribution)")
+    pause_rate_s: float = param(0.3, label="pause rate", unit="/s", min=0,
+                                help="walking: how often a walker stops (stuck)")
+    resume_rate_s: float = param(1.0, label="resume rate", unit="/s", min=0,
+                                 help="walking: how often a paused walker walks on")
+    detach_rate_s: float = param(0.5, label="detachment", unit="/s", min=0,
+                                 help="while walking or diffusing: the rate at which it "
+                                      "leaves; 0: never")
+    detach_paused_rate_s: float = param(0.5, label="detachment, stuck", unit="/s", min=0,
+                                        help="while paused or stuck: the rate at which it "
+                                             "leaves; 0: never")
+    d_um2_s: float = param(0.05, label="D", unit="µm²/s", min=0,
+                           help="diffusing and cytosolic: the diffusion coefficient, along "
+                                "a track (1D), on the membrane (2D) or in the cell (3D)")
+    sites: int = param(2, label="label sites", min=1,
+                       help="per molecule, each carrying the first colour's dye, the "
+                            "second's or none: 2 for a dimer")
+    p_colour1: float = param(0.3, label="colour 1 per site", min=0, max=1,
+                             help="the probability that a site carries colour 1's dye")
+    p_colour2: float = param(0.3, label="colour 2 per site", min=0, max=1,
+                             help="the probability that a site carries colour 2's dye "
+                                  "(a site carries one dye at most)")
+    photons_1: float = param(1500.0, label="photons, colour 1", min=0,
+                             help="per dye and frame while excited and bound")
+    photons_2: float = param(180.0, label="colour 2", min=0, beside=True,
+                             help="per dye and frame while excited and bound")
+    photons_cv: float = param(0.3, label="spread", min=0, advanced=True,
+                              help="between dyes, as a fraction of the mean (a gamma); "
+                                   "0: all alike")
+    bleach_frames_1: float = param(60.0, label="bleaching, colour 1", unit="frames",
+                                   min=0.01,
+                                   help="the mean number of frames a dye is excited in "
+                                        "before it bleaches")
+    bleach_frames_2: float = param(20.0, label="colour 2", unit="frames", min=0.01,
+                                   beside=True,
+                                   help="the mean number of frames a dye is excited in "
+                                        "before it bleaches")
+    ratio_1: float = param(0.0, label="split ratio, colour 1", min=0, max=1, advanced=True,
+                           help="split camera: the fraction of colour 1's light in the "
+                                "second half (bleed-through)")
+    ratio_2: float = param(1.0, label="colour 2", min=0, max=1, advanced=True, beside=True,
+                           help="split camera: the fraction of colour 2's light in the "
+                                "second half")
+
+
 @dataclass
 class ComponentSettings:
     """One kind of thing in the sample, with its own labelling, photophysics
@@ -358,6 +444,88 @@ class ComponentSettings:
                                        label="photophysics")
     motion: MotionSettings = param(default_factory=MotionSettings, label="motion",
                                    collapsed=True)
+    molecules: MoleculeSettings = param(default_factory=MoleculeSettings,
+                                        label="molecules")
+
+
+@dataclass
+class AcquisitionSettings:
+    """How the colours are excited and exposed (`smappy.simulate.molecules`):
+    one laser per frame in turn, or all at once; each colour's background and
+    how it varies over the field; the steps a frame's exposure is cut into
+    for motion blur."""
+    excitation: str = param("simultaneous", label="excitation",
+                            choices=(("simultaneous", "simultaneous"),
+                                     ("alternating", "alternating")),
+                            help="simultaneous: every colour in every frame; alternating: "
+                                 "one laser per frame, in the order below, a dye emitting "
+                                 "and bleaching only in its laser's frames")
+    order: str = param("1 2", label="order",
+                       help="alternating: the colours excited frame after frame, from "
+                            "frame 0, repeated")
+    background_2: Optional[float] = param(None, label="background, colour 2",
+                                          unit="photons/px", min=0,
+                                          help="in colour 2's half of a split camera, or "
+                                               "on one camera while its laser is on; auto: "
+                                               "the scene's background (colour 1's)")
+    background_variation: float = param(0.0, label="background varies by", min=0, max=2,
+                                        help="camera frames: the background a smooth "
+                                             "random map over the field, log-normal with "
+                                             "this spread (0.3: about +-30 %), the same in "
+                                             "both colours -- a cell of uneven height and "
+                                             "density; 0: flat")
+    background_scale_um: float = param(5.0, label="over", unit="µm", min=0.1, beside=True,
+                                       help="the size of the map's patches")
+    blur_steps: int = param(10, label="blur steps", min=1, max=100,
+                            help="molecules: each frame's exposure cut into this many "
+                                 "steps, the spot drawn at each -- the motion blur")
+
+    def lasers(self, n_frames: int):
+        """The colour excited in each frame, or None when all are."""
+        import numpy as np
+        if self.excitation != "alternating":
+            return None
+        order = [int(v) for v in str(self.order).replace(",", " ").split()]
+        if not order or min(order) < 1:
+            raise ValueError(f"excitation order {self.order!r}: colours from 1, "
+                             f"separated by spaces")
+        return np.resize(np.asarray(order, np.int32), n_frames)
+
+
+@dataclass
+class CellSettings:
+    """The cell molecules are in (`smappy.simulate.molecules`): a slab above
+    the coverslip, z measured from the focal plane as everywhere in the
+    simulator, with microtubule-like filaments and ER-like tubes in it --
+    curves of a persistence length, lying nearly flat, a little tilted."""
+    coverslip_nm: float = param(-500.0, label="coverslip", unit="nm",
+                                help="where the coverslip is, from the focal plane: "
+                                     "below it, negative")
+    thickness_nm: float = param(3000.0, label="thickness", unit="nm", min=0,
+                                help="the cell's height above the coverslip: the "
+                                     "cytosolic molecules diffuse within it")
+    filaments: int = param(30, label="filaments", min=0,
+                           help="how many cross the field")
+    filament_persistence_um: float = param(10.0, label="persistence", unit="µm",
+                                           min=0.1, beside=True,
+                                           help="how far a filament runs before its "
+                                                "direction is forgotten: straighter "
+                                                "when longer")
+    filament_height_nm: float = param(1500.0, label="filaments up to", unit="nm", min=0,
+                                      help="a filament's height above the coverslip, "
+                                           "where it crosses the field, drawn evenly "
+                                           "up to this")
+    tilt_deg: float = param(3.0, label="tilt", unit="°", min=0, max=45,
+                            help="the spread of the angle a filament or tube makes with "
+                                 "the coverslip; they stay inside the cell")
+    tubes: int = param(60, label="tubes", min=0, help="how many cross the field")
+    tube_persistence_um: float = param(2.0, label="persistence", unit="µm", min=0.1,
+                                       beside=True,
+                                       help="how far a tube runs before its direction is "
+                                            "forgotten")
+    tube_height_nm: float = param(800.0, label="tubes up to", unit="nm", min=0,
+                                  help="a tube's height above the coverslip, drawn evenly "
+                                       "up to this")
 
 
 def preset_folders(kind: str) -> list:
@@ -414,6 +582,10 @@ class SceneSettings:
         item_on="enabled",
         store=lambda: preset_folders("simulation_components"),
         help="the things in the sample; select one to set it")
+    acquisition: AcquisitionSettings = param(default_factory=AcquisitionSettings,
+                                             label="acquisition", collapsed=True)
+    cell: CellSettings = param(default_factory=CellSettings, label="cell",
+                               collapsed=True)
     optics: OpticsSettings = param(default_factory=OpticsSettings, label="optics",
                                    collapsed=True)
     localizations: LocalizationOutputSettings = param(
