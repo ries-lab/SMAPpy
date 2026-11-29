@@ -264,7 +264,7 @@ def test_the_menu_opens_the_manager(app, config):
 
 # ------------------------------------------- a missing value blocks only what reads it
 
-def test_a_gaussian_fit_runs_without_the_optics_a_psf_model_needs(app, tmp_path):
+def test_a_gaussian_fit_runs_without_the_optics_a_psf_model_needs(app, tmp_path, config):
     """No NA, no emission, a lens in no known state: the fit only needs the camera."""
     from smappy.plugins.fit import GaussianFit
     tags = dict(M2_BEADS, **{"Servos-Position1": "abc"})          # 3DA reads nothing
@@ -506,7 +506,7 @@ def test_the_filters_tab_types_a_band_and_names_what_no_name_gives(app):
     manager.close()
 
 
-def test_the_fitters_channels_part_is_one_line_on_the_microscope_and_its_fields_by_hand(tmp_path):
+def test_the_fitters_channels_part_is_one_line_on_the_microscope_and_its_fields_by_hand(tmp_path, config):
     from smappy.plugins.fit import SplineFit
     plugin = SplineFit()
     settings = plugin.Settings()

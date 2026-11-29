@@ -224,7 +224,10 @@ def resolve_arrangement(settings, microscope=None, camera: str = ""):
         if found is None:
             name = microscope_db.name_of(microscope)
             raise ValueError(
-                (f"{name}'s entry does not say how its chip is split" if name else
+                (f"no microscope recognised, and {name}, the last used, could not have taken this file, "
+                 "so nothing says how the chip is split"
+                 if name and not microscope_db.speaks_for_chip(microscope) else
+                 f"{name}'s entry does not say how its chip is split" if name else
                  "no microscope recognised, so nothing says how the chip is split")
                 + ": choose the layout (right-left or up-down, mirrored or not) in the "
                   "channels settings, or add the arms' sides to the microscope's entry")
@@ -252,8 +255,8 @@ def arrangement_line(settings, microscope=None, camera: str = ""):
                 + (f", split at {settings.split_position} px" if settings.split_position else ""))
     from .. import microscope_db
     name = microscope_db.name_of(microscope)
-    if not name:
-        return None
+    if not name or not microscope_db.speaks_for_chip(microscope):
+        return None                  # no microscope, or a stand-in that did not take the file
     found = microscope_db.arrangement_of(microscope, camera)
     if found is None:
         return f"{name}'s entry does not say: choose it"

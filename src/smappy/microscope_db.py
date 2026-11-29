@@ -714,6 +714,10 @@ class MicroscopeResolution:
     camera_note: str = ""
     #: True when no microscope was recognised and the last one used stands in
     fallback: bool = False
+    #: whether the entry speaks for the file's chip -- its pixel, how a split chip lies: False for a
+    #: stand-in whose camera could not have taken the file (`io.tiff._could_be`), which names the
+    #: optics alone.  A plain TIFF read after an M2 file was split as M2's chip, never chosen.
+    chip: bool = True
     states: Dict[str, Tuple[Optional[str], Any, Source]] = field(default_factory=dict)
     values: Dict[str, Any] = field(default_factory=dict)
     sources: Dict[str, Source] = field(default_factory=dict)
@@ -744,7 +748,7 @@ class MicroscopeResolution:
         values = {k: (list(v) if isinstance(v, tuple) else v)
                   for k, v in self.values.items() if v is not None}
         return {"name": self.name, "version": self.version, "camera": self.camera,
-                "fallback": self.fallback,
+                "fallback": self.fallback, "chip": self.chip,
                 "states": self.state_names(), "values": values,
                 "followed": self.microscope.followed() if self.microscope else [],
                 "channels": [dict({"name": c.name, "side": c.side,
@@ -919,6 +923,15 @@ def _summary_of(microscope) -> Optional[Dict[str, Any]]:
     return microscope if isinstance(microscope, dict) else None
 
 
+def speaks_for_chip(microscope) -> bool:
+    """Whether ``microscope`` (as `arrangement_of` takes it) may say how the file's chip lies:
+    not a stand-in whose camera could not have taken the file (`MicroscopeResolution.chip`)."""
+    if isinstance(microscope, Microscope):
+        return True
+    found = _summary_of(microscope)
+    return not found or found.get("chip") is not False
+
+
 def name_of(microscope) -> str:
     if isinstance(microscope, Microscope):
         return microscope.name
@@ -934,8 +947,8 @@ def arrangement_of(microscope, camera: str = "") -> Optional[Dict[str, Any]]:
     if isinstance(microscope, Microscope):
         return microscope.arrangement(camera)
     summary = _summary_of(microscope)
-    if not summary or not summary.get("name"):
-        return None
+    if not summary or not summary.get("name") or not speaks_for_chip(summary):
+        return None                  # a stand-in whose camera never took the file: chosen by hand
     entry = database().get(str(summary["name"]))
     if entry is None:
         return None

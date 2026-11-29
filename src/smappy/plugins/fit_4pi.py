@@ -160,8 +160,8 @@ def microscope_layout(resolution):
     from ..microscope_db import acquisition_date
     scope = getattr(resolution, "microscope", None)
     entry = getattr(scope, "microscope", None)
-    if entry is None:
-        return None
+    if entry is None or not getattr(scope, "chip", True):
+        return None                  # a stand-in whose camera never took the file
     entry = entry.as_of(acquisition_date(scope.metadata or {}))
     return entry.channel_layout(scope.camera)
 

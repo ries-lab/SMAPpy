@@ -323,6 +323,68 @@ def test_without_a_microscope_the_split_is_chosen_never_detected(tmp_path):
         DualGaussianFit().run(Context(), settings)
 
 
+@pytest.fixture
+def own_config(tmp_path, monkeypatch):
+    """A configuration of the test's own: the last microscope used is kept there."""
+    from smappy import config
+    monkeypatch.setenv("SMAPPY_CONFIG_DIR", str(tmp_path / "config"))
+    config.load(reload=True)
+    yield config
+    monkeypatch.undo()
+    config.load(reload=True)
+
+
+def test_the_microscope_used_last_does_not_split_a_chip_its_camera_never_took(tmp_path, own_config):
+    """A file recognised as M2's makes M2 the last microscope used, which stands in for a file
+    nothing recognises -- for its optics, never for how a chip its camera could not have taken is
+    split.  Before (2026-11-29) the plain TIFF of the test above, run after one that fitted an M2
+    file in the same process, was split as M2's chip, its pairs found wanting, and no layout asked."""
+    import json
+
+    import tifffile
+    from smappy.calibrate.dual import arrangement_line
+    from smappy.microscope_db import arrangement_of
+    from smappy.plugins.fit import (CameraSettings, ChannelTransformSettings, DetectionSettings,
+                                    DualGaussianFit, DualGaussianFitSettings, DualGaussianModelSettings,
+                                    GaussianFit, SourceSettings)
+    from test_microscope_db import M2_BEADS
+
+    def tagged(name, tags):
+        path = tmp_path / name
+        tifffile.imwrite(path, np.zeros((2, 32, 32), np.uint16),
+                         extratags=[(51123, "s", 0, json.dumps(tags), True)])
+        return str(path)
+
+    m2 = GaussianFit.Settings()
+    m2.source.path = tagged("beads_MMStack.ome.tif", M2_BEADS)
+    assert GaussianFit().resolution(m2).microscope.name == "M2"
+    assert own_config.get("last_microscope") == "M2"
+
+    frames, _ = movie(30, np.random.default_rng(2), transform(), per=3)
+    stack = tmp_path / "unknown.tif"
+    tifffile.imwrite(stack, (frames + 100).astype(np.uint16))
+    settings = DualGaussianFitSettings(
+        source=SourceSettings(path=str(stack)),
+        camera=CameraSettings(conversion=1.0, offset=100.0, pixelsize_um=0.1),
+        detection=DetectionSettings(cutoff_mode="absolute", cutoff=25.0),
+        model=DualGaussianModelSettings(registration=ChannelTransformSettings(map="movie", calibrate_skip=0)))
+    found = DualGaussianFit().resolution(settings).microscope
+    assert found.name == "M2" and found.fallback and not found.chip        # the optics, not the chip
+    assert arrangement_of(found) is None and arrangement_line(settings.channels, found) is None
+    preview = DualGaussianFit().preview(Context(), settings, frame=0)
+    assert "choose the layout" in preview.text and "M2, the last used" in preview.text
+    # a fit that cannot cut the channels says so, rather than handing the plain stack to its engine
+    assert "the channels not cut" in preview.text and "AttributeError" not in preview.text
+    with pytest.raises(ValueError, match="choose the layout"):
+        DualGaussianFit().run(Context(), settings)
+
+    # a file M2's camera could have taken (its Micro-Manager device the iXon's): the split is M2's
+    andor = GaussianFit.Settings()
+    andor.source.path = tagged("other_MMStack.ome.tif", {"Core-Camera": "Andor"})
+    found = GaussianFit().resolution(andor).microscope
+    assert found.fallback and found.chip and arrangement_of(found) is not None
+
+
 def test_a_failed_measurement_is_said_in_the_preview_not_raised(tmp_path):
     import tifffile
     from smappy.plugins.fit import (CameraSettings, ChannelTransformSettings, DualGaussianModelSettings,

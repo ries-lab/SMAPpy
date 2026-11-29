@@ -1391,6 +1391,12 @@ class _FitPlugin(Plugin):
         and earns a line saying why, while the candidates are still drawn over
         the frame they were found in.
         """
+        return self._frame_preview(ctx, settings, frame)
+
+    def _frame_preview(self, ctx: Context, settings, frame: int = 0, unfitted: str = "") -> Result:
+        """`preview`'s work; with ``unfitted`` the reason the frame cannot be fitted, said in place of a
+        fit -- a two-channel fitter whose channels could not be cut, whose engine would otherwise be
+        handed the plain stack and fail on it (an AttributeError on the source's `layout`)."""
         from ..camera import to_photons
 
         try:
@@ -1442,18 +1448,21 @@ class _FitPlugin(Plugin):
         locs, trouble = None, ""
         # the focus in the sample found first, as a run finds it, and drawn beside the frame
         fitting, extra = settings, {}
-        try:
-            fitting = self.with_focus(ctx, settings, source, camera, finder)
-            extra = self.focus_plots(settings, camera)
-        except Exception as error:
-            trouble = f"focus: {error}"
-        try:
-            model = self._model_telling(ctx, fitting, camera)
-            engine = self.engine(fitting, camera, finder, model, source)
-            engine.push(raw[None], first_frame=index)
-            locs = engine.flush()
-        except Exception as error:
-            trouble = "; ".join(filter(None, [trouble, f"{type(error).__name__}: {error}"]))
+        if unfitted:
+            trouble = unfitted
+        else:
+            try:
+                fitting = self.with_focus(ctx, settings, source, camera, finder)
+                extra = self.focus_plots(settings, camera)
+            except Exception as error:
+                trouble = f"focus: {error}"
+            try:
+                model = self._model_telling(ctx, fitting, camera)
+                engine = self.engine(fitting, camera, finder, model, source)
+                engine.push(raw[None], first_frame=index)
+                locs = engine.flush()
+            except Exception as error:
+                trouble = "; ".join(filter(None, [trouble, f"{type(error).__name__}: {error}"]))
 
         lines = [f"frame {index} of {source.n_frames}: {len(candidates)} candidates, "
                  f"cutoff {said} on the filtered image"]
@@ -1984,6 +1993,10 @@ class ChannelTransformSettings:
 
     def load(self):
         from ..calibrate.transform import load_transform
+        if not self.path and self.map == "movie":
+            # reached only when the measurement from the movie failed, which says why beside this
+            raise ValueError("a two-channel fit needs a transformation, and none was measured "
+                             "from this movie")
         if not self.path:
             raise ValueError("a two-channel fit needs a transformation: choose a "
                              "file, or set the registration's map to 'from this movie'")
@@ -3238,9 +3251,7 @@ class _TwoChannelFit(_FitPlugin):
         try:
             source = self.open_source(settings)
         except Exception as error:
-            result = super().preview(ctx, settings, frame)
-            result.text = f"{result.text}; the channels not cut -- {error}"
-            return result
+            return self._frame_preview(ctx, settings, frame, unfitted=f"the channels not cut: {error}")
         layout = source.layout
         index = int(np.clip(frame, 0, max(source.n_frames - 1, 0)))
         camera = self._camera(settings)

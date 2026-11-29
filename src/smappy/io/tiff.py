@@ -393,8 +393,10 @@ def resolve_camera(source: ImageSource, camera: str = "",
                                       fallback=fallback)
         if scope.microscope is None:
             scope = None
-        elif not camera and not known and _could_be(scope, tags, database()):
-            camera = scope.camera          # the microscope's camera, for a file that names none
+        else:
+            scope.chip = _could_be(scope, tags, database())
+            if not camera and not known and scope.chip:
+                camera = scope.camera          # the microscope's camera, for a file that names none
     resolution = database().resolve(tags, camera=camera)
 
     generic = _generic_values(tags)
@@ -415,10 +417,9 @@ def resolve_camera(source: ImageSource, camera: str = "",
         # a simulation knows its camera exactly, which beats any guess
         resolution = resolution.overlaid_with(simulated, SIMULATED)
     elif scope is not None:
-        # a stand-in microscope (the last one used) speaks for the pixel only if its camera
-        # could have taken the file; else it names the optics and leaves the file's pixel
-        resolution = with_microscope(resolution, scope,
-                                     pixel=not scope.fallback or _could_be(scope, tags, database()))
+        # a stand-in microscope (the last one used) speaks for the pixel (and the split, `chip`) only
+        # if its camera could have taken the file; else it names the optics and leaves the file's pixel
+        resolution = with_microscope(resolution, scope, pixel=scope.chip)
     if overrides:
         values = overrides if isinstance(overrides, dict) else overrides.to_dict()
         resolution = resolution.overlaid_with(
