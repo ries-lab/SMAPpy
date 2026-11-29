@@ -204,7 +204,10 @@ class TrackSummary(Plugin):
         channels = [S.scale_to_bytes(im, low) for im in images]
         del images
         mframe = S.movie_index(frame, own)
-        boxes = S.box_paths(ids, mframe, x / sizes[0] - x0, y / sizes[1] - y0, kinds)
+        # a co-moving pair one box, not one per colour's track
+        box_ids, box_kinds = S.pair_boxes(
+            ids, kinds, region_values(ctx, locs, column, CLASSIFY_LABEL, "pair"))
+        boxes = S.box_paths(box_ids, mframe, x / sizes[0] - x0, y / sizes[1] - y0, box_kinds)
         o = settings.output
         movie = S.Movie(channels, boxes, pixel_nm=px,
                         zoom=o.zoom or S.auto_zoom(gw), box_nm=o.box_nm, frame_s=frame_s,
@@ -228,7 +231,8 @@ class TrackSummary(Plugin):
         def still(ax, k=busiest):
             ax.imshow(movie.frame(k), interpolation="nearest")
             ax.set_axis_off()
-            ax.set_title(f"{raw.name}, {movie.label(k)}: {len(walkers)} walkers boxed", fontsize=8)
+            ax.set_title(f"{raw.name}, {movie.label(k)}: {len(walkers)} walkers in "
+                         f"{len(movie.boxes)} boxes", fontsize=8)
 
         aspect = gh / max(gw, 1)
         header, rows = number_rows(data, colours)

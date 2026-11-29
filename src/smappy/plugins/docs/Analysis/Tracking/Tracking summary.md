@@ -1,6 +1,6 @@
 ---
 version: "1"
-covers: [smappy.plugins.track_summary.TrackSummary.run, smappy.plugins.track_summary.track_table, smappy.plugins.track_summary.dual_kinds, smappy.plugins.track_summary.summary_data, smappy.plugins.track_summary.to_photons, smappy.track_summary.frame_pairs, smappy.track_summary.colour_images, smappy.track_summary.scale_to_bytes, smappy.track_summary.static_layer, smappy.track_summary.cell_mask, smappy.track_summary.box_paths, smappy.track_summary.Movie, smappy.track_summary.auto_zoom, smappy.track_summary.run_lengths, smappy.track_summary.pool, smappy.track_summary.pool_batch]
+covers: [smappy.plugins.track_summary.TrackSummary.run, smappy.plugins.track_summary.track_table, smappy.plugins.track_summary.dual_kinds, smappy.plugins.track_summary.summary_data, smappy.plugins.track_summary.to_photons, smappy.track_summary.frame_pairs, smappy.track_summary.colour_images, smappy.track_summary.scale_to_bytes, smappy.track_summary.static_layer, smappy.track_summary.cell_mask, smappy.track_summary.box_paths, smappy.track_summary.pair_boxes, smappy.track_summary.Movie, smappy.track_summary.auto_zoom, smappy.track_summary.run_lengths, smappy.track_summary.pool, smappy.track_summary.pool_batch]
 ---
 
 ## What it does
@@ -140,6 +140,15 @@ jumps where a fit is missing; two localizations in one movie frame are
 averaged.  The movie is enlarged before the boxes are drawn (*enlarge*;
 *auto* makes it about 900 pixels wide, by an even factor), so a box's line
 is thinner than a camera pixel.
+
+A co-moving pair is two tracks, one in each colour, but it gets one white
+box: its path follows the mean of both colours' positions in each movie
+frame, over every frame where either colour is seen.  A box per track
+would draw two white boxes a little apart -- as far as the bead map leaves
+the colours off, and as far as a walker moves in the half frame between
+alternating lasers.  The pairs come from
+[Classify tracks](plugin:Analysis/Tracking/Classify tracks)' region table
+(`pair`).
 
 ```figure One movie frame of simulated motors on one camera, the two lasers alternating; the motors are walking at 0.5 µm/s. Each motor seen in both colours has a white box. A motor seen in one colour alone has a green box (first colour) or a magenta one (second).
 fig.set_size_inches(5.0, 5.2)

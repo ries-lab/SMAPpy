@@ -190,6 +190,45 @@ class BoxPath:
     y: np.ndarray
 
 
+def pair_boxes(ids, kinds: dict[int, int], pair_of: dict[int, int] | None
+               ) -> tuple[np.ndarray, dict[int, int]]:
+    """``(box ids, kinds)``: one box per co-moving pair, not one per track.
+
+    A pair is two tracks, one per colour; each drew its own white box, the
+    two a little apart where the bead map leaves the colours off or the
+    frames alternate.  Every track of a pair with a walker of kind 2 (dual)
+    in it is renumbered to the pair's first track, so `box_paths` follows
+    their localizations together -- the mean of both colours' positions in
+    each movie frame, over the frames either has.  ``pair_of`` is each
+    track's pair id (*Classify tracks*' ``pair``, -1 or absent for none)."""
+    ids = np.asarray(ids, np.int64)
+    if not pair_of:
+        return ids, dict(kinds)
+    members: dict[int, list[int]] = {}
+    for t, p in pair_of.items():
+        if p is not None and p >= 0:
+            members.setdefault(int(p), []).append(int(t))
+    out_kinds = dict(kinds)
+    to = {}
+    for tracks in members.values():
+        if len(tracks) < 2 or not any(kinds.get(t) == 2 for t in tracks):
+            continue
+        first = min(tracks)
+        for t in tracks:
+            out_kinds.pop(t, None)
+            if t != first:
+                to[t] = first
+        out_kinds[first] = 2
+    if not to:
+        return ids, out_kinds
+    keys = np.array(sorted(to), np.int64)
+    pos = np.clip(np.searchsorted(keys, ids), 0, len(keys) - 1)
+    hit = keys[pos] == ids
+    box = ids.copy()
+    box[hit] = np.array([to[int(k)] for k in keys], np.int64)[pos[hit]]
+    return box, out_kinds
+
+
 def box_paths(ids, movie_frame, x_px, y_px, kinds: dict[int, int]) -> list[BoxPath]:
     """A path per track of ``kinds`` (``{track id: kind}``): from its first
     movie frame to its last, its position interpolated between its

@@ -312,3 +312,23 @@ def test_the_numbers_table_has_walkers_co_moving_stuck_and_background_per_colour
     header, rows = number_rows({"colour1": p1}, [0])
     assert header == ["", "tracks"]
     assert not any("co-moving" in r[0] or "pairs" in r[0] for r in rows)
+
+
+def test_a_co_moving_pair_is_one_box_on_the_mean_of_both_colours():
+    # tracks 1 (colour 1) and 2 (colour 2) move together, 2 nm apart; track 3
+    # walks alone, track 4 is near track 3 only (apart: its own box)
+    ids = np.array([1, 1, 1, 2, 2, 2, 3, 3, 4, 4])
+    frame = np.array([0, 1, 2, 1, 2, 3, 0, 1, 0, 1])
+    x = np.array([0.0, 1, 2, 3, 4, 5, 50, 51, 60, 61])
+    y = np.zeros(10)
+    kinds = {1: 2, 2: 2, 3: 0, 4: 1}
+    box, out = S.pair_boxes(ids, kinds, {1: 7, 2: 7, 3: 8, 4: 8})
+    assert out == {1: 2, 3: 0, 4: 1}
+    paths = {b.track: b for b in S.box_paths(box, frame, x, y, out)}
+    assert sorted(paths) == [1, 3, 4]
+    pair = paths[1]
+    assert pair.kind == 2 and pair.frames.tolist() == [0, 1, 2, 3]     # either colour's frames
+    assert pair.x.tolist() == pytest.approx([0, 2, 3, 5])               # both averaged
+    # without the pairing every walker is its own box, as before
+    box, out = S.pair_boxes(ids, kinds, None)
+    assert out == kinds and (box == ids).all()
