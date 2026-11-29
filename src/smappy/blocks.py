@@ -114,6 +114,9 @@ class BlockPlugin(ChainPlugin):
     # whether it writes columns back: `block_class` answers for the block's
     # own values, `changes_locs_for` for the form's
     changes_locs = True
+    # the chain it runs in, set by `ChainPlugin.run`: its run on the ROIs is
+    # logged as ``"<chain> / <block title>"`` (`run_name`)
+    chain_name = ""
 
     def changes_locs_for(self, settings) -> bool:
         return bool(_columns(settings.write_back) or _columns(settings.write_values))
@@ -303,7 +306,9 @@ class BlockPlugin(ChainPlugin):
         source = regions_of(ctx, settings.regions)
         tables, n = source.evaluate(steps, report=ctx.report, stop=ctx.stop,
                                     after=after, tag=bool(back), reuse=not back,
-                                    chain=f"block {self.block.title()}")
+                                    chain=(f"{self.chain_name} / {self.block.title()}"
+                                           if self.chain_name
+                                           else f"block {self.block.title()}"))
         tables = {s.label: tables[s.label] for s in steps if s.label in tables}
         total, where = len(source), source.where
         stopped = ctx.stopped and n < total

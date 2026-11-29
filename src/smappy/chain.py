@@ -589,6 +589,10 @@ class ChainPlugin(Plugin):
                 break
             sub = getattr(settings, key)
             plugin = cls()
+            if hasattr(plugin, "chain_name"):
+                # a block logs its run on the ROIs under the chain's name, so
+                # the Regions tab can say which chain measured them
+                plugin.chain_name = self.name
             own = plugin_settings(cls, sub)
             grouping = (None if not hasattr(sub, GROUPING_FIELD) else effective_grouping(
                 cls.grouping, getattr(sub, GROUPING_FIELD), settings.grouping))

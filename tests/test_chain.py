@@ -317,7 +317,7 @@ def test_an_evaluator_step_runs_on_every_site_before_the_next_step():
     assert len(project.rois) == 5 and drawn.id in project.rois
     rows = project.results()
     assert len(rows) == 4 and {r["n_locs"] for r in rows} == {100}
-    assert project.block.steps == [] and project.runs[-1]["chain"] == "block sites"
+    assert project.block.steps == [] and project.runs[-1]["chain"] == "Unsaved chain / sites"
     assert project.labels() == ["stats"]
     # and the log says so, step by step
     assert [s["plugin"] for s in session.history[-1]["steps"]] == [

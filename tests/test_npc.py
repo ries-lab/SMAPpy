@@ -352,7 +352,7 @@ def test_the_npc_chain_gives_what_the_three_steps_give_and_leaves_the_pipeline_a
             "labelling efficiency"} <= set(result.plots)
     assert drawn.id in project.rois and len(project.rois) == len(found) + 1
     assert [i.plugin for i in project.block.steps] == ["Analysis/Measure/Localization Statistics"]
-    assert project.runs[-1]["chain"] == "block each pore"
+    assert project.runs[-1]["chain"] == "NPC Analysis / each pore"
 
     # the analysis run from the GUI afterwards finds the chain's counts
     analysis = plugins.get("Analysis/Regions/Summarize/NPC labelling efficiency")
