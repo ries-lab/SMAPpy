@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import compare
 import score_baseline as S
 
-BINS = (0.0, 0.3, 0.45, 0.6, 0.8, 10.0)
+BINS = (0.0, 0.1, 0.2, 0.3, 0.45, 0.6, 0.8, 10.0)
 OWN_FRAME_S = 0.1
 
 
