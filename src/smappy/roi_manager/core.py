@@ -142,6 +142,64 @@ def record_identity(record) -> Dict[str, Any]:
     return {k: v for k, v in (record or {}).items() if k != "label"}
 
 
+#: the name the per-region steps' chain panel runs its block under
+#: (`gui.region_steps.PATH`): a run of it is the project's own, not a chain's
+OWN_STEPS = "Per-region steps"
+#: what results of the project's own steps that are no longer among them are
+#: shown as, and those of a run that said nothing about who ran it
+EARLIER_STEPS = "earlier per-region steps"
+SCRIPT = "a script"
+
+
+def run_name(run) -> str:
+    """What the Regions tab calls the results a logged run left: the chain
+    that ran it (``"NPC Analysis / each pore"`` -> *NPC Analysis*), the
+    block's title for a block run outside a chain or logged before chains
+    were named (``"block each pore"``), the project's earlier steps, or *a
+    script*."""
+    mark = str(run.get("chain") or "")
+    if not mark:
+        return EARLIER_STEPS if run.get("scope") == "site" else SCRIPT
+    if mark.startswith("block "):
+        return mark[len("block "):]
+    name = mark.split(" / ", 1)[0]
+    return EARLIER_STEPS if name == OWN_STEPS else name
+
+
+@dataclass
+class RunGroup:
+    """The results on the ROIs that one chain (or script) made and the
+    project's own steps did not: shown as a group of its own in the Regions
+    tab (`ROIProject.groups`, docs/region-runs-plan.md)."""
+    name: str
+    labels: List[str]          # its steps that left results, in run order
+    rois: List[str]            # the ROIs it left results on
+    runs: List[dict]           # the logged runs that made them, newest first
+
+    @property
+    def mark(self) -> str:
+        """What a run of it is logged under, so its results stay its own."""
+        return str(self.runs[0].get("chain") or "") if self.runs else ""
+
+
+@dataclass
+class Browse:
+    """Steps to draw or measure the ROI being looked at with: the project's
+    own (``name`` empty), or a group's as its run ran them (`browse_steps`).
+    ``labels`` are those whose figures are drawn; ``owned`` those whose
+    results are the group's, the only ones a measurement of it stores."""
+    name: str
+    steps: list
+    labels: List[str]
+    owned: List[str]
+    mark: str = ""
+
+    def key(self, label: str) -> str:
+        """A step's tab in the ROI results window: its label, and the
+        group's name after it for a group's."""
+        return f"{label} · {self.name}" if self.name else label
+
+
 #: shapes a run may draw over its region, and how many points in all: a
 #: picture to look at, so a few thousand are plenty
 OVERLAY_KINDS = ("line", "points", "circle")
@@ -776,6 +834,8 @@ class ROIProject:
         # which logged runs could have made a row, by the row's step
         # (`_makers`), with the state of the log it was built from
         self._makers_cache = None
+        # a logged run's steps, resolved once (`run_steps`), by its id
+        self._run_steps: Dict[str, list] = {}
         self.sources: Dict[str, Source] = {}
         self.rois: Dict[str, ROI] = {}
         self.size_nm = 300.0  # circle diameter or square side length
@@ -1675,6 +1735,180 @@ class ROIProject:
                 break
         return [run for run in self.runs if id(run) in keep]
 
+    # ---------------------------------------------- what chains measured
+    def _owner(self, label, step):
+        """The logged run a row of ``label`` made by ``step`` belongs to: the
+        newest with that step (`_makers`), or None."""
+        if not step:
+            return None
+        makers = self._makers().get((label, digest(record_identity(step))))
+        return makers[0][0] if makers else None
+
+    def groups(self) -> List[RunGroup]:
+        """The results on the ROIs that the project's own steps did not
+        make, by who made them: a `RunGroup` per chain (or script), newest
+        first.
+
+        A table is the project's when its label is one of the project's
+        steps -- its rows are that step's, current or stale (`entries`).
+        Any other row belongs to the newest logged run with its step
+        (`_owner`), and the run's name (`run_name`) is its group: a chain run
+        again, or one ROI measured again under its name, stays one group.
+        Rows the log cannot place (a step no run has, the maths table) are
+        in no group; their numbers are still in *measured values*."""
+        own = {step.label for step in self.block_steps()}
+        found: Dict[str, dict] = {}
+        for label, table in self.tables.items():
+            if label in own:
+                continue
+            by_step: Dict[int, List[str]] = {}
+            for rid, k in zip(table.ids, table.step_of):
+                if k >= 0 and rid in self.rois:
+                    by_step.setdefault(k, []).append(rid)
+            for k, ids in by_step.items():
+                run = self._owner(label, table.steps[k])
+                if run is None:
+                    continue
+                group = found.setdefault(run_name(run), {"labels": {}, "rois": {},
+                                                         "runs": {}})
+                group["labels"].setdefault(label, set()).add(id(run))
+                group["rois"].update(dict.fromkeys(ids))
+                group["runs"][id(run)] = run
+        position = {id(run): n for n, run in enumerate(self.runs)}
+        out = []
+        for name, group in found.items():
+            runs = sorted(group["runs"].values(), key=lambda r: -position.get(id(r), -1))
+            order = {}
+            for run in reversed(runs):          # the newest run's order wins
+                for n, record in enumerate(run.get("pipeline") or []):
+                    order[record.get("label")] = n
+            labels = sorted(group["labels"], key=lambda l: (order.get(l, 1 << 30), l))
+            rois = [i for i in self.rois if i in group["rois"]]
+            out.append(RunGroup(name, labels, rois, runs))
+        out.sort(key=lambda g: -position.get(id(g.runs[0]), -1))
+        return out
+
+    def run_steps(self, run) -> list:
+        """A logged run's steps, ready to run (`pipeline.block_from_run`):
+        what its results are drawn and measured again with.  A step whose
+        plugin is not installed is left out (`pipeline.block_steps`)."""
+        from . import pipeline as pipeline_module
+        key = str(run.get("id") or id(run))
+        if key not in self._run_steps:
+            block = pipeline_module.block_from_run(run.get("pipeline") or [])
+            self._run_steps[key] = pipeline_module.block_steps(block)
+        return self._run_steps[key]
+
+    def group_run(self, roi_id, group: RunGroup):
+        """The run that made this ROI's results of ``group``: the newest of
+        those that own one of its rows here; None when it has none here."""
+        position = {id(run): n for n, run in enumerate(self.runs)}
+        best = None
+        for label in group.labels:
+            table = self.tables.get(label)
+            if table is None or roi_id not in table:
+                continue
+            run = self._owner(label, table.step(roi_id))
+            if run is not None and run_name(run) == group.name and (
+                    best is None or position.get(id(run), -1) > position.get(id(best), -1)):
+                best = run
+        return best
+
+    def drawn(self, group: RunGroup) -> List[str]:
+        """The steps of ``group`` whose figures the ROI results window shows:
+        those ticked in the Regions tab (*draw*), kept in ``navigation`` by
+        the group's name so a chain run again keeps them; every one until
+        some are unticked -- only the tab looked at is drawn, so a tab costs
+        nothing until it is opened."""
+        chosen = (self.navigation.get("draw") or {}).get(group.name)
+        return list(group.labels) if chosen is None else [
+            label for label in group.labels if label in chosen]
+
+    def set_drawn(self, name: str, labels) -> None:
+        draw = dict(self.navigation.get("draw") or {})
+        draw[name] = list(labels)
+        self.navigation["draw"] = draw
+
+    def group_states(self, roi_id, group: RunGroup) -> Dict[str, str]:
+        """``{label: state}`` of ``group``'s steps on this ROI: "current",
+        "stale", "failed" or "missing" -- as the project's own steps' titles
+        say it (`latest`)."""
+        stored = self.stored(roi_id)
+        out = {}
+        for label in group.labels:
+            entry, step, current, _ = stored.get(label, (None, None, False, None))
+            owner = self._owner(label, step) if entry is not None else None
+            if owner is None or run_name(owner) != group.name:
+                out[label] = "missing"          # not here, or another's row
+            elif "error" in entry:
+                out[label] = "failed"
+            else:
+                out[label] = "current" if current else "stale"
+        return out
+
+    def measure_group(self, group: RunGroup, roi_ids=None, **kw):
+        """*Measure all* of a group: its newest run's steps again over these
+        ROIs (every included one by default), what is current carried
+        forward, the group's own results stored and logged under its name --
+        the chain's block again, not the chain's other steps."""
+        if not group.runs:
+            raise ValueError(f"{group.name}: no run to measure with")
+        steps = self.run_steps(group.runs[0])
+        if not steps:
+            raise ValueError(f"{group.name}: none of its steps is installed here")
+        return self.evaluate(steps=steps, roi_ids=roi_ids, reuse=True,
+                             chain=group.mark, labels=list(group.labels), **kw)
+
+    def adopt_group(self, group: RunGroup):
+        """*Add to per-region steps*: the steps of the group's newest run,
+        with their recorded settings and labels, appended to the project's
+        block, so they are the user's to edit and run from now on.  A step
+        whose label the block already has is not added (the block's own is
+        kept); ``(added, skipped)`` labels.  Refused while the block repeats
+        over an id column: the group's results are on the ROIs."""
+        from ..chain import BLOCK_ROIS
+        from . import pipeline as pipeline_module
+        if self.block.regions != BLOCK_ROIS:
+            raise ValueError("the per-region steps repeat over "
+                             f"{self.block.regions}, not the ROIs: set *for each* "
+                             "to ROIs first")
+        if not group.runs:
+            raise ValueError(f"{group.name}: no run to take the steps from")
+        taken = pipeline_module.block_from_run(group.runs[0].get("pipeline") or [])
+        have = {step.title() for step in self.block.steps}
+        added, skipped = [], []
+        for step in taken.steps:
+            if step.title() in have:
+                skipped.append(step.title())
+                continue
+            self.block.steps.append(step)
+            have.add(step.title())
+            added.append(step.title())
+        return added, skipped
+
+    def browse_steps(self, roi_id, groups=None) -> List[Browse]:
+        """What the ROI being looked at is drawn and measured with: the
+        project's own steps, then each group with results on it and a step
+        ticked to draw, with the steps of the run that made them -- each run
+        as its own block, in its own scratch table, as it ran
+        (`evaluate_one`).  A measurement after a filter in a chain is drawn
+        again after the same filter."""
+        own = self.block_steps()
+        labels = [step.label for step in own]
+        out = [Browse("", own, labels, labels)]
+        for group in self.groups() if groups is None else groups:
+            run = self.group_run(roi_id, group)
+            if run is None:
+                continue
+            steps = self.run_steps(run)
+            here = {step.label for step in steps}
+            owned = [label for label in group.labels if label in here]
+            drawn = [label for label in self.drawn(group) if label in here]
+            if steps and owned:
+                out.append(Browse(group.name, steps, drawn, owned,
+                                  str(run.get("chain") or "")))
+        return out
+
     def _row_state(self, label, entry, step, inputs, same_data):
         """``(current, run)`` for one stored row: whether it was measured on
         the ROI's data as it is now, by the run that made it, and that run
@@ -1872,7 +2106,7 @@ class ROIProject:
     # -------------------------------------------------------------- running
     def evaluate(self, block=None, roi_ids=None, progress=None, steps=None,
                  reuse=False, chain="", report=None, stop=None, after=None,
-                 tag=False):
+                 tag=False, labels=None):
         """Run a block's steps over every included ROI.
 
         ``block`` is a `chain.Block`, or a list of `chain.Step`s, resolved
@@ -1889,7 +2123,9 @@ class ROIProject:
         gets the status line -- percentage, rate, time left
         (`region_runs.Progress`); ``stop`` (an Event, or a callable such as a
         dialog's ``wasCanceled``) ends the run between ROIs, keeping the ones
-        measured.  ``after`` and ``tag`` are a block's (`_evaluate_record`).
+        measured.  ``after`` and ``tag`` are a block's (`_evaluate_record`);
+        ``labels`` the steps whose results are stored, all by default
+        (`evaluate_one`).
         """
         steps = self.resolved(steps, block)
         ids = list(self.rois) if roi_ids is None else list(roi_ids)
@@ -1906,7 +2142,7 @@ class ROIProject:
             status(n + 1)
         run = self._log(steps, len(records), chain=chain,
                         stopped=len(records) < len(ids))
-        self._store(records, steps)
+        self._store(records, steps, labels)
         # the records go back to the caller, who counts what failed; what
         # is kept of them is in `tables`
         return {**run, "records": records}
@@ -1923,12 +2159,15 @@ class ROIProject:
         self.runs.append(run)
         return run
 
-    def _store(self, records, steps):
+    def _store(self, records, steps, labels=None):
         """Records into the tables: each step's entry the ROI's row of the
-        table named after the step, with the step's record beside it."""
+        table named after the step, with the step's record beside it; only
+        the steps in ``labels`` when given."""
         made = {step.label: step.as_record() for step in steps}
         for roi_id, record in records.items():
             for label, entry in (record.get("steps") or {}).items():
+                if labels is not None and label not in labels:
+                    continue
                 table = self.tables.pop(label, None) or RegionTable(label)
                 table.set(roi_id, entry, made.get(label), record.get("signature", ""))
                 self.tables[label] = table          # newest last
@@ -2031,7 +2270,7 @@ class ROIProject:
             return {"error": f"{type(error).__name__}: {error}"}, None
 
     def evaluate_one(self, roi_id, block=None, steps=None, reuse=False,
-                     force=(), store=False, run="stale"):
+                     force=(), store=False, run="stale", labels=None, mark=""):
         """The pipeline on a single ROI, figures and all.
 
         What `evaluate` does per site, for the one site being looked at, and
@@ -2049,13 +2288,21 @@ class ROIProject:
         re-run on every visit and the site table would never catch up.  A
         step re-run only for its figure has nothing new to say and is not
         stored again.
+
+        ``labels`` are the steps whose results are stored (all by default):
+        a chain's group measured again stores its own steps' results, not
+        those of a step before them that the project's own steps also have
+        (`browse_steps`); ``mark`` is what the run is logged under, the
+        group's, so its results stay the group's.
         """
         steps = self.resolved(steps, block)
         record, results, updated = self._evaluate_record(roi_id, steps, reuse=reuse,
                                                          force=force, run=run)
+        if labels is not None:
+            updated = [label for label in updated if label in labels]
         if store and updated:
-            self._log(steps, 1, scope="site")
-            self._store({roi_id: record}, steps)
+            self._log(steps, 1, scope="site", chain=mark)
+            self._store({roi_id: record}, steps, labels)
         return record, results, updated
 
     def latest(self, roi_id, steps=None):

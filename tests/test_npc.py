@@ -365,8 +365,24 @@ def test_the_npc_chain_gives_what_the_three_steps_give_and_leaves_the_pipeline_a
                                  NPCCornersSettings())
     assert abs(by_hand.data["efficiency"] - fitted["efficiency"]) < 1e-6
 
+    # browsing the pores afterwards: the chain's counts are a group of their
+    # own, drawn with the chain's settings, from what each row kept
+    groups = project.groups()
+    assert [(g.name, g.labels) for g in groups] == [("NPC Analysis", ["NPC Corners"])]
+    assert len(groups[0].rois) == len(found) + 1
+    pore = found[0].id
+    browse = project.browse_steps(pore)
+    assert [b.name for b in browse] == ["", "NPC Analysis"]
+    mine = browse[1]
+    assert mine.key("NPC Corners") == "NPC Corners · NPC Analysis"
+    record, results, updated = project.evaluate_one(
+        pore, steps=mine.steps, reuse=True, force=["NPC Corners"], run="forced")
+    assert updated == [] and results["NPC Corners"].figures()
+    assert project.group_states(pore, groups[0]) == {"NPC Corners": "current"}
+
     rerun = session.run(chain(), chain.Settings())
     assert len(project.rois) == len(found) + 1 and drawn.id in project.rois
+    assert [g.name for g in project.groups()] == ["NPC Analysis"]     # still one
     assert abs(rerun.data["results"]["labelling_efficiency"].data["efficiency"]
                - fitted["efficiency"]) < 1e-6
 
