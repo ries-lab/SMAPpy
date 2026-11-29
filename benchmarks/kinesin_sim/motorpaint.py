@@ -16,8 +16,6 @@ import tempfile
 import time
 from pathlib import Path
 
-import numpy as np
-
 DATA = Path("/Users/ries/Library/Mobile Documents/com~apple~CloudDocs/Vienna/Data/smappy test/"
             "Nestor_KinesinTracking_DualColor/260815_NC_MotorPAINT_M5")
 BEADS = DATA / "Beads_Cal_488_640"
