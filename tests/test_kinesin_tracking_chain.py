@@ -12,6 +12,13 @@ from smappy import plugins
 PATH = "Analysis/Tracking/Workflow/Kinesin tracking"
 
 
+@pytest.fixture(scope="module")
+def app():
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    return QApplication.instance() or QApplication([])
+
+
 def test_the_chain_is_shipped_and_asks_what_differs_between_data_sets_the_movie_first():
     found = plugins.get(PATH)
     assert set(found.Settings().__dataclass_fields__) >= {"fit", "classes", "summary"}
@@ -53,3 +60,31 @@ def test_the_chain_takes_a_movie_to_its_walkers_classes_and_pairs(movie):  # noq
     assert pairs["comoving"] >= pairs["chance_comoving"]
     # the region tables of the tracks went on with the result
     assert "Classify tracks" in result.id_regions["track_id"]
+
+
+def test_the_key_settings_show_only_what_the_recording_uses(app):
+    # one colour asks no registration; two ask where it comes from, and
+    # then only the file or the bead movies, as the fit step shows them
+    from PySide6.QtWidgets import QWidget
+
+    from smappy.gui.plugin_panel import PluginPanel
+    from smappy.session import Session
+    window = QWidget()
+    panel = PluginPanel(plugins.get(PATH), Session(), window)
+    form = panel.form
+
+    def shown():
+        return [p for p, w in form.key_fields.items()
+                if form._keys_form.isRowVisible(w)]
+
+    beads = ["fit.beads.source", "fit.beads.path", "fit.beads.beads"]
+    assert not set(beads) & set(shown())
+    assert {"fit.source.path", "fit.motion.speed_min_um_s",
+            "classes.classes.stuck_s"} <= set(shown())
+    for values, expected in (({"fit.channels.split": "two channels",
+                               "fit.beads.source": "file"}, ["fit.beads.source", "fit.beads.path"]),
+                             ({"fit.beads.source": "movies"}, ["fit.beads.source", "fit.beads.beads"])):
+        form.set_values(values)
+        panel.refresh_derived()
+        assert [p for p in shown() if p in beads] == expected
+    window.deleteLater()

@@ -16,7 +16,10 @@ settings in a section of this panel, inside the folded *steps* section,
 with a tick each to switch it on or off.  The settings shown at the top
 are those that differ between data sets -- the movie, the microscope's
 way of recording it, the motor and what counts as what -- not those that
-tune the method, which stay in the steps:
+tune the method, which stay in the steps.  Only those the settings as they
+stand use are shown: one colour asks no registration, and two ask the
+file or the bead movies, whichever *registration from* names.
+
 
 * *movie* -- the raw movie to fit (a batch sets it to each of its files);
 * *read* -- the whole chip (one colour), or *two channels*, a split

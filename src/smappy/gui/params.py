@@ -1448,6 +1448,9 @@ class SettingsForm(QWidget):
         self._specs = specs
         self._keys: Dict[str, str] = {}
         self.key_fields: Dict[str, QWidget] = {}
+        # the last `set_shown` / `set_active` flags, by path: a key's copy is
+        # hidden or greyed with its field, or with a part above it
+        self._key_flags: dict[str, dict[str, bool]] = {"shown": {}, "active": {}}
         keys_box = QWidget()
         self._keys_form = form_layout()
         keys_box.setLayout(self._keys_form)
@@ -1584,6 +1587,20 @@ class SettingsForm(QWidget):
             self.key_fields[path] = proxy
         self.keys_section.setVisible(bool(self.key_fields))
         self._sync_keys()
+        self._flag_keys()
+
+    def _flag_keys(self) -> None:
+        """Hide and grey the keys' copies as their fields are: a chain's
+        *bead movies* at the top goes with the fit step's beads part when
+        the registration is from a file, or the movie is read as one."""
+        def on(kind: str, path: str) -> bool:
+            flags = self._key_flags[kind]
+            parts = path.split(".")
+            return all(flags.get(".".join(parts[:k]), True) for k in range(1, len(parts) + 1))
+        for path, proxy in self.key_fields.items():
+            self._keys_form.setRowVisible(proxy, on("shown", path))
+            proxy.setEnabled(on("active", path))
+        self.keys_section.setVisible(any(on("shown", p) for p in self.key_fields))
 
     def _key_edited(self, path: str, proxy) -> None:
         try:
@@ -1704,6 +1721,8 @@ class SettingsForm(QWidget):
         answers `value()`, so greying a field cannot change what a run does.
         Unknown names are ignored, as in `set_hints`.
         """
+        self._key_flags["active"].update(flags)
+        self._flag_keys()
         for path, on in flags.items():
             if self._routed("set_active", path, on):
                 continue
@@ -1727,6 +1746,8 @@ class SettingsForm(QWidget):
         keeps its value and still answers `value()`.  Unknown names are
         ignored.
         """
+        self._key_flags["shown"].update(flags)
+        self._flag_keys()
         touched = set()
         for path, on in flags.items():
             if self._routed("set_shown", path, on):

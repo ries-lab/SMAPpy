@@ -223,6 +223,11 @@ Its form then shows those at the top (`FormState.keys`, the same key
 parameters *Simulate*'s presets use), and its steps start folded in one
 section, *steps* (`gui/chain_panel.py`'s `_fold_steps`; open on a chain
 without an interface, where the steps are all there is).
+A key parameter is hidden or greyed with the field it copies, or with a part
+above it (`SettingsForm._flag_keys`): a step's `describe` decides for both, so
+a chain can name every setting a data set may need and its user sees only
+those the settings as they stand read -- the kinesin chain's *bead movies*
+only when the registration is from bead movies.
 Nothing else changes: every step's settings are still there, saved and run,
 and the batch window shows the chain the same way.  **interface...** in the
 step editor ticks the settings and types their labels
