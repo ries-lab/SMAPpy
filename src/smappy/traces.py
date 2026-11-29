@@ -41,11 +41,16 @@ by one of two rules (`tails`):
 
 `cfr_cut` cuts a trace after its first ``cfr`` above a limit (the MFX
 scripts' post-hoc filter): the rows after it are flagged, not the start.
+
+**Whether a track walks** (`walking`): it gets far enough, it is long and
+narrow, and it progresses steadily (`steady`) -- the kinesin benchmarks'
+test, which *Fit moving spots* writes into its region table; `line_velocity`
+is the speed of a straight line through all of a track's points.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, Optional, Sequence, Tuple
+from typing import Dict, Optional, Tuple
 
 import numpy as np
 
@@ -415,3 +420,74 @@ def convergence(r: Runs, distance: np.ndarray, up_to: int,
             if photons is not None:
                 cum[j] = cumulative[sel].mean()
     return {"index": index, "mean": mean, "median": median, "photons": cum}
+
+
+# ------------------------------------------------------------- the walking test
+
+#: the walking test's numbers (`walking`): kinesin's, from the assistant's dual-colour study
+#: and the kinesin benchmarks (``benchmarks/kinesin_sim/compare.py``)
+WALK_MIN_DISPLACEMENT_NM, WALK_MIN_ECCENTRICITY = 400.0, 3.0
+WALK_MIN_PROGRESS, WALK_MAX_JUMP_SHARE = 0.8, 0.5
+
+
+def steady(x, y, time, min_progress: float = WALK_MIN_PROGRESS,
+           max_jump_share: float = WALK_MAX_JUMP_SHARE) -> bool:
+    """One track that progresses: its place along the line from its first to its last point
+    rises with time (Spearman's rank correlation at least ``min_progress``), and no one jump
+    makes more than ``max_jump_share`` of the way.  A diffusing molecule wanders back and forth;
+    two molecules linked into one track get there by one jump."""
+    from scipy.stats import spearmanr
+    x, y, time = (np.asarray(v, float) for v in (x, y, time))
+    if len(x) < 3:
+        return False
+    d = np.array([x[-1] - x[0], y[-1] - y[0]])
+    disp = float(np.hypot(*d))
+    if disp <= 0:
+        return False
+    along = ((x - x[0]) * d[0] + (y - y[0]) * d[1]) / disp
+    rho = spearmanr(time, along)[0]
+    return bool(np.isfinite(rho) and rho >= min_progress
+                and np.hypot(np.diff(x), np.diff(y)).max() <= max_jump_share * disp)
+
+
+def walking(r: Runs, x: np.ndarray, y: np.ndarray, time: np.ndarray,
+            st: Optional[Dict[str, np.ndarray]] = None,
+            min_displacement_nm: float = WALK_MIN_DISPLACEMENT_NM,
+            min_eccentricity: float = WALK_MIN_ECCENTRICITY,
+            min_progress: float = WALK_MIN_PROGRESS,
+            max_jump_share: float = WALK_MAX_JUMP_SHARE) -> np.ndarray:
+    """Per trace (sorted rows, as `statistics`), whether it walks: it gets at least
+    ``min_displacement_nm`` from its first to its last point, its spread along its long axis is
+    at least ``min_eccentricity`` times that across, and it is `steady`.  The first two are
+    vectorised (``st``, `statistics`' output, is computed when not given); `steady` runs on the
+    traces that pass them, a few per cent of all.
+
+    The kinesin benchmarks' test (``benchmarks/kinesin_sim/compare.py``): on simulations it
+    calls in-focus walkers at a precision of 0.6-0.75; on the far-red half of real movies it is
+    too lenient (RESULTS.md section 7), a classification's matter."""
+    st = statistics(r, x, y, time) if st is None else st
+    with np.errstate(invalid="ignore"):
+        ok = ((st["displacement_nm"] >= min_displacement_nm)
+              & (st["eccentricity"] >= min_eccentricity))
+    out = np.zeros(len(r.ids), bool)
+    for j in np.flatnonzero(ok):
+        rows = slice(r.start[j], r.start[j] + r.n[j])
+        out[j] = steady(x[rows], y[rows], time[rows], min_progress, max_jump_share)
+    return out
+
+
+def line_velocity(r: Runs, x: np.ndarray, y: np.ndarray, time: np.ndarray
+                  ) -> Tuple[np.ndarray, np.ndarray]:
+    """Per trace (sorted rows), the velocity (vx, vy) of a straight line fitted by least squares
+    to its positions against ``time``: the speed of a walker over its whole track, which the
+    displacement over the duration gets from its two ends alone.  NaN for a trace whose times
+    do not differ."""
+    t = np.asarray(time, np.float64)
+    n = r.n.astype(np.float64)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        tm = r.sums(t) / n
+        dt = t - r.spread(tm)
+        den = r.sums(dt * dt)
+        vx = np.where(den > 0, r.sums(dt * np.asarray(x, float)) / den, np.nan)
+        vy = np.where(den > 0, r.sums(dt * np.asarray(y, float)) / den, np.nan)
+    return vx, vy

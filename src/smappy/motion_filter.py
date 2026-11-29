@@ -43,6 +43,11 @@ With alternating excitation each colour is lit every other frame; the
 filter runs per half of the camera, on that half's own frames
 (`own_frames`), so a velocity is in pixels per *own* frame.
 
+*Fit moving spots* (`plugins/fit_tracks.py`, `track_fit`) calls the filter with the long
+window on its dynamic layer, computes the score once (`walker_score`) so that a Preview finds
+the paths at a new threshold without it (`path_points`), and keeps the dim fits within 200 nm
+of a path's point (`admit`): the filter vouches for fits, it never removes one.
+
 `velocity_projection` and `kymograph` draw the result over the whole frame.
 """
 from __future__ import annotations
@@ -55,7 +60,8 @@ import numpy as np
 __all__ = ["to_photons", "own_frames", "remove_background", "noise_map",
            "velocity_bank", "window_parts", "motion_score", "MotionScore",
            "find_peaks", "link_paths", "walking_paths", "detect_walkers",
-           "velocity_projection", "kymograph", "shuffle_frames"]
+           "SPEEDS_UM_S", "LONG_STATIC_HALF_FRAMES", "speeds_px", "walker_score", "path_points",
+           "admit", "velocity_projection", "kymograph", "shuffle_frames"]
 
 
 def to_photons(frames, offset: float, conversion: float) -> np.ndarray:
@@ -367,6 +373,100 @@ def detect_walkers(stack: np.ndarray, speeds_px: Sequence[float], n_directions: 
     path = link_paths(peaks, max_jump_px, min_length=min_length)
     walking = walking_paths(peaks, path, min_displacement_px, min_alignment)
     return peaks, path, walking, result
+
+
+# ------------------------------------------- the long window, and fits it vouches for
+
+#: the speeds the moving-spot fitter's bank holds, um/s: kinesin's range, benchmarked
+#: (``benchmarks/kinesin_motion/run.py``)
+SPEEDS_UM_S = (0.2, 0.4, 0.6, 0.8, 1.0)
+#: the long window: what stays put taken out over +-40 own frames, not +-10.  The short window
+#: erases walkers slower than ~0.2 um/s (they sit in its median); at a matched rate of false
+#: paths the long one finds the slow ones for a few fast ones (RESULTS.md section 2).  The
+#: moving-spot fitter hands the filter its dynamic layer, which is that already
+LONG_STATIC_HALF_FRAMES, LONG_STATIC_STEP = 40, 4
+
+
+def speeds_px(speeds_um_s: Sequence[float], pixel_nm: float, own_frame_s: float) -> np.ndarray:
+    """Speeds in um/s as pixels per own frame, what `velocity_bank` takes."""
+    return np.asarray(speeds_um_s, float) * 1000.0 / float(pixel_nm) * float(own_frame_s)
+
+
+def walker_score(stack: np.ndarray, speeds: Sequence[float], n_directions: int = 16,
+                 parts=window_parts(), psf_sigma_px: float = 1.3, haze_sigma_px: float = 6.0,
+                 static_half_frames: int = LONG_STATIC_HALF_FRAMES,
+                 static_step: int = LONG_STATIC_STEP, progress=None) -> MotionScore:
+    """The score of `detect_walkers`, with the long window, computed once so that the paths can
+    be found at any threshold (`path_points`) without it.  ``stack`` is one half's own frames in
+    photons; ``static_half_frames = 0`` for a stack whose static layer is already taken out (the
+    dynamic layer, `dynamic_layer.layers`).  ``speeds`` in pixels per own frame (`speeds_px`)."""
+    s = remove_background(stack, haze_sigma_px, static_half_frames, static_step)
+    s /= noise_map(s)
+    return motion_score(s, velocity_bank(speeds, n_directions, zero=True), parts, psf_sigma_px,
+                        progress=progress)
+
+
+def path_points(result: MotionScore, threshold: float = 4.0, max_jump_px: float = 2.5,
+                min_length: int = 5, min_displacement_px: float = 3.0,
+                min_alignment: float = 0.7) -> Dict[str, np.ndarray]:
+    """The walking paths' points at ``threshold``: per point its frame ``t`` (of the stack),
+    ``x``, ``y`` (px), ``score``, its ``path`` and the path's velocity ``vx``, ``vy`` (px per
+    frame, the line fitted over the whole path: `walking_paths`)."""
+    peaks = find_peaks(result, threshold)
+    path = link_paths(peaks, max_jump_px, min_length=min_length)
+    walk = walking_paths(peaks, path, min_displacement_px, min_alignment)
+    w = walk["walking"]
+    velocity = {int(i): (vx, vy) for i, vx, vy in zip(walk["id"], walk["vx"], walk["vy"])}
+    v = np.array([velocity[int(p)] for p in path[w]], float).reshape(-1, 2)
+    return {"t": peaks["t"][w], "x": peaks["x"][w], "y": peaks["y"][w],
+            "score": peaks["score"][w], "path": path[w], "vx": v[:, 0], "vy": v[:, 1]}
+
+
+#: frames far apart in one coordinate, so that one tree answers every frame (`admit`)
+_STRIDE = 1e7
+
+
+def admit(frame, x, y, usual, loose, points: Dict[str, np.ndarray], near: float = 200.0
+          ) -> Dict[str, np.ndarray]:
+    """Which fits to keep, of those a low cutoff found: the motion filter vouches for dim ones.
+
+    Every fit that passes the usual cutoff and the usual quality filter (``usual``, a mask) is
+    kept.  Of the rest, those that pass the loose filter (``loose``) and lie within ``near`` of a
+    walking path's point in their frame are kept too -- *admitted*: a fit too dim to trust alone,
+    where the filter saw something move along a path.  The filter never removes a fit.
+
+    ``frame``, ``x``, ``y`` per fit; ``points`` the paths' points with ``frame``, ``x``, ``y``,
+    ``score``, ``vx``, ``vy`` in the same units (`path_points`' converted).  Returns per fit
+    ``keep`` and ``admitted`` (masks) and, from the nearest point within ``near`` in its frame
+    (NaN where none is), the filter's ``motion_score``, ``vx`` and ``vy``.
+
+    What it gave (RESULTS.md sections 3 and 7): on movie 6 about 20 more GFP walkers per 100
+    um^2 above the shuffled-frames control, and 7 of 8 of those only it finds are walkers by
+    eye.  With the usual filter on admitted fits almost none pass -- a dim fit's precision is
+    poor -- so they pass a loose one.
+    """
+    from scipy.spatial import cKDTree
+    frame = np.asarray(frame, np.float64)
+    x, y = np.asarray(x, np.float64), np.asarray(y, np.float64)
+    usual, loose = np.asarray(usual, bool), np.asarray(loose, bool)
+    n = len(frame)
+    score = np.full(n, np.nan)
+    vx = np.full(n, np.nan)
+    vy = np.full(n, np.nan)
+    near_path = np.zeros(n, bool)
+    pf = np.asarray(points.get("frame", ()), np.float64)
+    if n and len(pf):
+        tree = cKDTree(np.c_[np.asarray(points["x"], float) + pf * _STRIDE,
+                             np.asarray(points["y"], float)])
+        d, i = tree.query(np.c_[x + frame * _STRIDE, y], distance_upper_bound=near)
+        near_path = np.isfinite(d)
+        j = i[near_path]
+        score[near_path] = np.asarray(points["score"], float)[j]
+        vx[near_path] = np.asarray(points["vx"], float)[j]
+        vy[near_path] = np.asarray(points["vy"], float)[j]
+    admitted = ~usual & loose & near_path
+    return {"keep": usual | admitted, "admitted": admitted, "motion_score": score,
+            "vx": vx, "vy": vy}
 
 
 # ------------------------------------------------------------------- pictures

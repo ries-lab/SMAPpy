@@ -291,6 +291,13 @@ papers and in other software.
   between them at fixed rates; what is seen -- here, how far it moves --
   depends on the state.  Fitting it gives the states and the rates of
   switching.
+* **static layer** and **dynamic layer**: what stays put in a movie -- each
+  pixel's running median over time: stuck molecules, the cell -- and the
+  frames less it, what moves or comes and goes; *Fit moving spots* fits the
+  second.
+* **motion filter** (also called a velocity filter or track-before-detect):
+  frames summed after shifting them back along a velocity, so a dim spot
+  that moves at that velocity adds up in one place over several frames.
 * **motion blur**: a molecule that moves during the camera's exposure is
   smeared along its path rather than drawn as one sharp spot -- wider and
   dimmer at its peak the faster it moves.
@@ -302,6 +309,9 @@ papers and in other software.
   chip -- the two halves of a split frame.
 * **ratiometric**: telling dyes apart by how their photons divide between
   the two halves, rather than by exciting them one at a time.
+* **alternating excitation** (also called ALEX): the two lasers switched on in
+  turn, so each half of a split frame is lit every other frame -- its *own
+  frames*.
 * **crosstalk** (also called bleed-through or spectral leakage): the part of
   one dye's light that reaches the channel meant for the other.
 * **registration** (also called channel alignment, mapping or chromatic

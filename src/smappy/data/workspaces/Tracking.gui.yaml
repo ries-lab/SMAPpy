@@ -4,7 +4,9 @@ tabs:
 - name: Tracking
   header: analysis
   instances:
+  - plugin: Localize/Track fit
   - plugin: Analysis/Tracking/Link tracks
+    line_above: true
   - plugin: Analysis/Tracking/Tracking analysis
     line_above: true
   - plugin: Analysis/Tracking/Trace statistics
