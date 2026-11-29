@@ -313,7 +313,9 @@ control, `track_pairs` in its metadata (together, co-moving, and the same by
 chance, with the shift), so a later step or a saved file has them.
 
 A **region table of the tracks**, *per track_id: Classify tracks*: `class`
-(the code above), `n_locs`, `span_s`, `sigma_nm` (the track's own
+(the code above), `walker` (1 for a walker: what
+[Segment regions](plugin:Analysis/Regions/Segment regions)' *keep* reads,
+`walker == 1`, to make an ROI of each), `n_locs`, `span_s`, `sigma_nm` (the track's own
 precision), `walking_score`, `longest_walk_nm`, `walk_speed_nm_s` (the
 longest walk's speed), `walking_share`, `paused_share`, `diffusing_share`,
 `static` (1 for a static layer's track), `lit` (its first localization

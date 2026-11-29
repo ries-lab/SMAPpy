@@ -231,7 +231,10 @@ class TrackSummary(Plugin):
             ax.set_title(f"{raw.name}, {movie.label(k)}: {len(walkers)} walkers boxed", fontsize=8)
 
         aspect = gh / max(gw, 1)
-        plots = {"numbers": Plot(lambda figure: draw_summary(figure, data, colours),
+        header, rows = number_rows(data, colours)
+        plots = {"table": Plot(lambda ax: draw_numbers(ax, header, rows),
+                               size=(6.5, 0.3 * (len(rows) + 1))),
+                 "numbers": Plot(lambda figure: draw_summary(figure, data, colours),
                                  panels=3, size=(11, 3.4))}
         return Result(text="\n".join(lines), data=data, settings=settings,
                       plot=Plot(still, name="movie", size=(7, 7 * aspect + 0.4), movie=movie),
@@ -407,6 +410,62 @@ def summary_lines(data: dict, colours, alternating: bool) -> list:
                      else "no classification: walkers by Fit moving spots' test, every walker "
                           "single (run Classify tracks first)")
     return lines
+
+
+def number_rows(data: dict, colours) -> tuple[list, list]:
+    """``(header, rows)``: the movie's numbers as a table, a row per
+    quantity and a column per colour -- the walkers, those moving with a
+    partner in the other colour and their share, the stuck ones, each also
+    per area and minute, and the background in the cell, the cytosolic
+    haze's measure.  The pairs, which are of both colours, last, with their
+    chance count."""
+    names = [COLOUR_NAMES[c] if len(colours) > 1 else "tracks" for c in colours]
+    parts = [data[f"colour{c + 1}"] for c in colours]
+
+    def fmt(v, digits=3):
+        if v is None or (isinstance(v, float) and not np.isfinite(v)):
+            return "-"
+        return f"{v:.{digits}g}" if isinstance(v, float) else str(v)
+
+    rows = [["walking tracks", *[fmt(p["walkers"]) for p in parts]],
+            ["  per µm² and min", *[fmt(p.get("walker_per_um2_min")) for p in parts]]]
+    if len(colours) > 1:
+        rows += [["co-moving walkers", *[fmt(p["dual_walkers"]) for p in parts]],
+                 ["  share of walkers", *[fmt(p["dual_share"], 2) for p in parts]]]
+    if any("stuck" in p for p in parts):
+        rows += [["stuck tracks", *[fmt(p.get("stuck")) for p in parts]],
+                 ["  per µm² and min", *[fmt(p.get("stuck_per_um2_min")) for p in parts]]]
+    rows += [["all tracks", *[fmt(p["tracks"]) for p in parts]],
+             ["background in the cell (photons/px)",
+              *[fmt(p["background_photons"]) for p in parts]],
+             ["cell area (µm²)", *[fmt(p["area_um2"], 4) for p in parts]]]
+    pairs = data.get("pairs")
+    if pairs and len(colours) > 1:
+        for key, label in (("together", "pairs together"), ("comoving", "pairs co-moving")):
+            if key in pairs:
+                chance = pairs.get(f"chance_{key}")
+                rows.append([label, fmt(int(pairs[key]))
+                             + (f" (chance {int(chance)})" if chance is not None else ""),
+                             *[""] * (len(colours) - 1)])
+    return ["", *names], rows
+
+
+def draw_numbers(ax, header: list, rows: list) -> None:
+    """The numbers as a table on an empty axis."""
+    ax.set_axis_off()
+    first = 0.5
+    rest = (1.0 - first) / max(len(header) - 1, 1)
+    table = ax.table(cellText=rows, colLabels=header, cellLoc="right", colLoc="right",
+                     colWidths=[first] + [rest] * (len(header) - 1), bbox=[0, 0, 1, 1])
+    table.auto_set_font_size(False)
+    table.set_fontsize(9)
+    for (row, col), cell in table.get_celld().items():
+        cell.set_linewidth(0.3)
+        if col == 0:
+            cell.set_text_props(ha="left")
+            cell._loc = "left"
+        if row == 0:
+            cell.set_text_props(weight="bold")
 
 
 def draw_summary(figure, data: dict, colours) -> None:

@@ -250,6 +250,9 @@ class ClassifyTracks(Plugin):
         r = runs(tid, own)
         values = {k: v.astype(np.float64) for k, v in table.items() if k != "id"}
         values["class"] = cls.astype(np.float64)
+        # a name a condition can read (`class` is Python's): Segment regions'
+        # *keep* takes the walkers as ``walker == 1``
+        values["walker"] = (cls == TC.WALKER).astype(np.float64)
         two = len(np.unique(colour[tid >= 0])) > 1
         track_colour = r.first(colour.astype(np.float64)[r.order]) if len(ids) else np.zeros(0)
         if two:

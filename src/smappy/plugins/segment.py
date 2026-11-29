@@ -80,7 +80,8 @@ import numpy as np
 from . import (Context, FormState, Notice, Plot, Result, param, register,
                settings_values)
 from .. import segmentation
-from .region_column import TRACE_VALUES, ColumnROIsSettings, column_regions, trace_values
+from .region_column import (TRACE_VALUES, ColumnROIsSettings, column_regions, region_values,
+                            trace_values)
 from .roi import SegmenterPlugin, current_file, replace_param
 
 PATH = "Analysis/Regions/Segment regions"
@@ -443,13 +444,17 @@ class SegmentRegions(SegmenterPlugin):
         if by_id and settings.ids.draw == "auto":
             state.hints["ids.draw"] = draw_as(column)
         if settings.method == "ids":
+            readable = id_values(ctx, column)[1] if column else TRACE_VALUES
             try:
-                segmentation.keep_test(settings.ids.keep, TRACE_VALUES)
+                segmentation.keep_test(settings.ids.keep, readable)
             except ValueError as error:
                 state.notice = Notice(str(error))
             else:
+                more = [n for n in readable if n not in TRACE_VALUES]
                 state.notice = Notice("keep can name " + ", ".join(TRACE_VALUES)
-                                      + " (each id as a trace)", kind="info")
+                                      + " (each id as a trace)"
+                                      + (", and from its region tables " + ", ".join(more)
+                                         if more else ""), kind="info")
         measured = settings.method in MEASURED
         state.shown["keep"] = measured
         state.shown["keep_rejected"] = measured or settings.method == "ids"
@@ -688,16 +693,21 @@ class SegmentRegions(SegmenterPlugin):
         # each id measured as a trace only when keep or the angle reads it:
         # most id columns (clusters, diffusing tracks) want neither
         measured = bool(ids.keep.strip()) or ids.angle != "none" or ids.both_colours
+        # what region tables hold per id (Classify tracks' class and pairing):
+        # *keep* may name it, and it says each ROI's colours keyword
+        tabled, provided = id_values(ctx, column)
         values: Dict[int, Dict[str, float]] = {}
         rejected = 0
         reasons: Dict[str, int] = {}
         left_out: List[Dict[str, Any]] = []
         if measured:
-            test, _ = segmentation.keep_test(ids.keep, TRACE_VALUES)
+            test, _ = segmentation.keep_test(ids.keep, provided)
             parts = segmentation.clauses(ids.keep) if ids.keep.strip() else []
             from ..roi_manager.order import condition
             tests = [(part, condition(part)[0]) for part in parts] if len(parts) > 1 else []
             values = trace_values(ctx.locs, column)
+            for key, more in tabled.items():
+                values[key] = {**more, **values.get(key, {})}
             kept = []
             for region in found:
                 v = values.get(region["id"], {})
@@ -721,6 +731,13 @@ class SegmentRegions(SegmenterPlugin):
         two = colours is not None and len(np.unique(colours)) > 1
 
         def colour_word(region) -> str:
+            # a track of one colour whose pairing was measured (Classify
+            # tracks): dual when it moves with its partner, apart when it is
+            # only near it
+            paired = tabled.get(region["id"], {})
+            if "comoving" in paired or "together" in paired:
+                return (DUAL if paired.get("comoving", 0) > 0
+                        else APART if paired.get("together", 0) > 0 else SINGLE)
             return DUAL if len(np.unique(colours[region["rows"]])) > 1 else SINGLE
         angle_key = {"axis": "angle_deg", "ends": "ends_angle_deg"}.get(ids.angle)
 
@@ -808,6 +825,17 @@ class SegmentRegions(SegmenterPlugin):
         text += note
         return Result(text=text, settings=settings, rois=made,
                       values={"rois": len(made)})
+
+
+def id_values(ctx: Context | None, column: str) -> tuple[dict[int, dict[str, float]], tuple]:
+    """``(values, names)``: what the id column's region tables hold per id
+    (`region_column.region_values`), and every name *keep* may read -- the
+    trace's own (`TRACE_VALUES`) and those."""
+    tabled = region_values(ctx, column) if column else {}
+    import keyword
+    more = sorted(n for n in {n for v in tabled.values() for n in v} - set(TRACE_VALUES)
+                  if n.isidentifier() and not keyword.iskeyword(n))
+    return tabled, tuple(TRACE_VALUES) + tuple(more)
 
 
 def place_positions(project, read: Dict[str, Any], current) -> tuple:

@@ -3,7 +3,8 @@
 # layer's spots beside them, both colours overlaid by the beads and linked
 # into tracks (Fit moving spots); each track a class, the colours paired
 # against chance (Classify tracks); the walkers boxed in the raw frames and
-# counted per area and minute (Tracking summary).  A batch runs it over a
+# counted per area and minute (Tracking summary); an ROI per walking track,
+# with its colours keyword (Segment regions).  A batch runs it over a
 # folder of movies, one row of summary.csv each.  The plan behind it is
 # docs/track-fit-plan.md.  Shipped as a chain: every step is the shipped
 # plugin with its settings; the movie (`fit.source.path`) is the file the
@@ -44,6 +45,19 @@ steps:
     label: classes
     version: "1"
     values: {}
+  - plugin: Analysis/Regions/Segment regions
+    label: walkers
+    version: "4"
+    values:                        # an ROI per walking track, for the ROI manager
+      method: ids
+      ids.column: track_id
+      ids.min_size: 2              # Classify tracks decides, not the size
+      ids.membership: id
+      ids.draw: track
+      ids.angle: axis
+      ids.keep: walker == 1        # Classify tracks' walkers; the colours keyword
+      keep_rejected: false         # single / dual (co-moving) / apart from its pairing
+      replace: true
   - plugin: Analysis/Tracking/Tracking summary
     label: summary
     version: "1"

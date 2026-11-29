@@ -420,9 +420,22 @@ both colours* an id must also hold localizations of both colours
 squared correlation of the position along the long axis with time; and
 `n_colours`.
 
+**What was measured per id.**  *keep* can also name the values a region
+table of the id attribute holds -- what a plugin measured per id before,
+kept in the Regions tab's results.  After
+[Classify tracks](plugin:Analysis/Tracking/Classify tracks), `walker == 1`
+keeps the tracks it called walkers, and `comoving`, `together` or
+`longest_walk_nm` are there too.  The form's note lists every name *keep*
+can read.  A name a condition cannot hold (`class`, a word of Python's) is
+left out.
+
 **Two colours.**  In a table of two colours (`channel`, else `thi`) every
 ROI is annotated in the keyword list *colours*: *dual* where its id holds
-localizations of both colours, *single* where it holds one.  The list is
+localizations of both colours, *single* where it holds one.  A track of
+one colour whose pairing was measured -- a region table with `together`
+or `comoving`, as Classify tracks leaves it -- is instead *dual* when it
+moves with its partner in the other colour, *apart* when it is only near
+it, and *single* when it has none.  The list is
 made where it is missing, with a third word, *apart*: a molecule in both
 colours that does not move as one, which
 [Find steps](plugin:Analysis/Tracking/Find steps) proposes.  The ROI manager filters and sorts by it, as by

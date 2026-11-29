@@ -288,3 +288,27 @@ def test_the_classification_s_classes_stuck_count_dual_boxes_and_chance_are_read
               "walking": np.array([True, True])}
     assert dual_kinds(tracks, None) == {1: 0, 2: 1}
     assert dual_kinds(tracks, {2: 1}) == {1: 0, 2: 2}
+
+
+def test_the_numbers_table_has_walkers_co_moving_stuck_and_background_per_colour():
+    from smappy.plugins.track_summary import number_rows
+    p1 = {"walkers": 38, "walker_per_um2_min": 0.42, "dual_walkers": 6,
+          "dual_share": 6 / 38, "stuck": 120, "stuck_per_um2_min": 1.3, "tracks": 1302,
+          "background_photons": 12.4, "area_um2": 480.2}
+    p2 = {**p1, "walkers": 17, "dual_share": 6 / 17, "background_photons": float("nan")}
+    data = {"colour1": p1, "colour2": p2,
+            "pairs": {"together": 20.0, "comoving": 6.0, "chance_together": 2.0,
+                      "chance_comoving": 0.0}}
+    header, rows = number_rows(data, [0, 1])
+    table = {r[0].strip(): r[1:] for r in rows}
+    assert header == ["", "colour 1", "colour 2"]
+    assert table["walking tracks"] == ["38", "17"]
+    assert table["co-moving walkers"] == ["6", "6"]
+    assert table["share of walkers"] == ["0.16", "0.35"]
+    assert table["stuck tracks"] == ["120", "120"]
+    assert table["background in the cell (photons/px)"] == ["12.4", "-"]
+    assert table["pairs co-moving"][0] == "6 (chance 0)"
+    # one colour: no co-moving rows, no pairs
+    header, rows = number_rows({"colour1": p1}, [0])
+    assert header == ["", "tracks"]
+    assert not any("co-moving" in r[0] or "pairs" in r[0] for r in rows)

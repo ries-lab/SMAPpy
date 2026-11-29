@@ -68,14 +68,24 @@ stuck (the static layer's long-lived spots), and pairs the two colours'
 tracks that move together, against a chance control with one colour
 shifted.
 
-**4. Summary.**  [Tracking summary](plugin:Analysis/Tracking/Tracking summary)
+**4. Walkers as ROIs.**  [Segment regions](plugin:Analysis/Regions/Segment regions)
+with *from an id attribute* makes an ROI of every track Classify tracks
+called a walker (*keep* `walker == 1`), drawn as its track and turned along
+its long axis.  With two colours each is annotated in the keyword list
+*colours*: *dual* when it moves with its partner in the other colour,
+*apart* when it is only near one, *single* when it has none.  The ROI
+manager then filters and sorts the walkers by it, and the per-region
+steps -- [Track view](plugin:Analysis/Tracking/Track view)'s kymograph,
+say -- run on each.
+
+**5. Summary.**  [Tracking summary](plugin:Analysis/Tracking/Tracking summary)
 boxes the walkers in the raw frames -- green and magenta for each colour,
 white for one that walks in both -- and counts the classes per area of
 the lit cell and per minute, with the walkers' speeds and run lengths and
 the background.
 
 **Nothing changes until the end.**  The chain runs on a copy of the
-session; the table and the results reach the session only when the whole
+session; the table, the ROIs and the results reach the session only when the whole
 chain has succeeded.
 
 ## Output
@@ -87,6 +97,10 @@ chain has succeeded.
 * **The table**: the fits with `track_id`, `track_class` and, with two
   colours, `pair_id`.  The fitter saves it, as it does on its own, as
   `<acquisition>_locs.hdf5` next to the movie's folder.
+* **The table** figure of the summary: the walking tracks per colour,
+  those co-moving and their share, the stuck tracks, the background in the
+  cell, and the pairs with their chance counts.
+* **The ROIs**: one per walking track, with its *colours* keyword.
 * **Per track**: Fit moving spots' and Classify tracks' region tables of
   `track_id`, and of `pair_id` for the pairs.
 * **In a batch**: each step's numbers in `summary.csv`, one row per movie.

@@ -1,6 +1,7 @@
 """The shipped kinesin tracking chain (`plugins/kinesin_tracking.chain.yaml`):
 a two-colour widefield movie in, its tracks classified and the walkers
 counted per area and minute out."""
+import numpy as np
 import pytest
 
 # the kinesin preset of the fitter's tests: a small two-colour, alternating
@@ -43,7 +44,7 @@ def test_the_chain_takes_a_movie_to_its_walkers_classes_and_pairs(movie):  # noq
         "summary.output.stamp": False, "summary.output.scale_bar": False})
     result = chain().run(Context(), s)
     steps = [r["label"] for r in result.data["steps"]]
-    assert steps == ["fit", "layers", "classes", "summary"]
+    assert steps == ["fit", "layers", "classes", "walkers", "summary"]
     assert "track_class" in result.locs and "pair_id" in result.locs
     # the summary read the classification: walkers in both colours, counted
     # per area and minute, and the pairs against their chance control
@@ -58,6 +59,14 @@ def test_the_chain_takes_a_movie_to_its_walkers_classes_and_pairs(movie):  # noq
     assert sum(k["walker"] for k in counts.values()) >= 10
     pairs = summary["pairs"]
     assert pairs["comoving"] >= pairs["chance_comoving"]
+    # an ROI per walking track, its colours keyword from Classify tracks' pairing
+    made = result.data["results"]["walkers"].rois
+    walkers = {int(t) for t in np.unique(np.asarray(result.locs["track_id"])[
+        np.asarray(result.locs["track_class"]) == 1])}
+    assert len(made) == len(walkers) >= 6
+    assert {r.ids["track_id"] for r in made} == walkers
+    assert {r.annotations["colours"] for r in made} <= {"single", "dual", "apart"}
+    assert result.roi_project is not None
     # the region tables of the tracks went on with the result
     assert "Classify tracks" in result.id_regions["track_id"]
 

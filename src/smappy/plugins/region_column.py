@@ -388,6 +388,35 @@ def trace_values(locs, column: str) -> Dict[int, Dict[str, float]]:
             for i, k in enumerate(r.ids)}
 
 
+def region_values(ctx: Context | None, column: str) -> dict[int, dict[str, float]]:
+    """Each id of ``column`` with the numbers its region tables hold -- what
+    *Classify tracks* measured per track (``class``, ``together``,
+    ``comoving``), say -- the session's tables, else those the table's
+    metadata keeps.  The first table to name a value wins; values that are
+    not numbers are left out.  Empty without either."""
+    tables = []
+    session = getattr(ctx, "session", None) if ctx is not None else None
+    if session is not None:
+        tables = list((session.id_regions.get(column) or {}).values())
+    if not tables and ctx is not None and ctx.locs is not None:
+        from ..region_table import RegionTable
+        for entry in ((ctx.locs.metadata or {}).get("id_regions") or {}).get(column) or []:
+            table = RegionTable(entry.get("label", ""))
+            table.ids = [str(i) for i in entry.get("ids", [])]
+            table.values = dict(entry.get("values") or {})
+            tables.append(table)
+    out: dict[int, dict[str, float]] = {}
+    for table in tables:
+        for name, column_values in (table.values or {}).items():
+            for i, v in zip(table.ids, column_values):
+                try:
+                    key, number = int(float(i)), float(v)
+                except (TypeError, ValueError):
+                    continue
+                out.setdefault(key, {}).setdefault(name, number)
+    return out
+
+
 def _linearity(r, x, y, t, angle_deg) -> np.ndarray:
     """Per run, r^2 of its position along its long axis against time, from
     sums over each run's rows (sorted run by run)."""

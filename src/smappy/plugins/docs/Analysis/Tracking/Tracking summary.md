@@ -258,8 +258,14 @@ The **numbers** are in the text and, per colour (`colour1`, `colour2`):
 `walker` and `other`), `stuck` (the count, when classified), `speed_nm_s_median` and `run_length_nm_median`, and
 the lists `speeds_nm_s` and `run_lengths_nm`; for the movie `frames`,
 `minutes`, `classes`, and `pairs` (together, co-moving and their chance
-counts) when the colours were paired.  The second figure shows the speeds, the run lengths and the
-densities.
+counts) when the colours were paired.  The **table** figure holds the
+ones to read first, a column per colour: the walking tracks, those moving
+with a partner in the other colour and their share of the walkers, the
+stuck tracks, each also per µm² and minute, all tracks, the background in
+the cell (the median of the pedestal under the stuck spots -- the
+cytosolic haze and the cell's own glow -- in photons per pixel and frame) and the cell's area; below them the pairs together and
+co-moving, with their chance counts.  The **numbers** figure shows the
+speeds, the run lengths and the densities.
 
 A good result has walkers whose speed is the motor's -- around 0.5 to
 1 µm/s for kinesin-1 -- and a cell area that matches the cell.  A cell
