@@ -15,13 +15,17 @@ description: >-
   into walkers, stuck, stopped and diffusing, pairs the colours and counts it
   all per area and minute, in one run.
 grouping: ungrouped                 # tracks are made of localizations
-interface:
+interface:                          # what differs between data sets, not tuning
+  fit.source.path: movie           # a batch sets it per file
   fit.channels.split: read
   fit.excitation.mode: excitation
   fit.beads.source: registration from
   fit.beads.path: registration file
   fit.beads.beads: bead movies
+  fit.motion.speed_min_um_s: speeds from   # the motor's: the motion filter's bank
+  fit.motion.speed_max_um_s: speeds to
   classes.classes.min_walk_nm: walker walks
+  classes.classes.stuck_s: stuck from
 steps:
   - plugin: Localize/Track fit
     label: fit

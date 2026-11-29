@@ -13,9 +13,12 @@ walk in both colours together, and how fast and how far they walk.
 It is a [chain](plugin:Panels/Glossary) (also called a pipeline or
 workflow): the plugins it runs, one after the other, each with its own
 settings in a section of this panel, inside the folded *steps* section,
-with a tick each to switch it on or off.  Six settings are shown at the
-top:
+with a tick each to switch it on or off.  The settings shown at the top
+are those that differ between data sets -- the movie, the microscope's
+way of recording it, the motor and what counts as what -- not those that
+tune the method, which stay in the steps:
 
+* *movie* -- the raw movie to fit (a batch sets it to each of its files);
 * *read* -- the whole chip (one colour), or *two channels*, a split
   camera's halves, each fitted on its own;
 * *excitation* -- simultaneous, or alternating lasers (*auto* finds each
@@ -23,16 +26,24 @@ top:
 * *registration from*, *registration file* and *bead movies* -- how the
   two halves are put on top of each other: a saved channel map
   (`_2ct.h5`), or bead movies fitted for it;
+* *speeds from* and *speeds to* -- the range of speeds the motor walks
+  at, which the motion filter looks for: a motor slower than *speeds from*
+  is found only where it is bright enough on its own;
 * *walker walks* -- how far a track must walk in one stretch to count as
-  a walker.
+  a walker;
+* *stuck from* -- how long a spot of the static layer must stay to count
+  as stuck.
+
+The split camera's arrangement (*layout*, *main channel*) is the
+microscope's entry by default and set in the fit step where the
+microscope has none.
 
 The pages of the plugins explain the methods; this one what running them
 together does.  Because it is a chain, it can be edited, saved under
 another name, and run over a folder of movies in a batch, which gives one
 row per movie in its `summary.csv`.
 
-Run it on the movie itself (*Fit moving spots*' *file* in the steps, or
-each file of a batch); the camera and its pixel size are found as in any
+Run it on the movie itself; the camera and its pixel size are found as in any
 fit, under the fitter's *microscope*.
 
 ## How it works

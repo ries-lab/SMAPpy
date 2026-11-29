@@ -12,10 +12,11 @@ from smappy import plugins
 PATH = "Analysis/Tracking/Workflow/Kinesin tracking"
 
 
-def test_the_chain_is_shipped_and_asks_six_settings():
+def test_the_chain_is_shipped_and_asks_what_differs_between_data_sets_the_movie_first():
     found = plugins.get(PATH)
     assert set(found.Settings().__dataclass_fields__) >= {"fit", "classes", "summary"}
-    assert len(found.interface()) == 6
+    assert len(found.interface()) == 10
+    assert next(iter(found.interface())) == "fit.source.path"
 
 
 @pytest.mark.slow
