@@ -183,6 +183,14 @@ Find clusters' local maxima, Fiducials on the sites, the sites again, a block
 of Binding kinetics over `cluster_id`, Molecular mapping; it names four
 settings in its `interface:`.
 
+What a chain's block measured in the ROIs is browsed afterwards in the
+Regions tab, a folded section per chain under the per-region steps: its
+steps' states for the ROI selected in the ROI manager, their figures in the
+ROI results window drawn with the chain's settings, *Measure all* and *Add
+to per-region steps* (`ROIProject.groups`, `docs/regions.md`).  The block
+logs its run as ``"<chain> / <block title>"``, which is how the section is
+named.
+
 An ROI analysis (`plugins.roi.SiteAnalysisPlugin`: `evaluator`, the path of
 what it reads, and a *results from* field) reads the evaluation the chain
 made, told by `Context.evaluations` -- the chain's evaluations so far,

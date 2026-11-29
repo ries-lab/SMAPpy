@@ -2,7 +2,7 @@
 title: Regions tab
 summary: The shape every analysis ROI shares, and the way into the ROI manager and the steps that measure every ROI.
 widget: smappy.gui.roi_tab.ROIHeader
-covers: [smappy.roi_manager.core.ROIProject.set_geometry, smappy.roi_manager.core.ROIProject.indices, smappy.roi_manager.core.ROIProject.geometry, smappy.roi_manager.core.ROIProject.evaluate, smappy.roi_manager.core.ROIProject.latest, smappy.roi_manager.core.ROIProject.evaluations, smappy.regions.inside_polygon, smappy.roi_manager.core.ROIProject.sync, smappy.roi_manager.pipeline.default_block, smappy.gui.region_filter_panel.RegionFilterPanel, smappy.gui.region_results_window.RegionResultsWindow]
+covers: [smappy.roi_manager.core.ROIProject.set_geometry, smappy.roi_manager.core.ROIProject.indices, smappy.roi_manager.core.ROIProject.geometry, smappy.roi_manager.core.ROIProject.evaluate, smappy.roi_manager.core.ROIProject.latest, smappy.roi_manager.core.ROIProject.evaluations, smappy.roi_manager.core.ROIProject.groups, smappy.roi_manager.core.ROIProject.browse_steps, smappy.roi_manager.core.ROIProject.measure_group, smappy.roi_manager.core.ROIProject.adopt_group, smappy.roi_manager.core.ROIProject.kept_runs, smappy.gui.region_groups.RunGroups, smappy.regions.inside_polygon, smappy.roi_manager.core.ROIProject.sync, smappy.roi_manager.pipeline.default_block, smappy.gui.region_filter_panel.RegionFilterPanel, smappy.gui.region_results_window.RegionResultsWindow]
 ---
 
 ## What it does
@@ -181,6 +181,15 @@ until the ROIs are measured again.  A measurement belongs to its ROI, whether
 the per-region steps or a chain made it, and steps under different
 names stand side by side in the results table.
 
+**5. Browsing what a chain measured.**  A chain with a block over the ROIs
+-- *NPC Analysis* -- measures every pore inside the chain.  Its results are
+listed under the steps, a folded section per chain (*from chains and
+scripts*): step through the ROIs in the ROI manager and each step's result
+for the ROI is shown with its state, its numbers under *measured values*
+and, ticked, its figure in the ROI results window -- drawn with the chain's
+own settings, so nothing has to be added to the per-region steps by hand.
+A file opened later shows the same.
+
 ## In detail
 
 **Inside an ROI.**  For an ROI with centre $(x_c, y_c)$ and size $d$, a
@@ -212,7 +221,12 @@ inputs -- the data's fingerprint (row count, attributes and a sample of the
 positions; not the attributes written from regions' results, such as those of
 *Write results* (to the localizations)), the ROI's geometry, the filter bounds, whether blinks
 are merged and with which settings -- together with the step's plugin, its
-version and its settings, but not its name.  A step is *current* when that
+version and its settings, but not its name -- and, for a step after one
+that changed the ROI's table (a filter in the same block), with that step
+too, since what it measured is what the filter left.  A result a chain made
+is checked against the run of the chain that made it, kept in the file:
+it stays current while the ROI's data do, whatever the per-region steps
+are now.  A step is *current* when that
 signature matches what it would be now, and *stale* when not; the check is
 per step, so changing one step's settings leaves the others' numbers
 standing.  The results table is looser: it holds every measurement still
@@ -274,6 +288,37 @@ steps of its own takes the ones shown here.  The **⋯** menu in the
 section's title bar opens a saved list (*Open chain...*: a chain's steps, or
 a block's) and keeps this one as a chain (*Save as...*).
 
+### from chains and scripts
+What a chain, a batch or a script measured in the ROIs with steps of its
+own -- *NPC Analysis* runs NPC Corners in every pore it finds -- shown under
+the steps, a folded section per chain: *From NPC Analysis · 412 ROIs*, and
+*· 1 stale* when some of its results for the selected ROI are out of date.
+Inside, a line per step that left results, with how its result stands for
+the ROI selected in the ROI manager (*current*, *out of date*, *failed*,
+*not on this ROI*).  Its tick is *draw*: ticked, the step has a tab of its
+own in the ROI results window (*draw its figures*), named after the step
+and the chain -- *NPC Corners · NPC Analysis* -- and drawn when looked at,
+with the chain's settings and after the steps that came before it in the
+chain, as it ran.  Every step is ticked at first; the ticks are kept with
+the file.
+
+Selecting an ROI never measures a chain's steps; *Measure this ROI* does,
+where they are out of date, with the chain's settings.  The section's
+*Measure all* runs the chain's per-region steps again in every used ROI
+whose result is missing or out of date -- not the chain's other steps: no
+segmenting, no summary.  *Add to per-region steps* copies the chain's
+per-region steps, with their settings and names, into the steps above:
+from then on they are yours to edit, and the section no longer lists them.
+A step whose name the steps above already have is not added.  It is
+refused while *for each* is an id attribute, since the results are on the
+ROIs.
+
+A result says which run made it.  A step of the steps above shows its
+results in its own title, never here; a step taken out of them leaves its
+results as *earlier per-region steps*, and results whose run said nothing
+about who made it are *a script*'s.  Only the runs that made a result
+still on an ROI are saved with the file.
+
 ### for each
 What the steps are repeated over: every ROI of the ROI manager, or each
 region of an id attribute of the table (`cluster_id`, `track_id`, `tid`).
@@ -320,14 +365,17 @@ ROI's numbers does the same for that one step.
 ### Measure this ROI
 Runs the steps on the ROI selected in the ROI manager now, whether or not
 *measure the selected ROI* is ticked: the steps whose result for it is
-missing or out of date, which a step whose settings were just changed is.
+missing or out of date, which a step whose settings were just changed is --
+and the out-of-date results of the chains below (*from chains and scripts*),
+each with its chain's settings.
 It is the way to see what a new setting gives on the ROI being looked at
 before running all of them.
 
 ### draw its figures
 Opens the *ROI results* window beside the ROI manager (and the manager, if
 it is not open): what the steps draw for the selected ROI, a tab per
-enabled step, redrawn in place by the next ROI.  A step that keeps the data
+enabled step and per step ticked under *from chains and scripts*, redrawn
+in place by the next ROI.  A step that keeps the data
 its figure is drawn from with its result -- Localization Statistics,
 Binding kinetics -- draws it from what is stored, without measuring again;
 any other step whose tab is open runs again for its figure.  Ticking it
@@ -338,9 +386,10 @@ the keyboard from the one the keys are pressed in.  Closing that window
 unticks it.
 
 ### measured values
-What the steps measured in the ROI selected in the ROI manager, a row per
-value, and the keywords given it; a value whose step's result is out of
-date says so.  Shown once an ROI is selected; click the title to fold it
+What the steps -- and the chains, scripts and earlier steps -- measured
+in the ROI selected in the ROI manager, a row per value, and the keywords
+given it; a value whose step's result is out of date says so, and stays
+until it is measured again.  Shown once an ROI is selected; click the title to fold it
 away while stepping through the ROIs.
 
 ### region filter

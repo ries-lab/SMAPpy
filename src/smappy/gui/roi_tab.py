@@ -127,6 +127,12 @@ class ROIHeader(QWidget):
         self.steps = RegionSteps(session)
         self.steps.ran.connect(self._evaluated)
         slayout.addWidget(self.steps)
+        # what chains measured in the ROIs with their own steps, a group each
+        from .region_groups import RunGroups
+        self.groups = RunGroups(session, self.steps)
+        self.groups.drawn_changed.connect(self._redraw_figures)
+        self.groups.measured.connect(self._show_result)
+        slayout.addWidget(self.groups)
         self.measure = QCheckBox("measure the selected ROI")
         self.measure.setToolTip(
             "when an ROI is selected or added in the ROI manager, run the steps "
@@ -376,6 +382,11 @@ class ROIHeader(QWidget):
         self.manager.evaluate_active(now=True)
         self._show_result()
 
+    def _redraw_figures(self) -> None:
+        """A group's *draw* tick: the ROI results window's tabs follow."""
+        if self.manager is not None and self.manager.plotting():
+            self.manager.evaluate_active()
+
     def _on_measure(self, on: bool) -> None:
         if self._loading:
             return
@@ -412,6 +423,7 @@ class ROIHeader(QWidget):
         self.steps.show_selection()
         # each step's title says how its result stands for this ROI
         self.steps.show_states(project.latest(roi.id)[1] if roi is not None else None)
+        self.groups.show_roi(roi.id if roi is not None else None)
         self.results.setRowCount(0)
         self.results_section.setVisible(roi is not None)
         self._show_proposals(roi)

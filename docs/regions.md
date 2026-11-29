@@ -165,6 +165,25 @@ per-localization arrays, which would be the table again.  Off, a figure
 comes back by running the step on that region again, which gives the same
 figure since the row is signed with what made it.
 
+**What a chain measured is browsed as it ran** (`ROIProject.groups`,
+`browse_steps`; the plan and its reasons in `docs/region-runs-plan.md`).
+Every run on the ROIs is logged (`ROIProject.runs`: its steps, which of
+them changed the table, and who ran it -- ``"NPC Analysis / each pore"``
+for a chain's block, `ChainPlugin.run` handing the chain's name to it).  A
+row whose label is not one of the project's own steps belongs to the
+newest run with its step, and the run's name is its group: the Regions tab
+shows a folded section per group (`gui/region_groups.py`) with each step's
+state for the selected ROI, a *draw* tick per step (`navigation["draw"]`,
+by the group's name), *Measure all* (`measure_group`) and *Add to
+per-region steps* (`adopt_group`).  A group's tab in the ROI results window
+is drawn by running that run's steps as their own block in their own
+scratch table -- a measurement after a filter drawn after the same filter
+-- never mixed with the project's steps; selecting an ROI never measures a
+group, *Measure this ROI* does, storing and logging only the group's own
+results under its name.  Copying a chain's block into the project's own
+was rejected: a chain would rewrite the user's steps, and two chains or a
+user's step would collide on labels.
+
 ## Where results live, and how they are read
 
 Two stores, and both stay, because what differs is ownership:
@@ -172,7 +191,12 @@ Two stores, and both stay, because what differs is ownership:
 * **`ROIProject.tables`** -- per ROI, one table per evaluation name.  An ROI
   is edited alone, so its row is checked alone: `ROIProject.evaluations(roi)`
   is what still describes it (its file, place, every layer's filters and
-  grouping, and the step).  The name makes the evaluation: the same plugin
+  grouping, and the step -- with, for a step after one that changed the
+  table, that step too, checked against the logged run that made the row,
+  `_row_state`); `ROIProject.stored(roi)` is every row, current or not,
+  which shows a stale chain result as stale rather than not at all.  The
+  log keeps only the runs that could have made a stored row
+  (`kept_runs`, on save and load).  The name makes the evaluation: the same plugin
   renamed and run with other settings is a second evaluation beside the
   first; run again under its old name, it replaces the old numbers.  Rows of
   removed ROIs stay until a save, so an undo brings an ROI back with them.

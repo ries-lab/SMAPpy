@@ -2655,6 +2655,13 @@ class ROIManagerWindow(QMainWindow):
 
         ``now``: measured whatever *measure* says -- the Regions tab's
         *Measure this ROI*, after a step's settings were changed.
+
+        A chain's results on the ROI are drawn too, a tab per step ticked in
+        its group (*draw*), with the steps of the run that made them, each
+        run in its own scratch table (`ROIProject.browse_steps`).  Selecting
+        an ROI never measures a group: it is drawn when its tab is looked
+        at, and measured -- its out-of-date results, with the chain's
+        settings -- by *Measure this ROI* (``now``).
         """
         from ..roi_manager import pipeline as pipeline_module
         project = self.project
@@ -2662,8 +2669,8 @@ class ROIManagerWindow(QMainWindow):
         measure, plot = self.measuring() or now, self.plotting()
         if roi is None or self._evaluating or not (measure or plot):
             return
-        steps = project.block_steps()
-        if not steps:
+        browse = [b for b in project.browse_steps(roi.id) if b.steps]
+        if not browse:
             self.status.showMessage("no per-region step is enabled")
             return
         from .merging import _MERGERS
@@ -2680,32 +2687,43 @@ class ROIManagerWindow(QMainWindow):
             return
         number = project.numbers().get(roi.id, "")
         window = None
+        # each set's tabs: every step of the project's own, a group's ticked
+        tabs = [(b, [s.label for s in b.steps] if not b.name else b.labels)
+                for b in browse]
         if plot:
             window = self.site_window()
-            window.set_steps([step.label for step in steps])
+            window.set_steps([b.key(l) for b, labels in tabs for l in labels])
             label = label or window.current
             window.title_for(f"ROI {number}")
+        updated, drew = [], []
         self._evaluating = True
         try:
-            record, results, updated = project.evaluate_one(
-                roi.id, steps=steps, reuse=True,
-                force=[label] if plot and label else [],
-                store=True, run="stale" if measure else "forced")
+            for b, labels in tabs:
+                looked = [l for l in labels if plot and label and b.key(l) == label]
+                if b.name and not (now or looked):
+                    continue            # a group: drawn when looked at, measured when asked
+                record, results, made = project.evaluate_one(
+                    roi.id, steps=b.steps, reuse=True, force=looked,
+                    store=not b.name or now,
+                    run="stale" if (now if b.name else measure) else "forced",
+                    labels=b.owned if b.name else None, mark=b.mark)
+                updated += [b.key(l) for l in made]
+                drew += [b.key(l) for l in labels if results.get(l) is not None]
+                failed = pipeline_module.errors(record)
+                for step_label in labels if window is not None else ():
+                    key, result = b.key(step_label), results.get(step_label)
+                    if step_label in failed:
+                        window.show_message(key, failed[step_label], failed=True)
+                    elif result is not None and result.figures():
+                        window.show_plots(key, result.figures(), f"ROI {number}")
+                    elif result is not None:
+                        window.show_message(key, "this step draws nothing; its "
+                                                 "numbers are in the Regions tab")
         except Exception as error:
             self.status.showMessage(f"the measurement failed: {error}")
             return
         finally:
             self._evaluating = False
-        failed = pipeline_module.errors(record)
-        for step in steps if window is not None else ():
-            result = results.get(step.label)
-            if step.label in failed:
-                window.show_message(step.label, failed[step.label], failed=True)
-            elif result is not None and result.figures():
-                window.show_plots(step.label, result.figures(), f"ROI {number}")
-            elif result is not None:
-                window.show_message(step.label, "this step draws nothing; "
-                                                "its numbers are in the Regions tab")
         # the table first: it writes the ROI counts into the status bar, and
         # what just happened to this site is the more useful of the two
         if updated:
@@ -2715,7 +2733,6 @@ class ROIManagerWindow(QMainWindow):
             self.session.changed("rois")
         else:
             self._fill_table()
-        drew = [label for label, result in results.items() if result is not None]
         if updated:
             self.status.showMessage(f"ROI {number}: {', '.join(updated)} measured")
         elif drew and plot:

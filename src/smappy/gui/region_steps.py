@@ -233,6 +233,11 @@ class RegionSteps(QWidget):
         except Exception as error:              # noqa: BLE001
             print(f"showing the ROI project's steps: {error}")
 
+    def reload(self) -> None:
+        """Show the project's block as it is now, after something other than
+        the panel changed it (*Add to per-region steps*, `region_groups`)."""
+        self._rebuild_safely()
+
     def block_key(self) -> str:
         return self.panel.cls.spec.keys()[0]
 

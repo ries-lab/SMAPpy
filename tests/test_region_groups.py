@@ -110,8 +110,104 @@ def test_a_group_added_to_the_per_region_steps_is_the_projects_own():
 
 
 def test_a_group_is_not_added_to_steps_that_repeat_over_an_id_column():
-    import pytest
     session, project = chained()
     project.block = Block(regions="cluster_id")
     with pytest.raises(ValueError, match="for each"):
         project.adopt_group(project.groups()[0])
+
+
+# ------------------------------------------------------------------ the GUI
+
+import numpy as np                                               # noqa: E402
+
+from smappy.plugins import Plugin, Result, register             # noqa: E402
+
+import pytest                                                    # noqa: E402
+
+DRAWN = "Drawn · Unsaved chain"
+
+
+@pytest.fixture(scope="module")
+def app():
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    return QApplication.instance() or QApplication([])
+
+
+@register("Test/Groups/Drawn")
+class Drawn(Plugin):
+    """Draws what is left in its region, as a corner count would."""
+    per_region = True
+    changes_locs = False
+
+    def run(self, ctx, settings):
+        x = np.asarray(ctx.locs["x_nm"])
+        return Result(values={"left": len(x)}, plot=lambda ax: ax.hist(x))
+
+
+def a_header(app):
+    from smappy.gui.roi_tab import ROIHeader
+    session = a_session(sizes=(40, 60), noise=0)
+    two_rois(session)
+    run(session, block({"plugin": "Test/Block/Drop"}, {"plugin": "Test/Groups/Drawn"},
+                       regions="rois"))
+    header = ROIHeader(session)
+    return session, session.rois, header
+
+
+def tabs(site):
+    return [site.tabs.tabText(i) for i in range(site.tabs.count())]
+
+
+def test_after_a_chain_stepping_to_an_roi_draws_the_chains_step_in_a_tab(app):
+    session, project, header = a_header(app)
+    header.plot.setChecked(True)                   # opens the manager
+    manager = header.manager
+    first = next(iter(project.rois))
+    manager.select(first)
+    site = manager._site
+    assert DRAWN in tabs(site) and "Drop · Unsaved chain" in tabs(site)
+    runs = len(project.runs)
+    site.tabs.setCurrentIndex(tabs(site).index(DRAWN))
+    assert site.figures[DRAWN].panes[""].figure.axes          # drawn
+    assert len(project.runs) == runs                          # and nothing stored
+    # the group in the Regions tab, with its steps' states for the ROI
+    shown = header.groups._groups["Unsaved chain"]
+    assert not header.groups.isHidden()
+    assert shown.section.button.text() == "From Unsaved chain · 2 ROIs"
+    assert shown.states["Drawn"].text() == "current"
+    # unticked, its tab goes
+    shown.ticks["Drawn"].setChecked(False)
+    assert DRAWN not in tabs(site) and project.navigation["draw"]["Unsaved chain"] == ["Drop"]
+    site.close()
+    manager.close()
+
+
+def test_measure_this_roi_measures_a_chains_stale_results_too(app):
+    session, project, header = a_header(app)
+    first = next(iter(project.rois))
+    project.move_roi(first, [5100.0, 5000.0])
+    project.navigation["roi"] = first
+    header.refresh()
+    shown = header.groups._groups["Unsaved chain"]
+    assert shown.states["Drawn"].text() == "out of date"
+    assert shown.section.button.text().endswith("· 2 stale")
+    header.measure_selected()
+    assert shown.states["Drawn"].text() == "current"
+    header.manager.close()
+
+
+def test_a_groups_buttons_measure_it_and_make_its_steps_the_projects(app):
+    session, project, header = a_header(app)
+    first = next(iter(project.rois))
+    project.move_roi(first, [5100.0, 5000.0])
+    header.groups.measure_all("Unsaved chain")
+    group = project.groups()[0]
+    assert project.group_states(first, group) == {"Drop": "current", "Drawn": "current"}
+    assert "2 ROIs measured" in header.groups.status.text()
+    header.groups.adopt("Unsaved chain")
+    titles = [step.title() for step in project.block.steps]
+    assert titles[-2:] == ["Drop", "Drawn"]
+    assert project.groups() == [] and header.groups.isHidden()
+    # the panel shows them as the project's own steps
+    assert [s.title() for s in header.steps.block().steps][-2:] == ["Drop", "Drawn"]
