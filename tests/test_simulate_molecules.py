@@ -6,10 +6,23 @@ import numpy as np
 import pytest
 
 from smappy.simulate import ground_truth
-from smappy.simulate.molecules import STATES, Tracks, make_paths, mean_bound_s, walking_share
-from smappy.simulate.settings import (AcquisitionSettings, CameraOutputSettings,
-                                      ComponentSettings, MoleculeSettings, OpticsSettings,
-                                      CellSettings, SceneSettings, StructureSettings)
+from smappy.simulate.molecules import (
+    STATES,
+    Tracks,
+    make_paths,
+    mean_bound_s,
+    walking_share,
+)
+from smappy.simulate.settings import (
+    AcquisitionSettings,
+    CameraOutputSettings,
+    CellSettings,
+    ComponentSettings,
+    MoleculeSettings,
+    OpticsSettings,
+    SceneSettings,
+    StructureSettings,
+)
 
 
 def scene(*components, n_frames=400, alternating=False, **shared):
@@ -93,7 +106,7 @@ def test_each_molecule_is_bound_for_an_exponential_time_of_the_detachment_rate()
 
 
 def test_alternating_excitation_shows_each_colour_only_in_its_lasers_frames():
-    both = dict(p_colour1=0.5, p_colour2=0.5, sites=2)
+    both = {"p_colour1": 0.5, "p_colour2": 0.5, "sites": 2}
     s = scene(molecules(motion="stuck", track="plane", **both), alternating=True)
     frame, _, _, _, colour = rows(ground_truth(s))
     assert set(frame[colour == 1] % 2) == {0} and set(frame[colour == 2] % 2) == {1}
@@ -117,7 +130,7 @@ def test_a_dimer_shows_one_colour_two_or_none_as_its_sites_were_labelled():
     assert np.mean((one > 0) & (two > 0)) == pytest.approx(2 * 0.3 * 0.3 / seen, abs=0.015)
     assert np.mean(one == 2) == pytest.approx(0.3 ** 2 / seen, abs=0.012)
     # a dual-coloured molecule is one track in both colours, its dyes on every row
-    frame, track, _, xy, colour = rows(truth)
+    _, track, _, _, colour = rows(truth)
     dual = truth.dyes[truth.emission.owner].min(axis=1) > 0
     shared = set(track[dual & (colour == 1)]) & set(track[dual & (colour == 2)])
     assert len(shared) > 0.9 * len(set(track[dual]))
@@ -257,7 +270,9 @@ def test_a_mirrored_split_fitted_by_halves_and_overlaid_gives_back_the_truth(tmp
     its own, the halves overlaid with the map written beside the recipe, and
     every molecule found where it was, in the half of its colour."""
     import warnings
+
     from scipy.spatial import cKDTree
+
     from smappy.plugins import Context
     from smappy.plugins.fit import CameraSettings, GaussianFit, OutputSettings
     from smappy.plugins.overlay_channels import OverlayChannels, OverlaySettings
@@ -352,7 +367,7 @@ def test_out_of_focus_a_spot_widens_as_a_gaussian_beam_and_keeps_its_photons():
     np.testing.assert_allclose(defocused_sigma([0.0, 400.0, -1200.0], 120.0, 400.0),
                                [120.0, 120 * np.sqrt(2), 120 * np.sqrt(10)])
     np.testing.assert_allclose(spot_sigma(np.array([400.0]), optics), [120 * np.sqrt(2)])
-    sx, sy = _widths(np.array([400.0]), optics)
+    sx, _ = _widths(np.array([400.0]), optics)
     assert sx[0] == pytest.approx(120 * np.sqrt(2) * np.sqrt(2) / optics.pixelsize_nm)
     # off, as every simulation drew it before: the focus's width at any z
     flat = OpticsSettings(sigma_nm=120.0)

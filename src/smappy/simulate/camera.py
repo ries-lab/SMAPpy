@@ -36,7 +36,7 @@ from typing import Optional, Tuple
 import numpy as np
 
 from ..locs import Localizations
-from .localizations import spot_sigma  # noqa: E402  (no cycle: it imports camera lazily)
+from .localizations import spot_sigma  # no cycle: localizations imports camera lazily
 from .settings import (BlinkingSettings, CameraOutputSettings, LabellingSettings,
                        OpticsSettings, SimulationSettings, StructureSettings)
 
@@ -541,7 +541,7 @@ def _draw_many(image, frame, xy_px, photons, sx, sy, block: int = 20000) -> None
     from scipy.special import erf
     if len(frame) == 0:
         return
-    n_frames, height, width = image.shape
+    _, height, width = image.shape
     flat = image.reshape(-1)
     # by width, so each block's window is as large as its own widest spot needs:
     # an out-of-focus haze mixes spots ten times as wide as the focus's

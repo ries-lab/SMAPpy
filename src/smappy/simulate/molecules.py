@@ -60,7 +60,12 @@ from typing import Dict, List
 import numpy as np
 
 from .kinetics import Blinks, Emission, Fluorophores
-from .settings import AcquisitionSettings, CellSettings, ComponentSettings, MoleculeSettings
+from .settings import (
+    AcquisitionSettings,
+    CellSettings,
+    ComponentSettings,
+    MoleculeSettings,
+)
 
 #: ``state_true`` of a molecule, by the motion it is in at that frame
 STATES = {"walking": 0, "stuck": 1, "diffusing": 2, "cytosolic": 3}
