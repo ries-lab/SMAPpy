@@ -27,8 +27,8 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import compare  # noqa: E402
-import score_baseline as S  # noqa: E402
+import compare
+import score_baseline as S
 
 sys.path.insert(0, os.environ.get(
     "KINESIN_PROBE", "/Users/ries/Documents/SMAPpy assistant/kinesin_dualcolor/probe"))
