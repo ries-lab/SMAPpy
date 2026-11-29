@@ -1,0 +1,1026 @@
+{
+ "base1": {
+  "filter_s": {
+   "1": 24.069268941879272,
+   "2": 23.10994791984558
+  },
+  "5": {
+   "1": {
+    "true_walkers": 811,
+    "in_focus_walkers": 362,
+    "recall": 0.08508014796547472,
+    "recall_in_focus": 0.1685082872928177,
+    "located": 0.08754623921085081,
+    "located_in_focus": 0.17403314917127072,
+    "detected": 97,
+    "detected_kind": {
+     "diffusing": 14,
+     "mixed": 6,
+     "right": 77
+    },
+    "precision": 0.7938144329896907,
+    "false_paths_per_100um2_min": 12.366201311028789,
+    "paths_per_called_walker": 1.1159420289855073,
+    "speed_ratio_median": 1.0133298634727057,
+    "speed_abs_error_median_nm_s": 17.683294663606375,
+    "speed_true_median_nm_s": 627.1836042024897
+   },
+   "2": {
+    "true_walkers": 561,
+    "in_focus_walkers": 239,
+    "recall": 0.08377896613190731,
+    "recall_in_focus": 0.1799163179916318,
+    "located": 0.08377896613190731,
+    "located_in_focus": 0.1799163179916318,
+    "detected": 73,
+    "detected_kind": {
+     "diffusing": 17,
+     "mixed": 4,
+     "right": 51,
+     "stuck": 1
+    },
+    "precision": 0.6986301369863014,
+    "false_paths_per_100um2_min": 17.44936269056449,
+    "paths_per_called_walker": 1.0851063829787233,
+    "speed_ratio_median": 1.0506886902701638,
+    "speed_abs_error_median_nm_s": 37.858319640550235,
+    "speed_true_median_nm_s": 663.3454681797849
+   }
+  },
+  "6": {
+   "1": {
+    "true_walkers": 811,
+    "in_focus_walkers": 362,
+    "recall": 0.05425400739827373,
+    "recall_in_focus": 0.1132596685082873,
+    "located": 0.05672009864364982,
+    "located_in_focus": 0.11878453038674033,
+    "detected": 57,
+    "detected_kind": {
+     "diffusing": 6,
+     "mixed": 2,
+     "right": 49
+    },
+    "precision": 0.8596491228070176,
+    "false_paths_per_100um2_min": 4.946480524411515,
+    "paths_per_called_walker": 1.1136363636363635,
+    "speed_ratio_median": 1.0143362204550084,
+    "speed_abs_error_median_nm_s": 21.227790242744845,
+    "speed_true_median_nm_s": 687.7337050994629
+   },
+   "2": {
+    "true_walkers": 561,
+    "in_focus_walkers": 239,
+    "recall": 0.0481283422459893,
+    "recall_in_focus": 0.100418410041841,
+    "located": 0.05169340463458111,
+    "located_in_focus": 0.1087866108786611,
+    "detected": 43,
+    "detected_kind": {
+     "diffusing": 10,
+     "mixed": 3,
+     "right": 30
+    },
+    "precision": 0.6976744186046512,
+    "false_paths_per_100um2_min": 10.310987044424472,
+    "paths_per_called_walker": 1.1111111111111112,
+    "speed_ratio_median": 1.0073547329910388,
+    "speed_abs_error_median_nm_s": 24.291821070906224,
+    "speed_true_median_nm_s": 671.5369715722757
+   }
+  },
+  "8": {
+   "1": {
+    "true_walkers": 811,
+    "in_focus_walkers": 362,
+    "recall": 0.02096177558569667,
+    "recall_in_focus": 0.04696132596685083,
+    "located": 0.02342786683107275,
+    "located_in_focus": 0.052486187845303865,
+    "detected": 19,
+    "detected_kind": {
+     "mixed": 1,
+     "right": 18
+    },
+    "precision": 0.9473684210526315,
+    "false_paths_per_100um2_min": 0.6183100655514394,
+    "paths_per_called_walker": 1.0588235294117647,
+    "speed_ratio_median": 0.9930435000532458,
+    "speed_abs_error_median_nm_s": 27.312476185986213,
+    "speed_true_median_nm_s": 792.9846342607848
+   },
+   "2": {
+    "true_walkers": 561,
+    "in_focus_walkers": 239,
+    "recall": 0.017825311942959002,
+    "recall_in_focus": 0.04184100418410042,
+    "located": 0.017825311942959002,
+    "located_in_focus": 0.04184100418410042,
+    "detected": 13,
+    "detected_kind": {
+     "diffusing": 2,
+     "right": 11
+    },
+    "precision": 0.8461538461538461,
+    "false_paths_per_100um2_min": 1.5863056991422264,
+    "paths_per_called_walker": 1.1,
+    "speed_ratio_median": 1.0687077260665114,
+    "speed_abs_error_median_nm_s": 58.139236032047506,
+    "speed_true_median_nm_s": 846.1819268442489
+   }
+  }
+ },
+ "base2": {
+  "filter_s": {
+   "1": 22.198163986206055,
+   "2": 24.390535831451416
+  },
+  "5": {
+   "1": {
+    "true_walkers": 833,
+    "in_focus_walkers": 335,
+    "recall": 0.06602641056422569,
+    "recall_in_focus": 0.15223880597014924,
+    "located": 0.07803121248499399,
+    "located_in_focus": 0.18208955223880596,
+    "detected": 91,
+    "detected_kind": {
+     "diffusing": 22,
+     "mixed": 8,
+     "right": 61
+    },
+    "precision": 0.6703296703296703,
+    "false_paths_per_100um2_min": 18.549301966543183,
+    "paths_per_called_walker": 1.1090909090909091,
+    "speed_ratio_median": 1.0348119475854174,
+    "speed_abs_error_median_nm_s": 29.867675500698283,
+    "speed_true_median_nm_s": 643.2090615797678
+   },
+   "2": {
+    "true_walkers": 554,
+    "in_focus_walkers": 219,
+    "recall": 0.07220216606498195,
+    "recall_in_focus": 0.1689497716894977,
+    "located": 0.07220216606498195,
+    "located_in_focus": 0.1689497716894977,
+    "detected": 68,
+    "detected_kind": {
+     "diffusing": 22,
+     "mixed": 2,
+     "right": 44
+    },
+    "precision": 0.6470588235294118,
+    "false_paths_per_100um2_min": 19.035668389706718,
+    "paths_per_called_walker": 1.1,
+    "speed_ratio_median": 1.0528990880776283,
+    "speed_abs_error_median_nm_s": 38.958972938352815,
+    "speed_true_median_nm_s": 591.756388826991
+   }
+  },
+  "6": {
+   "1": {
+    "true_walkers": 833,
+    "in_focus_walkers": 335,
+    "recall": 0.04801920768307323,
+    "recall_in_focus": 0.11044776119402985,
+    "located": 0.05042016806722689,
+    "located_in_focus": 0.11641791044776119,
+    "detected": 61,
+    "detected_kind": {
+     "diffusing": 12,
+     "mixed": 3,
+     "right": 46
+    },
+    "precision": 0.7540983606557377,
+    "false_paths_per_100um2_min": 9.274650983271592,
+    "paths_per_called_walker": 1.15,
+    "speed_ratio_median": 1.0231807410078293,
+    "speed_abs_error_median_nm_s": 29.80317094406479,
+    "speed_true_median_nm_s": 682.2033067202826
+   },
+   "2": {
+    "true_walkers": 554,
+    "in_focus_walkers": 219,
+    "recall": 0.039711191335740074,
+    "recall_in_focus": 0.091324200913242,
+    "located": 0.04151624548736462,
+    "located_in_focus": 0.0958904109589041,
+    "detected": 39,
+    "detected_kind": {
+     "diffusing": 11,
+     "mixed": 3,
+     "right": 25
+    },
+    "precision": 0.6410256410256411,
+    "false_paths_per_100um2_min": 11.104139893995585,
+    "paths_per_called_walker": 1.1363636363636365,
+    "speed_ratio_median": 1.0182959989999465,
+    "speed_abs_error_median_nm_s": 35.28791499207216,
+    "speed_true_median_nm_s": 632.8672133679819
+   }
+  },
+  "8": {
+   "1": {
+    "true_walkers": 833,
+    "in_focus_walkers": 335,
+    "recall": 0.021608643457382955,
+    "recall_in_focus": 0.050746268656716415,
+    "located": 0.021608643457382955,
+    "located_in_focus": 0.050746268656716415,
+    "detected": 21,
+    "detected_kind": {
+     "diffusing": 2,
+     "right": 19
+    },
+    "precision": 0.9047619047619048,
+    "false_paths_per_100um2_min": 1.2366201311028788,
+    "paths_per_called_walker": 1.0555555555555556,
+    "speed_ratio_median": 1.0144352219708008,
+    "speed_abs_error_median_nm_s": 33.123869137157726,
+    "speed_true_median_nm_s": 682.2859711486279
+   },
+   "2": {
+    "true_walkers": 554,
+    "in_focus_walkers": 219,
+    "recall": 0.018050541516245487,
+    "recall_in_focus": 0.0410958904109589,
+    "located": 0.018050541516245487,
+    "located_in_focus": 0.0410958904109589,
+    "detected": 19,
+    "detected_kind": {
+     "diffusing": 7,
+     "right": 12
+    },
+    "precision": 0.631578947368421,
+    "false_paths_per_100um2_min": 5.5520699469977925,
+    "paths_per_called_walker": 1.2,
+    "speed_ratio_median": 1.0094848634385045,
+    "speed_abs_error_median_nm_s": 23.94423571524328,
+    "speed_true_median_nm_s": 656.1665897487068
+   }
+  }
+ },
+ "base1_shuffled": {
+  "filter_s": {
+   "1": 35.585967779159546,
+   "2": 49.123859167099
+  },
+  "5": {
+   "1": {
+    "true_walkers": 811,
+    "in_focus_walkers": 362,
+    "recall": 0.0,
+    "recall_in_focus": 0.0,
+    "located": 0.0,
+    "located_in_focus": 0.0,
+    "detected": 0,
+    "detected_kind": {},
+    "precision": 0.0,
+    "false_paths_per_100um2_min": 0.0,
+    "paths_per_called_walker": 0.0,
+    "speed_ratio_median": null,
+    "speed_abs_error_median_nm_s": null,
+    "speed_true_median_nm_s": null
+   },
+   "2": {
+    "true_walkers": 561,
+    "in_focus_walkers": 239,
+    "recall": 0.0,
+    "recall_in_focus": 0.0,
+    "located": 0.0,
+    "located_in_focus": 0.0,
+    "detected": 1,
+    "detected_kind": {
+     "mixed": 1
+    },
+    "precision": 0.0,
+    "false_paths_per_100um2_min": 0.7931528495711132,
+    "paths_per_called_walker": 0.0,
+    "speed_ratio_median": null,
+    "speed_abs_error_median_nm_s": null,
+    "speed_true_median_nm_s": null
+   }
+  },
+  "6": {
+   "1": {
+    "true_walkers": 811,
+    "in_focus_walkers": 362,
+    "recall": 0.0,
+    "recall_in_focus": 0.0,
+    "located": 0.0,
+    "located_in_focus": 0.0,
+    "detected": 0,
+    "detected_kind": {},
+    "precision": 0.0,
+    "false_paths_per_100um2_min": 0.0,
+    "paths_per_called_walker": 0.0,
+    "speed_ratio_median": null,
+    "speed_abs_error_median_nm_s": null,
+    "speed_true_median_nm_s": null
+   },
+   "2": {
+    "true_walkers": 561,
+    "in_focus_walkers": 239,
+    "recall": 0.0,
+    "recall_in_focus": 0.0,
+    "located": 0.0,
+    "located_in_focus": 0.0,
+    "detected": 0,
+    "detected_kind": {},
+    "precision": 0.0,
+    "false_paths_per_100um2_min": 0.0,
+    "paths_per_called_walker": 0.0,
+    "speed_ratio_median": null,
+    "speed_abs_error_median_nm_s": null,
+    "speed_true_median_nm_s": null
+   }
+  },
+  "8": {
+   "1": {
+    "true_walkers": 811,
+    "in_focus_walkers": 362,
+    "recall": 0.0,
+    "recall_in_focus": 0.0,
+    "located": 0.0,
+    "located_in_focus": 0.0,
+    "detected": 0,
+    "detected_kind": {},
+    "precision": 0.0,
+    "false_paths_per_100um2_min": 0.0,
+    "paths_per_called_walker": 0.0,
+    "speed_ratio_median": null,
+    "speed_abs_error_median_nm_s": null,
+    "speed_true_median_nm_s": null
+   },
+   "2": {
+    "true_walkers": 561,
+    "in_focus_walkers": 239,
+    "recall": 0.0,
+    "recall_in_focus": 0.0,
+    "located": 0.0,
+    "located_in_focus": 0.0,
+    "detected": 0,
+    "detected_kind": {},
+    "precision": 0.0,
+    "false_paths_per_100um2_min": 0.0,
+    "paths_per_called_walker": 0.0,
+    "speed_ratio_median": null,
+    "speed_abs_error_median_nm_s": null,
+    "speed_true_median_nm_s": null
+   }
+  }
+ },
+ "no_walkers": {
+  "filter_s": {
+   "1": 44.20011591911316,
+   "2": 50.55030798912048
+  },
+  "5": {
+   "1": {
+    "true_walkers": 0,
+    "in_focus_walkers": 0,
+    "recall": 0.0,
+    "recall_in_focus": 0.0,
+    "located": 0.0,
+    "located_in_focus": 0.0,
+    "detected": 24,
+    "detected_kind": {
+     "diffusing": 21,
+     "mixed": 3
+    },
+    "precision": 0.0,
+    "false_paths_per_100um2_min": 14.839441573234547,
+    "paths_per_called_walker": 0.0,
+    "speed_ratio_median": null,
+    "speed_abs_error_median_nm_s": null,
+    "speed_true_median_nm_s": null
+   },
+   "2": {
+    "true_walkers": 0,
+    "in_focus_walkers": 0,
+    "recall": 0.0,
+    "recall_in_focus": 0.0,
+    "located": 0.0,
+    "located_in_focus": 0.0,
+    "detected": 33,
+    "detected_kind": {
+     "diffusing": 32,
+     "mixed": 1
+    },
+    "precision": 0.0,
+    "false_paths_per_100um2_min": 26.174044035846737,
+    "paths_per_called_walker": 0.0,
+    "speed_ratio_median": null,
+    "speed_abs_error_median_nm_s": null,
+    "speed_true_median_nm_s": null
+   }
+  },
+  "6": {
+   "1": {
+    "true_walkers": 0,
+    "in_focus_walkers": 0,
+    "recall": 0.0,
+    "recall_in_focus": 0.0,
+    "located": 0.0,
+    "located_in_focus": 0.0,
+    "detected": 9,
+    "detected_kind": {
+     "diffusing": 9
+    },
+    "precision": 0.0,
+    "false_paths_per_100um2_min": 5.564790589962955,
+    "paths_per_called_walker": 0.0,
+    "speed_ratio_median": null,
+    "speed_abs_error_median_nm_s": null,
+    "speed_true_median_nm_s": null
+   },
+   "2": {
+    "true_walkers": 0,
+    "in_focus_walkers": 0,
+    "recall": 0.0,
+    "recall_in_focus": 0.0,
+    "located": 0.0,
+    "located_in_focus": 0.0,
+    "detected": 15,
+    "detected_kind": {
+     "diffusing": 15
+    },
+    "precision": 0.0,
+    "false_paths_per_100um2_min": 11.897292743566698,
+    "paths_per_called_walker": 0.0,
+    "speed_ratio_median": null,
+    "speed_abs_error_median_nm_s": null,
+    "speed_true_median_nm_s": null
+   }
+  },
+  "8": {
+   "1": {
+    "true_walkers": 0,
+    "in_focus_walkers": 0,
+    "recall": 0.0,
+    "recall_in_focus": 0.0,
+    "located": 0.0,
+    "located_in_focus": 0.0,
+    "detected": 3,
+    "detected_kind": {
+     "diffusing": 3
+    },
+    "precision": 0.0,
+    "false_paths_per_100um2_min": 1.8549301966543184,
+    "paths_per_called_walker": 0.0,
+    "speed_ratio_median": null,
+    "speed_abs_error_median_nm_s": null,
+    "speed_true_median_nm_s": null
+   },
+   "2": {
+    "true_walkers": 0,
+    "in_focus_walkers": 0,
+    "recall": 0.0,
+    "recall_in_focus": 0.0,
+    "located": 0.0,
+    "located_in_focus": 0.0,
+    "detected": 3,
+    "detected_kind": {
+     "diffusing": 3
+    },
+    "precision": 0.0,
+    "false_paths_per_100um2_min": 2.3794585487133397,
+    "paths_per_called_walker": 0.0,
+    "speed_ratio_median": null,
+    "speed_abs_error_median_nm_s": null,
+    "speed_true_median_nm_s": null
+   }
+  }
+ },
+ "no_haze": {
+  "filter_s": {
+   "1": 47.072978019714355,
+   "2": 28.03570795059204
+  },
+  "5": {
+   "1": {
+    "true_walkers": 811,
+    "in_focus_walkers": 362,
+    "recall": 0.2059186189889026,
+    "recall_in_focus": 0.39502762430939226,
+    "located": 0.22071516646115907,
+    "located_in_focus": 0.4116022099447514,
+    "detected": 352,
+    "detected_kind": {
+     "diffusing": 131,
+     "mixed": 33,
+     "right": 186,
+     "stuck": 2
+    },
+    "precision": 0.5284090909090909,
+    "false_paths_per_100um2_min": 102.63947088153894,
+    "paths_per_called_walker": 1.1137724550898203,
+    "speed_ratio_median": 1.0207981334302652,
+    "speed_abs_error_median_nm_s": 26.545304611396148,
+    "speed_true_median_nm_s": 608.8572279436712
+   },
+   "2": {
+    "true_walkers": 561,
+    "in_focus_walkers": 239,
+    "recall": 0.2620320855614973,
+    "recall_in_focus": 0.4895397489539749,
+    "located": 0.2816399286987522,
+    "located_in_focus": 0.5271966527196653,
+    "detected": 282,
+    "detected_kind": {
+     "diffusing": 90,
+     "mixed": 23,
+     "right": 164,
+     "stuck": 2,
+     "unmatched": 3
+    },
+    "precision": 0.5815602836879432,
+    "false_paths_per_100um2_min": 93.59203624939136,
+    "paths_per_called_walker": 1.1156462585034013,
+    "speed_ratio_median": 1.0418289236670197,
+    "speed_abs_error_median_nm_s": 32.407457957993984,
+    "speed_true_median_nm_s": 611.0874666406156
+   }
+  },
+  "6": {
+   "1": {
+    "true_walkers": 811,
+    "in_focus_walkers": 362,
+    "recall": 0.18249075215782984,
+    "recall_in_focus": 0.35082872928176795,
+    "located": 0.19112207151664612,
+    "located_in_focus": 0.36187845303867405,
+    "detected": 255,
+    "detected_kind": {
+     "diffusing": 82,
+     "mixed": 13,
+     "right": 159,
+     "stuck": 1
+    },
+    "precision": 0.6235294117647059,
+    "false_paths_per_100um2_min": 59.35776629293819,
+    "paths_per_called_walker": 1.0743243243243243,
+    "speed_ratio_median": 1.0210643634187473,
+    "speed_abs_error_median_nm_s": 28.586514832847797,
+    "speed_true_median_nm_s": 616.9333042891532
+   },
+   "2": {
+    "true_walkers": 561,
+    "in_focus_walkers": 239,
+    "recall": 0.19429590017825313,
+    "recall_in_focus": 0.36401673640167365,
+    "located": 0.20855614973262032,
+    "located_in_focus": 0.39330543933054396,
+    "detected": 189,
+    "detected_kind": {
+     "diffusing": 58,
+     "mixed": 12,
+     "right": 117,
+     "stuck": 1,
+     "unmatched": 1
+    },
+    "precision": 0.6190476190476191,
+    "false_paths_per_100um2_min": 57.10700516912015,
+    "paths_per_called_walker": 1.073394495412844,
+    "speed_ratio_median": 1.042063623648083,
+    "speed_abs_error_median_nm_s": 32.11343667968072,
+    "speed_true_median_nm_s": 644.9506964906172
+   }
+  },
+  "8": {
+   "1": {
+    "true_walkers": 811,
+    "in_focus_walkers": 362,
+    "recall": 0.1060419235511714,
+    "recall_in_focus": 0.20994475138121546,
+    "located": 0.10974106041923551,
+    "located_in_focus": 0.21823204419889503,
+    "detected": 142,
+    "detected_kind": {
+     "diffusing": 34,
+     "mixed": 8,
+     "right": 98,
+     "stuck": 1,
+     "unmatched": 1
+    },
+    "precision": 0.6901408450704225,
+    "false_paths_per_100um2_min": 27.205642884263334,
+    "paths_per_called_walker": 1.1395348837209303,
+    "speed_ratio_median": 1.0120026409872471,
+    "speed_abs_error_median_nm_s": 20.47987203138632,
+    "speed_true_median_nm_s": 629.1738403072438
+   },
+   "2": {
+    "true_walkers": 561,
+    "in_focus_walkers": 239,
+    "recall": 0.12834224598930483,
+    "recall_in_focus": 0.2510460251046025,
+    "located": 0.13725490196078433,
+    "located_in_focus": 0.2719665271966527,
+    "detected": 112,
+    "detected_kind": {
+     "diffusing": 32,
+     "mixed": 4,
+     "right": 76
+    },
+    "precision": 0.6785714285714286,
+    "false_paths_per_100um2_min": 28.553502584560075,
+    "paths_per_called_walker": 1.0555555555555556,
+    "speed_ratio_median": 1.0484437287086392,
+    "speed_abs_error_median_nm_s": 31.039535640401255,
+    "speed_true_median_nm_s": 619.0784318406744
+   }
+  }
+ },
+ "sparse": {
+  "filter_s": {
+   "1": 22.993040800094604,
+   "2": 22.480483770370483
+  },
+  "5": {
+   "1": {
+    "true_walkers": 430,
+    "in_focus_walkers": 192,
+    "recall": 0.05581395348837209,
+    "recall_in_focus": 0.11458333333333333,
+    "located": 0.05581395348837209,
+    "located_in_focus": 0.11458333333333333,
+    "detected": 67,
+    "detected_kind": {
+     "diffusing": 33,
+     "mixed": 5,
+     "right": 29
+    },
+    "precision": 0.43283582089552236,
+    "false_paths_per_100um2_min": 23.4957824909547,
+    "paths_per_called_walker": 1.2083333333333333,
+    "speed_ratio_median": 1.021830950403043,
+    "speed_abs_error_median_nm_s": 31.99300894525345,
+    "speed_true_median_nm_s": 603.6449336171702
+   },
+   "2": {
+    "true_walkers": 276,
+    "in_focus_walkers": 105,
+    "recall": 0.05434782608695652,
+    "recall_in_focus": 0.14285714285714285,
+    "located": 0.05434782608695652,
+    "located_in_focus": 0.14285714285714285,
+    "detected": 38,
+    "detected_kind": {
+     "diffusing": 18,
+     "mixed": 3,
+     "right": 17
+    },
+    "precision": 0.4473684210526316,
+    "false_paths_per_100um2_min": 16.656209840993377,
+    "paths_per_called_walker": 1.1333333333333333,
+    "speed_ratio_median": 1.0089005654919427,
+    "speed_abs_error_median_nm_s": 36.5638048035986,
+    "speed_true_median_nm_s": 552.3275384930682
+   }
+  },
+  "6": {
+   "1": {
+    "true_walkers": 430,
+    "in_focus_walkers": 192,
+    "recall": 0.03255813953488372,
+    "recall_in_focus": 0.06770833333333333,
+    "located": 0.03488372093023256,
+    "located_in_focus": 0.07291666666666667,
+    "detected": 32,
+    "detected_kind": {
+     "diffusing": 16,
+     "right": 16
+    },
+    "precision": 0.5,
+    "false_paths_per_100um2_min": 9.89296104882303,
+    "paths_per_called_walker": 1.1428571428571428,
+    "speed_ratio_median": 1.034401455365816,
+    "speed_abs_error_median_nm_s": 38.87786397713609,
+    "speed_true_median_nm_s": 619.8603886577907
+   },
+   "2": {
+    "true_walkers": 276,
+    "in_focus_walkers": 105,
+    "recall": 0.036231884057971016,
+    "recall_in_focus": 0.09523809523809523,
+    "located": 0.036231884057971016,
+    "located_in_focus": 0.09523809523809523,
+    "detected": 14,
+    "detected_kind": {
+     "diffusing": 2,
+     "mixed": 1,
+     "right": 11
+    },
+    "precision": 0.7857142857142857,
+    "false_paths_per_100um2_min": 2.3794585487133397,
+    "paths_per_called_walker": 1.1,
+    "speed_ratio_median": 1.0321808356070121,
+    "speed_abs_error_median_nm_s": 20.332369433036718,
+    "speed_true_median_nm_s": 551.4887230647116
+   }
+  },
+  "8": {
+   "1": {
+    "true_walkers": 430,
+    "in_focus_walkers": 192,
+    "recall": 0.004651162790697674,
+    "recall_in_focus": 0.010416666666666666,
+    "located": 0.004651162790697674,
+    "located_in_focus": 0.010416666666666666,
+    "detected": 7,
+    "detected_kind": {
+     "diffusing": 4,
+     "mixed": 1,
+     "right": 2
+    },
+    "precision": 0.2857142857142857,
+    "false_paths_per_100um2_min": 3.091550327757197,
+    "paths_per_called_walker": 1.0,
+    "speed_ratio_median": 0.9176597773200753,
+    "speed_abs_error_median_nm_s": 54.42024575623407,
+    "speed_true_median_nm_s": 641.5885330614483
+   },
+   "2": {
+    "true_walkers": 276,
+    "in_focus_walkers": 105,
+    "recall": 0.010869565217391304,
+    "recall_in_focus": 0.02857142857142857,
+    "located": 0.010869565217391304,
+    "located_in_focus": 0.02857142857142857,
+    "detected": 5,
+    "detected_kind": {
+     "diffusing": 2,
+     "right": 3
+    },
+    "precision": 0.6,
+    "false_paths_per_100um2_min": 1.5863056991422264,
+    "paths_per_called_walker": 1.0,
+    "speed_ratio_median": 1.0403662840304513,
+    "speed_abs_error_median_nm_s": 37.942305679878245,
+    "speed_true_median_nm_s": 763.1153354875887
+   }
+  }
+ },
+ "dense": {
+  "filter_s": {
+   "1": 23.139658212661743,
+   "2": 22.49497389793396
+  },
+  "5": {
+   "1": {
+    "true_walkers": 1665,
+    "in_focus_walkers": 732,
+    "recall": 0.06426426426426426,
+    "recall_in_focus": 0.13934426229508196,
+    "located": 0.07087087087087086,
+    "located_in_focus": 0.15300546448087432,
+    "detected": 134,
+    "detected_kind": {
+     "diffusing": 17,
+     "mixed": 7,
+     "right": 110
+    },
+    "precision": 0.8208955223880597,
+    "false_paths_per_100um2_min": 14.839441573234547,
+    "paths_per_called_walker": 1.02803738317757,
+    "speed_ratio_median": 1.012480421572487,
+    "speed_abs_error_median_nm_s": 27.899483759390364,
+    "speed_true_median_nm_s": 624.037855189928
+   },
+   "2": {
+    "true_walkers": 1158,
+    "in_focus_walkers": 480,
+    "recall": 0.07772020725388601,
+    "recall_in_focus": 0.17083333333333334,
+    "located": 0.0846286701208981,
+    "located_in_focus": 0.18541666666666667,
+    "detected": 132,
+    "detected_kind": {
+     "diffusing": 20,
+     "mixed": 10,
+     "right": 102
+    },
+    "precision": 0.7727272727272727,
+    "false_paths_per_100um2_min": 23.794585487133396,
+    "paths_per_called_walker": 1.1333333333333333,
+    "speed_ratio_median": 1.0165256622518406,
+    "speed_abs_error_median_nm_s": 31.213993269537184,
+    "speed_true_median_nm_s": 624.1546541329183
+   }
+  },
+  "6": {
+   "1": {
+    "true_walkers": 1665,
+    "in_focus_walkers": 732,
+    "recall": 0.04264264264264264,
+    "recall_in_focus": 0.0942622950819672,
+    "located": 0.04744744744744745,
+    "located_in_focus": 0.10382513661202186,
+    "detected": 79,
+    "detected_kind": {
+     "diffusing": 2,
+     "mixed": 3,
+     "right": 74
+    },
+    "precision": 0.9367088607594937,
+    "false_paths_per_100um2_min": 3.091550327757197,
+    "paths_per_called_walker": 1.0422535211267605,
+    "speed_ratio_median": 1.0148000675211282,
+    "speed_abs_error_median_nm_s": 27.86501425888042,
+    "speed_true_median_nm_s": 654.0869252280218
+   },
+   "2": {
+    "true_walkers": 1158,
+    "in_focus_walkers": 480,
+    "recall": 0.05008635578583765,
+    "recall_in_focus": 0.11666666666666667,
+    "located": 0.05699481865284974,
+    "located_in_focus": 0.13125,
+    "detected": 80,
+    "detected_kind": {
+     "diffusing": 8,
+     "mixed": 2,
+     "right": 70
+    },
+    "precision": 0.875,
+    "false_paths_per_100um2_min": 7.931528495711132,
+    "paths_per_called_walker": 1.206896551724138,
+    "speed_ratio_median": 1.0159679999076787,
+    "speed_abs_error_median_nm_s": 24.74822485610605,
+    "speed_true_median_nm_s": 627.9013133506232
+   }
+  },
+  "8": {
+   "1": {
+    "true_walkers": 1665,
+    "in_focus_walkers": 732,
+    "recall": 0.018618618618618618,
+    "recall_in_focus": 0.04234972677595628,
+    "located": 0.01921921921921922,
+    "located_in_focus": 0.04371584699453552,
+    "detected": 34,
+    "detected_kind": {
+     "right": 34
+    },
+    "precision": 1.0,
+    "false_paths_per_100um2_min": 0.0,
+    "paths_per_called_walker": 1.096774193548387,
+    "speed_ratio_median": 1.0142188165132309,
+    "speed_abs_error_median_nm_s": 32.614274941484894,
+    "speed_true_median_nm_s": 615.8444231089678
+   },
+   "2": {
+    "true_walkers": 1158,
+    "in_focus_walkers": 480,
+    "recall": 0.019861830742659757,
+    "recall_in_focus": 0.04791666666666667,
+    "located": 0.022452504317789293,
+    "located_in_focus": 0.05416666666666667,
+    "detected": 28,
+    "detected_kind": {
+     "diffusing": 2,
+     "mixed": 1,
+     "right": 25
+    },
+    "precision": 0.8928571428571429,
+    "false_paths_per_100um2_min": 2.3794585487133397,
+    "paths_per_called_walker": 1.0869565217391304,
+    "speed_ratio_median": 1.01092107854683,
+    "speed_abs_error_median_nm_s": 25.7677236838083,
+    "speed_true_median_nm_s": 592.5522697007324
+   }
+  }
+ },
+ "very_dense": {
+  "filter_s": {
+   "1": 22.660929203033447,
+   "2": 22.89306092262268
+  },
+  "5": {
+   "1": {
+    "true_walkers": 3417,
+    "in_focus_walkers": 1434,
+    "recall": 0.044190810652619254,
+    "recall_in_focus": 0.09414225941422594,
+    "located": 0.05297044190810653,
+    "located_in_focus": 0.11297071129707113,
+    "detected": 210,
+    "detected_kind": {
+     "diffusing": 11,
+     "mixed": 28,
+     "right": 171
+    },
+    "precision": 0.8142857142857143,
+    "false_paths_per_100um2_min": 24.114092556506137,
+    "paths_per_called_walker": 1.1324503311258278,
+    "speed_ratio_median": 1.0251192750011786,
+    "speed_abs_error_median_nm_s": 26.853546863427823,
+    "speed_true_median_nm_s": 612.5060617438381
+   },
+   "2": {
+    "true_walkers": 2244,
+    "in_focus_walkers": 940,
+    "recall": 0.06372549019607843,
+    "recall_in_focus": 0.13617021276595745,
+    "located": 0.0748663101604278,
+    "located_in_focus": 0.16063829787234044,
+    "detected": 206,
+    "detected_kind": {
+     "diffusing": 22,
+     "mixed": 27,
+     "right": 157
+    },
+    "precision": 0.7621359223300971,
+    "false_paths_per_100um2_min": 38.86448962898455,
+    "paths_per_called_walker": 1.097902097902098,
+    "speed_ratio_median": 1.031105263922355,
+    "speed_abs_error_median_nm_s": 42.76893658535403,
+    "speed_true_median_nm_s": 641.7000328352253
+   }
+  },
+  "6": {
+   "1": {
+    "true_walkers": 3417,
+    "in_focus_walkers": 1434,
+    "recall": 0.031314018144571264,
+    "recall_in_focus": 0.06694560669456066,
+    "located": 0.036289142522680715,
+    "located_in_focus": 0.07810320781032078,
+    "detected": 130,
+    "detected_kind": {
+     "diffusing": 5,
+     "mixed": 11,
+     "right": 114
+    },
+    "precision": 0.8769230769230769,
+    "false_paths_per_100um2_min": 9.89296104882303,
+    "paths_per_called_walker": 1.0654205607476634,
+    "speed_ratio_median": 1.0208696310134564,
+    "speed_abs_error_median_nm_s": 30.262958750403612,
+    "speed_true_median_nm_s": 631.3755273224563
+   },
+   "2": {
+    "true_walkers": 2244,
+    "in_focus_walkers": 940,
+    "recall": 0.04367201426024955,
+    "recall_in_focus": 0.09468085106382979,
+    "located": 0.04857397504456328,
+    "located_in_focus": 0.10531914893617021,
+    "detected": 130,
+    "detected_kind": {
+     "diffusing": 12,
+     "mixed": 15,
+     "right": 103
+    },
+    "precision": 0.7923076923076923,
+    "false_paths_per_100um2_min": 21.415126938420055,
+    "paths_per_called_walker": 1.0510204081632653,
+    "speed_ratio_median": 1.0328800257166584,
+    "speed_abs_error_median_nm_s": 39.47143158259348,
+    "speed_true_median_nm_s": 612.1151955237532
+   }
+  },
+  "8": {
+   "1": {
+    "true_walkers": 3417,
+    "in_focus_walkers": 1434,
+    "recall": 0.01112086625695054,
+    "recall_in_focus": 0.024407252440725245,
+    "located": 0.013462101258413814,
+    "located_in_focus": 0.029288702928870293,
+    "detected": 44,
+    "detected_kind": {
+     "mixed": 5,
+     "right": 39
+    },
+    "precision": 0.8863636363636364,
+    "false_paths_per_100um2_min": 3.091550327757197,
+    "paths_per_called_walker": 1.0263157894736843,
+    "speed_ratio_median": 1.0203784707711252,
+    "speed_abs_error_median_nm_s": 27.350561112904757,
+    "speed_true_median_nm_s": 667.1359358820129
+   },
+   "2": {
+    "true_walkers": 2244,
+    "in_focus_walkers": 940,
+    "recall": 0.013814616755793227,
+    "recall_in_focus": 0.031914893617021274,
+    "located": 0.015597147950089126,
+    "located_in_focus": 0.036170212765957444,
+    "detected": 41,
+    "detected_kind": {
+     "diffusing": 3,
+     "mixed": 3,
+     "right": 35
+    },
+    "precision": 0.8536585365853658,
+    "false_paths_per_100um2_min": 4.7589170974266795,
+    "paths_per_called_walker": 1.1290322580645162,
+    "speed_ratio_median": 1.0195413546802614,
+    "speed_abs_error_median_nm_s": 29.982950685472815,
+    "speed_true_median_nm_s": 637.0824448404122
+   }
+  }
+ }
+}
