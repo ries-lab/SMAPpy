@@ -2813,6 +2813,10 @@ class ROIProject:
         self.rois = {}
         self.next_number = 1
         self.runs = []
+        # another log: what was built from the last one goes with it (a list
+        # made now may be given the freed one's id)
+        self._makers_cache = None
+        self._run_steps = {}
         self.tables = {}
         self.navigation = {}
         self.rotate = False
@@ -2864,6 +2868,7 @@ class ROIProject:
                 self.tables[table.label] = table
         self.block = block_from(doc)
         self.runs = self.kept_runs()      # a file from before runs were pruned
+        self._makers_cache = None
 
     # ---------------------------------------------------------------- misc
     @property
