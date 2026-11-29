@@ -36,7 +36,9 @@ the halves overlaid by beads -- and the movie it was fitted from, found
 from the path the table records or near the table, or chosen under *raw
 frames*.  It reads the localizations, whatever the layer shows.
 
-**Classes and pairs** come from *Classify tracks* when it ran before: each track's class (`track_class`: short, walker,
+**Classes and pairs** come from
+[Classify tracks](plugin:Analysis/Tracking/Classify tracks) when it ran
+before: each track's class (`track_class`: short, walker,
 stopped, diffusing, unclear, stuck), which walkers move with a partner in
 the other colour (its region table's `dual`) and how many pairs one colour
 shifted by 3 µm gives by chance (`track_pairs`).  Without it a track is a

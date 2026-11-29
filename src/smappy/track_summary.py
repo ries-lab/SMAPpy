@@ -66,10 +66,9 @@ SAMPLE_EVERY = 5
 STATIC_HALF = 40
 #: a half whose pedestal varies by less than this share of its level is lit evenly
 EVEN = 0.25
-#: *Classify tracks*' classes by code (``track_class``; `track_classes.CLASSES`
-#: on its branch), and the walker's code
-CLASSES = ("short", "walker", "stopped", "diffusing", "unclear", "stuck")
-WALKER = 1
+#: *Classify tracks*' classes by code (``track_class``), and the walker's code
+from .track_classes import CLASSES  # noqa: E402
+WALKER = CLASSES.index("walker")
 #: what the data of a run says it is, so a batch's results are found by it
 KIND = "tracking summary"
 
