@@ -113,16 +113,37 @@ def _slope(t, x, y):
     return abs(np.polyfit(t, p @ axis, 1)[0])
 
 
-def score_half(locs, truth, ch, parity, centre, radius_px, h):
+def walking_of(tid, x, y, k):
+    """The walking test of `compare.walkers` on tracks already made: the runs
+    of ``tid`` (-1 none) and the indices of those that pass."""
+    from smappy import traces as T
+    r = T.runs(tid, k)
+    xs, ys, fs = x[r.order], y[r.order], k[r.order].astype(float)
+    st = T.statistics(r, xs, ys, fs)
+    ok = ((st["displacement_nm"] >= compare.MIN_DISPLACEMENT_NM)
+          & (st["eccentricity"] >= compare.MIN_ECCENTRICITY) & (r.n >= MIN_RUN))
+    walk = [j for j in np.flatnonzero(ok)
+            if compare.steady(*(v[r.start[j]:r.start[j] + r.n[j]] for v in (xs, ys, fs)))]
+    return r, walk
+
+
+def score_half(locs, truth, ch, parity, centre, radius_px, h, track_ids=None, filt=None):
+    """``track_ids``, one per row of ``locs`` (-1: in none), scores tracks
+    made elsewhere instead of linking the passing fits; ``filt`` replaces
+    `compare.FILTER`."""
     inside = (lambda x, y: np.hypot(x / PX - centre[0], y / PX - centre[1]) <= radius_px)
     area = np.pi * (radius_px * PX / 1000) ** 2
     g = {k: np.asarray(locs[k]) for k in ("x_nm", "y_nm", "frame", "xy_err_nm", "logl_rel",
                                           "sigma_nm", "camera_channel", "photons")}
     own = (g["camera_channel"] == ch) & (g["frame"] % 2 == parity) & inside(g["x_nm"], g["y_nm"])
-    keep = own & (g["xy_err_nm"] <= compare.FILTER["xy_err_nm"]) \
-        & (g["logl_rel"] >= compare.FILTER["logl_rel"]) & (g["sigma_nm"] <= compare.FILTER["sigma_nm"])
+    filt = filt or compare.FILTER
+    keep = own & (g["xy_err_nm"] <= filt["xy_err_nm"]) \
+        & (g["logl_rel"] >= filt["logl_rel"]) & (g["sigma_nm"] <= filt["sigma_nm"])
     x, y, k = g["x_nm"][keep], g["y_nm"][keep], g["frame"][keep] // 2
-    _, r, walk = compare.walkers(x, y, k)
+    if track_ids is None:
+        _, r, walk = compare.walkers(x, y, k)
+    else:
+        r, walk = walking_of(np.asarray(track_ids)[keep], x, y, k)
 
     # each passing fit's true spot
     # the truth is on the main half's chip: its disc there
@@ -263,11 +284,12 @@ def score_half(locs, truth, ch, parity, centre, radius_px, h):
     }
 
 
-def score(recipe, locs):
+def score(recipe, locs, track_ids=None, filt=None):
     from smappy.io.tiff import open_stack
     truth = open_stack(recipe).truth()
     halves, h = _half_geometry(recipe)
-    return {ch: score_half(locs, truth, ch, *geo, h) for ch, geo in enumerate(halves)}
+    return {ch: score_half(locs, truth, ch, *geo, h, track_ids=track_ids, filt=filt)
+            for ch, geo in enumerate(halves)}
 
 
 def report(out):
