@@ -75,6 +75,9 @@ class FigurePane(QWidget):
         self.shape_tools = ShapeTools(self.canvas, self._redraw, self)
         layout.addWidget(self.shape_tools)
         layout.addWidget(self.canvas, 1)
+        # a figure that is a movie (`Plot.movie`) is played here instead of
+        # drawn: made the first time one is offered
+        self.player = None
         self.plot: Optional[Plot] = None
         self.stale = True
         # the figure's own ticks (`Plot.switches`), at the toolbar's end: what
@@ -89,6 +92,19 @@ class FigurePane(QWidget):
         """This is what to draw next time the pane is looked at."""
         self.plot = plot
         self.stale = True
+        movie = getattr(plot, "movie", None) is not None
+        if movie and self.player is None:
+            from .movie_player import MoviePlayer
+            self.player = MoviePlayer(self)
+            self.layout().addWidget(self.player, 1)
+        for w in (self.toolbar, self.canvas):
+            w.setVisible(not movie)
+        if movie:
+            self.shape_tools.hide()
+        if self.player is not None:
+            if not movie:
+                self.player.stop()
+            self.player.setVisible(movie)
         self._offer_ticks(plot.switches)
 
     def _offer_ticks(self, declared: Dict[str, bool]) -> None:
@@ -132,6 +148,10 @@ class FigurePane(QWidget):
         """Draw what was last offered, unless it is already on the screen."""
         if not self.stale or self.plot is None:
             return
+        if getattr(self.plot, "movie", None) is not None:
+            self.player.set_movie(self.plot.movie)
+            self.stale = False
+            return
         self.figure.clear()
         self.plot.draw_into(self.figure, self.switches)
         self.canvas.draw_idle()
@@ -153,6 +173,8 @@ class FigurePane(QWidget):
         if self.plot is None:
             return None
         self.draw()
+        if getattr(self.plot, "movie", None) is not None:
+            return self.player.clipboard_image()
         return figure_image(self.figure)
 
 

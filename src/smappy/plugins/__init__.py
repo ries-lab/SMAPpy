@@ -574,6 +574,12 @@ class Plot:
     # `draw` then takes them as ``switches={label: on}``; a saved figure, a
     # page of all, a script take these defaults
     switches: Dict[str, bool] = field(default_factory=dict)
+    # A movie the figure is (`track_summary.Movie`: ``n``, ``frame(k)`` as
+    # 8-bit RGB, ``label(k)``, ``fps``, ``write(path, fps, quality)``): the
+    # window plays it at its own pixels instead of drawing, with a slider and
+    # *Save movie...* (`gui/movie_player.py`); `draw` is still what a saved
+    # figure, a page of all and a batch take -- a still of it.
+    movie: Any = None
 
     def draw_into(self, figure, switches: Optional[Dict[str, bool]] = None) -> None:
         """Draw into a cleared figure, or into a subfigure of a page;

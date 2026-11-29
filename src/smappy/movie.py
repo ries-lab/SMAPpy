@@ -311,7 +311,12 @@ def _write_mp4(path: Path, frames, shape, fps, quality, description) -> None:
                           "imageio-ffmpeg") from None
     h, w = shape[:2]
     H, W = h + h % 2, w + w % 2           # H.264 in yuv420p wants even sides
+    # the colours converted with BT.709's matrix and the stream tagged so:
+    # untagged, a player guesses -- BT.601 for small pictures, 709 for large
+    # ones -- and a guess unlike the encoder's shifts green and magenta
     params = ["-crf", str(QUALITY[quality]), "-preset", "medium",
+              "-vf", "scale=out_color_matrix=bt709:out_range=tv",
+              "-x264-params", "colorprim=bt709:transfer=bt709:colormatrix=bt709",
               "-movflags", "+faststart"]
     if description:
         params += ["-metadata", f"comment={description}"]

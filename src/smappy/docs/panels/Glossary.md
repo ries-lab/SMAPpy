@@ -301,6 +301,12 @@ papers and in other software.
 * **motion blur**: a molecule that moves during the camera's exposure is
   smeared along its path rather than drawn as one sharp spot -- wider and
   dimmer at its peak the faster it moves.
+* **walker** (also called a processive motor, or a run): a motor protein
+  such as kinesin stepping along a microtubule in one direction, a track
+  that moves steadily rather than diffusing or sitting still.
+* **run length**: how far a motor walks along its track before it lets go;
+  from a movie, how far it was seen to walk, cut short where it left the
+  focus or the field.
 * **kymograph**: an image of a line through the movie against time -- one
   row per frame, the pixels along the line across -- in which a spot that
   moves along the line draws a slanted streak, its slope the speed, and a
