@@ -41,8 +41,23 @@ def test_the_sampled_running_median_is_the_exact_one_at_its_samples_and_close_be
     assert np.allclose(sampled[::5], exact[::5])
     assert np.sqrt(np.mean((sampled - exact) ** 2)) < 1.0        # the median of 21 frames of noise 3
     static, dynamic, pedestal = dl.layers(stack, 10, 5)
-    assert np.allclose(dynamic, stack - static + pedestal)
-    assert pedestal == pytest.approx(np.median(static))
+    assert np.allclose(dynamic, stack - static + pedestal, atol=1e-4)
+    assert pedestal.shape == stack.shape[1:]
+
+
+def test_the_pedestal_is_the_level_around_each_pixel_without_its_static_spots():
+    # a lit disc on a dark surround, static spots on both: the map is the disc's level inside,
+    # the surround's outside, and a spot does not raise it
+    yy, xx = np.mgrid[0:120, 0:200]
+    level = np.where(np.hypot(xx - 60, yy - 60) < 50, 500.0, 20.0)
+    spots = np.zeros_like(level)
+    for x, y in ((60, 60), (40, 80), (150, 30), (170, 100)):
+        spots += 300 * np.exp(-((xx - x) ** 2 + (yy - y) ** 2) / (2 * 1.3 ** 2))
+    static = np.repeat((level + spots)[None], 5, axis=0).astype(np.float32)
+    p = dl.pedestal_map(static)
+    assert p[60, 60] == pytest.approx(500, rel=0.01)
+    assert p[30, 150] == pytest.approx(20, rel=0.05)
+    assert p[100, 170] == pytest.approx(20, rel=0.05)
 
 
 def test_admit_keeps_the_usual_fits_and_only_dim_ones_near_a_path():

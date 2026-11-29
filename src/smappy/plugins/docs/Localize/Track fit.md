@@ -114,9 +114,9 @@ fig.tight_layout()
 **2. The static layer.**  Each pixel's median over the ±40 own frames
 around each frame is what stays put there: stuck motors, aggregates, the
 cell.  A walker crosses a pixel in a few frames and is not in the median.
-The frames less the median, plus a flat *pedestal* -- the median of the
-static layer, so the fitter sees spots on a background of the usual level
--- are the *dynamic layer*, which is fitted.  A molecule that leaves or
+The frames less the median, plus a smooth *pedestal* -- the static layer's
+level without its spots, so the fitter sees each spot on the background it
+would have seen there -- are the *dynamic layer*, which is fitted.  A molecule that leaves or
 bleaches while the median still holds it leaves a dark hole; the peak
 finder looks for bright spots and never fits a hole.
 
@@ -236,8 +236,14 @@ $t - N \ldots t + N$ (all $2N + 1$ of them; reflected at the movie's ends),
 computed exactly at every 5th frame and the last, and linearly
 interpolated between: the exact median at every frame took 13 s per half of
 a 150-frame movie, the sampled one 2.5 s, and the static layer changes
-slowly.  The dynamic layer is $D_t = F_t - S_t + p$ with $p$ the median of
-the static layer $S$.  It is handed to the fit as camera counts again,
+slowly.  The dynamic layer is $D_t = F_t - S_t + P$, with the pedestal $P$
+the static layer's median over time, median-filtered over 15 × 15 pixels:
+a static spot covers a few pixels and does not move it.  A single number --
+the median of the whole half -- was tried first: where the lit disc covers
+only part of the half, as in M5's movies (61 % of the GFP half outside it),
+it lay far below the disc's level and the fit inside the disc got a noise
+model 2.3 times too low.  The map gives each pixel its surroundings' level,
+inside the disc, outside it and across its edge.  It is handed to the fit as camera counts again,
 $D_t / g + o$ with the camera's gain $g$ and offset $o$, so the fit's noise
 model is the usual one.  Under a static spot the noise is underestimated:
 the pedestal stands in for the static spot's shot noise.

@@ -7,7 +7,7 @@ What the kinesin benchmarks showed works (``benchmarks/kinesin_sim/RESULTS.md``;
 
 1. **own frames** from each half's brightness (`dynamic_layer.own_frames`);
 2. **the static layer** -- each pixel's running median over +-N own frames -- taken out, a flat
-   pedestal put in: the dynamic layer (`dynamic_layer.layers`);
+   pedestal map put in: the dynamic layer (`dynamic_layer.layers`);
 3. **the motion filter** on the dynamic layer (`motion_filter.walker_score`, `path_points`): the
    points of paths along which something moves steadily;
 4. **detection** at a low cutoff and a **fit** in a small box (7 px) with the fitter's engine,
@@ -159,7 +159,7 @@ def fit_half(stack: np.ndarray, engine, finder, camera, options: TrackOptions,
         report("static layer")
         static, dynamic, pedestal = layers(stack, options.static_half_frames, options.static_every)
     else:
-        static, dynamic, pedestal = None, stack, 0.0
+        static, dynamic, pedestal = None, stack, None
     (px, py), _ = camera.pixelsize_nm_or_default
     pixel_nm = float(np.sqrt(px * py))
     points = {"t": np.zeros(0, np.int64), "x": np.zeros(0), "y": np.zeros(0),

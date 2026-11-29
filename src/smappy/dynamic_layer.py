@@ -7,8 +7,17 @@ raw frames sees the walker beside a static spot as one blob, and the dynamic cut
 static spots' brightness, rejects the dim walkers.  Each pixel's **running median** over time
 takes out what stays put and keeps what passes by: a walker at 0.2 um/s crosses a pixel (100 nm)
 in half a second, a few frames among the median's 81.  The **dynamic layer** is the frames less
-that median, plus a flat pedestal -- the median of the static layer -- so the fitter sees a spot on
-a background of the usual level, and its noise estimate is near the truth away from static spots.
+that median, plus a smooth *pedestal* -- the static layer's level without its spots -- so the
+fitter sees a spot on the background it would have seen there, and its noise estimate is near
+the truth away from static spots.
+
+**The pedestal is a map, not a number** (`pedestal_map`): the static layer's median over time,
+then a median over 15 x 15 pixels, which a static spot (a few pixels across) does not move.  The
+benchmarks first added one number, the median of the whole half; in movie 6 61 % of the GFP half
+lies outside the lit disc, so it was 223 photons where the disc's level is 508, and the fits
+inside the disc had a noise model 2.3 times too low (main's 72fa8cd4, measured with the disc's
+median).  The fitter does not know where the disc is; the map gives every pixel its own
+surroundings' level -- inside the disc, outside it and across its edge.
 
 What was measured (``benchmarks/kinesin_sim/RESULTS.md`` section 1, on simulations with a known
 truth): fitted in a 7 px box, the dynamic layer with N = 40 own frames finds about twice the
@@ -18,7 +27,7 @@ ones nothing.
 
 **Holes** -- a molecule gone (bleached, left) while the median still holds it -- are dips below
 the pedestal; the peak finder looks for maxima above it, so they are never fitted.  The noise
-under a static spot is underestimated (the pedestal stands in for the static layer's shot noise);
+under a static spot is underestimated (the pedestal stands in for the static spot's shot noise);
 a fitter that takes the static layer as a known background per pixel is the better answer and is
 left for later (``docs/track-fit-plan.md``).
 
@@ -38,7 +47,7 @@ from typing import List, Sequence, Tuple
 
 import numpy as np
 
-__all__ = ["EXCITATION", "brightness", "own_frames", "running_median", "layers"]
+__all__ = ["EXCITATION", "brightness", "own_frames", "running_median", "pedestal_map", "layers"]
 
 #: how the halves are lit: one choice of the fitter's *excitation* part
 EXCITATION = (("auto", "alternating (from brightness)"), ("simultaneous", "simultaneous"),
@@ -163,14 +172,29 @@ def running_median(stack: np.ndarray, half_frames: int, every: int = 5,
     return out
 
 
+#: the pedestal's median filter, pixels: much wider than a static spot, narrower than the disc
+PEDESTAL_PX = 15
+
+
+def pedestal_map(static: np.ndarray, size_px: int = PEDESTAL_PX) -> np.ndarray:
+    """The level under the static layer's spots, per pixel (h, w): its median over time, then a
+    median over ``size_px`` x ``size_px`` pixels -- a static spot covers a few pixels, fewer than
+    half the window, so the median does not see it; the disc's edge stays an edge, blunted."""
+    from scipy.ndimage import median_filter
+    static = np.asarray(static, np.float32)
+    level = np.median(static, axis=0) if static.ndim == 3 else static
+    return median_filter(level, size=int(size_px), mode="nearest").astype(np.float32)
+
+
 def layers(own: np.ndarray, half_frames: int = 40, every: int = 5,
-           threads: int = 0) -> Tuple[np.ndarray, np.ndarray, float]:
+           threads: int = 0, pedestal_px: int = PEDESTAL_PX) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     """``(static, dynamic, pedestal)`` of one half's own frames in photons: the running median
-    (`running_median`), the frames less it plus the pedestal, and the pedestal -- the static
-    layer's median, a flat background of the usual level for the fitter to see the spots on."""
+    (`running_median`), the frames less it plus the pedestal, and the pedestal (`pedestal_map`),
+    the level the fitter then sees the spots on."""
     own = np.asarray(own, np.float32)
     static = running_median(own, half_frames, every, threads)
-    pedestal = float(np.median(static)) if static.size else 0.0
+    pedestal = (pedestal_map(static, pedestal_px) if static.size
+                else np.zeros(own.shape[1:], np.float32))
     dynamic = own - static
-    dynamic += np.float32(pedestal)
+    dynamic += pedestal
     return static, dynamic, pedestal
