@@ -817,7 +817,8 @@ cell to the next -- Alt+click a file (Option+click on a Mac) to show only it,
 in every layer, or right-click the list for *Only 'file', in every layer*
 and *Show these files in every layer*, which gives every layer this one's
 ticks.  The same for any bound: right-click the drop-down for *Copy the
-bound on x to every layer*, which sets that one bound, inverted or not, on
+bound on x to every layer* -- or right-click a quick button for its
+attribute's -- which sets that one bound, inverted or not, on
 every other layer of localizations and leaves their other bounds as they
 are (*Remove the bound on x from every layer* when this layer has none).
 These are one-off copies, not a link: a layer changed afterwards changes
