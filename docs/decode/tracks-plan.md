@@ -200,3 +200,54 @@ and stitched.  Borrowed here: presence per frame within a window (*alive*), CRLB
 motion head, the blur from sub-exposures (which `molecules.py` has).  Not borrowed: queries and tiles,
 which do not scale to a dense, large field, and fBm as the only motion.  If E wins, SPTnet retrained on
 our PSF and walkers is the published baseline to compare against.
+
+## Status: the overnight run (2026-11-30 -- 12-01)
+
+Jonas asked for the pilot to go on unattended, and for 2D throughout ("most data we use is 2D: molecules in
+3D, no astigmatism, a Gaussian model").  Every arm is therefore run twice: 3D (astigmatic, `beads_pupil.h5`,
+z +-800 nm, comparable with B7 and GMN7C) and 2D (`calibrate.gaussian_psf`, widths 100 - 220 nm on
+117 x 127 nm pixels, z the width less 160 nm, +-60 nm; job names end in `g`).
+
+**Built** (on `claude/netfit-tracks`):
+
+* `netfit/motion.py`, step 2: tracked molecules beside the blinkers (15 alive per 40 x 40 px, alive 4 - 40
+  frames, dark in a frame with p 0.1; still / walking 0.2 - 1.5 px a frame with pauses / diffusing 0.2 - 1.2 px
+  a frame, 0.3 / 0.5 / 0.2), blurred over 5 substeps, crossings planted in half the movies; each target's
+  track over the window in `Batch.motion` and the test sets.  The blinkers' density is lowered to 35 in the
+  moving arms so the total stays about 50.
+* `network`'s ``track`` and `loss`'s track factors, steps 4 - 5: offsets to t -+ 1 with sigmas, presence at
+  t -+ 1, the motion state, offsets at lag 2, the window anchor -- channels after all the others, one slot.
+  Not built yet: *alive* for dark molecules (needs dark targets in the simulator), slots with tracks (step 6).
+* Test sets (2048 samples of 64 x 64, 7 frames): M7 (moving), X7 (3 - 5 planted crossings a movie), and
+  B7g, M7g, X7g in 2D.  Their CRLB columns treat a blurred spot as still -- a reference, not a bound.
+* `benchmarks/decode/tracks/`: `trk_eval.py` (recall and RMSE by state, close pairs with motion found both,
+  association to t - 1 against the true t - 1 positions, offsets' RMSE, state confusion; at each model's
+  best-Jaccard threshold on bright molecules -- precision 0.97 is out of reach on moving data for a static
+  model), `crossing_bound.py`, `pair_oracle.py`.
+
+**Step 1, the bounds** (2D, Gaussian PSF of 1.3 px):
+
+* *Crossing pair* (`crossing_bound.py`; 2000 photons, background 50, a still molecule and a walker at 0.5 -
+  1 px a frame, 7 frames): the lateral CRLB at the middle frame is 555 - 2200 nm at closest approach 0, 80 -
+  98 nm at 100 nm and 30 nm at 200 nm for one frame alone; with the motion model (the still one a position,
+  the walker a position and a velocity) 6 - 9 nm at every approach (4.3 nm isolated, the window's pooling).
+  The rule (>= 30 % tighter) passes by orders of magnitude: steps 2 - 5 go on.  It assumes the motion
+  model known exactly.
+* *Static pairs* (`pair_oracle.py`; one frame, 2D, B's photons 7000 +- 3000, background 20 - 200, an isolated
+  pair): a one- against two-emitter likelihood test with 0.5 % single molecules split finds both of
+  30 / 79 / 92 % of pairs 0-100 / 100-200 / 200-300 nm apart -- from the truth and from a split search
+  alike.  The network found 3 / 7 / 13 % (astigmatic 3D, density 50, poc-plan 2026-11-15).  The fair
+  comparison, the 2D static network (`TRK_Ag_s0`) on B7g with the same pair rule, is queued; if it stays
+  far below, slots have room in static DECODE (step 6's second half).
+
+**Arm A** (GMN7C_s0, trained static, 3D), at its best-Jaccard threshold:
+
+| | M7 | X7 |
+|---|---|---|
+| recall: blinkers / still tracked / walking / diffusing | 0.66 / 0.82 / 0.79 / 0.80 | 0.65 / 0.81 / 0.77 / 0.79 |
+| lateral RMSE nm: still / walking / diffusing | 57 / 88 / 78 | 58 / 89 / 79 |
+| close moving pairs found both, 0-100 / 100-200 / 200-300 nm | 19 / 25 / 32 % | 18 / 25 / 30 % |
+| association to t - 1 (its position as the guess): all / moving / in close pairs | 0.96 / 0.92 / 0.86 | 0.95 / 0.90 / 0.84 |
+
+**Queued** (1 seed each, 6 M samples; ~1.6 h an arm on either GPU while the simulation draws motion):
+gpuvm B -> Ag -> Csg -> Bg -> Bs; decodebox C -> Cs -> D -> Dg.  Results are added below as they come.
