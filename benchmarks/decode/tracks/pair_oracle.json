@@ -1,0 +1,51 @@
+{
+ "cut_llr": 8.479437122401267,
+ "single_split": 0.005,
+ "rows": [
+  {
+   "bin_nm": [
+    0,
+    100
+   ],
+   "n": 300,
+   "oracle": {
+    "called_two": 0.31666666666666665,
+    "found_both": 0.3
+   },
+   "search": {
+    "called_two": 0.31666666666666665,
+    "found_both": 0.2966666666666667
+   }
+  },
+  {
+   "bin_nm": [
+    100,
+    200
+   ],
+   "n": 300,
+   "oracle": {
+    "called_two": 0.8,
+    "found_both": 0.7866666666666666
+   },
+   "search": {
+    "called_two": 0.8,
+    "found_both": 0.79
+   }
+  },
+  {
+   "bin_nm": [
+    200,
+    300
+   ],
+   "n": 300,
+   "oracle": {
+    "called_two": 0.9333333333333333,
+    "found_both": 0.9233333333333333
+   },
+   "search": {
+    "called_two": 0.9333333333333333,
+    "found_both": 0.9233333333333333
+   }
+  }
+ ]
+}
