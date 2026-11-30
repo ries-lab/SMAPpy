@@ -125,6 +125,32 @@ switches and fragments per track, IDF1, separately at the crossings, against B's
 
 **D** = C + anchor + alive.  Scored as C.
 
+### The motion state as a target (Jonas, 2026-11-30)
+
+Each component also predicts the molecule's motion state -- still, walking, diffusing -- from
+`state_true`, which the simulator has per molecule and frame.  Not needed for a track, but a target that
+asks the network to tell a stuck molecule from a walker at one place, and to summarise the window's
+motion (a steady direction against random steps), which an offset at one lag does not: the persistence
+of a track, named.
+
+* **One categorical factor of each component** in the same mixture, as the 4Pi phase is one: the
+  component's probability of the true state times its Gaussian, so the component that explains a
+  molecule learns its state.  A small weight, so that it shapes the features without competing with the
+  positions.
+* **The state of the frame, not of the track**: a walker that pauses is still for those frames.  A pause
+  and a stuck molecule, and slow diffusion and stillness, may not be told apart within 7 frames; they
+  are one class (*still*), or soft labels near the boundary, so the loss does not punish an ambiguity
+  the window cannot resolve.
+* **Arms**: **B + state** (no offsets: does the class alone give persistence? the cheapest form of the
+  whole plan) and **D + state** against D, everything else equal.
+* **Scored** on fragments and ID switches per track (the persistence it is for), the crossings, B7 and
+  B7_l3 for no loss, and the states' calibration against the truth and against *Classify tracks*
+  (`track_classes.classify`).
+* **Watched**: (a) the simulation's mix of states and speeds becomes a prior -- detection on B7 and on a
+  movie with another mix must not change with the head on or off; (b) positions pulled along the motion
+  -- each localization's error autocorrelated along its true track, which biases precision from second
+  differences (`track_classes.track_sigma`), compared with and without the head.
+
 ## 6. Slots again, with a reason
 
 Only now does a second slot have something to hold: two molecules at one place whose offsets, anchors
