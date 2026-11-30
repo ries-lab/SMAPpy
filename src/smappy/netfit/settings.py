@@ -56,6 +56,9 @@ class SimulationSettings:
     # on the chip and gives the network u, v maps (`field.FieldRecord`, `docs/decode/fd-plan.md`), "auto"
     # does so when the calibration has node splines, "off" draws the field's centre everywhere (version 1)
     field: str = "off"
+    # moving molecules beside the blinkers (`motion`, docs/decode/tracks-plan.md): a dict of what differs from
+    # `motion.DEFAULTS`, {} for all of them; None: none (version 1)
+    motion: dict | None = None
 
 
 @dataclass

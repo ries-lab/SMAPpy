@@ -125,8 +125,32 @@ def _slot_maps(out, h, w, scale, layout=None):
     return v[:, :, 0], mu, sig, k
 
 
+def track_targets(batch):
+    """The middle frame's targets' track truth (`motion`): offsets to t - 1 and t + 1, (b, n, 4) pixels,
+    alive there (b, n, 2) bool, and the state at t (b, n); None without ``batch.motion``."""
+    m = getattr(batch, "motion", None)
+    if m is None:
+        return None
+    T = m["xy"].shape[2]
+    mid = T // 2
+    xy = m["xy"]
+    off = torch.cat([xy[:, :, mid - 1] - xy[:, :, mid], xy[:, :, mid + 1] - xy[:, :, mid]], -1)
+    alive = torch.stack([m["alive"][:, :, mid - 1], m["alive"][:, :, mid + 1]], -1)
+    return off, alive, m["state"][:, :, mid]
+
+
+def _track_maps(out, lay, b):
+    """Per component (b, hw, ...) the track outputs present: offsets and sigmas (4 each), presence (2),
+    the state's log-probabilities (S); None for those the network lacks."""
+    flat = lambda a, c: out[:, a:a + c].reshape(b, c, -1).transpose(1, 2)
+    off = (flat(lay.trk, 4), flat(lay.trk + 4, 4)) if lay.track_off else None
+    pres = flat(lay.trk_pres, 2).clamp(1e-6, 1 - 1e-6) if lay.track_pres else None
+    state = torch.log_softmax(flat(lay.trk_state, lay.track_state), -1) if lay.track_state else None
+    return off, pres, state
+
+
 def terms(out, batch, scaling, chunk: int = 64, names=("count", "mixture", "background"), window: int = 3,
-          gate_px: float = 1.5, assign: dict | None = None, layout=None) -> dict:
+          gate_px: float = 1.5, assign: dict | None = None, layout=None, track: dict | None = None) -> dict:
     """Each term of ``names`` per frame, (b,) tensors: DECODE's three by default, ``local_count`` (its
     ``window`` in cells) and ``matched`` (its ``gate_px``, and ``assign``: {"how": "hungarian" or
     "sinkhorn", "eps", "iterations"})."""
@@ -150,6 +174,11 @@ def terms(out, batch, scaling, chunk: int = 64, names=("count", "mixture", "back
         vm = (kappa[..., None] * ph[..., :2], -LOG_2PI - (torch.log(torch.special.i0e(kappa)) + kappa))
     n = mask.sum(1).to(out.dtype)
     out_terms = {}
+    # tracks (docs/decode/tracks-plan.md): offsets, presence and state as more factors of each component,
+    # weighted by ``track`` {"offset", "presence", "state"}; only where the batch has the truth
+    tt = track_targets(batch) if (lay.track_off or lay.track_pres or lay.track_state) else None
+    tw = {"offset": 1.0, "presence": 1.0, "state": 0.1, **(track or {})}
+    tm = _track_maps(out, lay, b) if tt is not None else (None, None, None)
     if "mixture" in names:
         # the mixture: log sum_k w_k N(t; mu_k, sig_k), chunked over the molecules for memory
         log_w = torch.log(p.clamp_min(1e-8)) - torch.log(p.sum(1, keepdim=True).clamp_min(1e-8))
@@ -163,6 +192,8 @@ def terms(out, batch, scaling, chunk: int = 64, names=("count", "mixture", "back
                 t_phi = batch.phase[:, s:s + chunk]
                 cs = torch.stack([torch.cos(t_phi), torch.sin(t_phi)], -1)       # (b, c, 2)
                 comp = comp + torch.einsum("bcd,bkd->bck", cs, vm[0]) + vm[1][:, None]
+            if tt is not None:
+                comp = comp + _track_factor(tm, tt, tw, slice(s, s + chunk))
             lp = torch.logsumexp(comp, -1)                                        # (b, c)
             mix = mix - (lp * mask[:, s:s + chunk]).sum(1)
         out_terms["mixture"] = mix
@@ -308,6 +339,31 @@ def matched_terms(p, mu, sig, tgt, mask, xyz, scale: int, gate_px: float = 1.5) 
 DEFAULT_TERMS = {"mixture": ["count", "mixture", "background"], "matched": ["matched", "background"]}
 
 
+def _track_factor(tm, tt, tw, sl):
+    """(b, c, hw): the track factors of each component for the chunk ``sl`` of targets -- a Gaussian of the
+    true offset to each neighbouring frame where the molecule was alive there, a Bernoulli of alive or
+    not, the state's categorical, each times its weight."""
+    off_t, alive_t, state_t = (v[:, sl] for v in tt)
+    (off, presence, state) = tm
+    f = 0.0
+    if off is not None:
+        mu, sig = off                                                             # (b, hw, 4)
+        z = (off_t[:, :, None] - mu[:, None]) / sig[:, None]                      # (b, c, hw, 4)
+        ll = -0.5 * z ** 2 - torch.log(sig)[:, None] - 0.5 * LOG_2PI
+        a = alive_t.repeat_interleave(2, -1).to(ll.dtype)[:, :, None]            # (b, c, 1, 4)
+        f = f + tw["offset"] * (ll * a).sum(-1)
+    if presence is not None:
+        a = alive_t.to(presence.dtype)[:, :, None]                               # (b, c, 1, 2)
+        pr = presence[:, None]
+        f = f + tw["presence"] * (a * torch.log(pr) + (1 - a) * torch.log1p(-pr)).sum(-1)
+    if state is not None:
+        idx = state_t.clamp(0, state.shape[-1] - 1)                              # (b, c)
+        g = state.transpose(1, 2)                                                 # (b, S, hw)
+        picked = g.gather(1, idx[:, :, None].expand(-1, -1, g.shape[-1]))         # (b, c, hw)
+        f = f + tw["state"] * picked
+    return f
+
+
 def loss(out, batch, scaling, part=None, layout=None) -> tuple:
     """The batch's loss and its terms' means (0-d tensors), for the part ``part`` (`settings.Part`):
     ``mixture`` (DECODE's) or ``matched``, each with its default terms unless ``terms`` names others."""
@@ -316,7 +372,7 @@ def loss(out, batch, scaling, part=None, layout=None) -> tuple:
     names = settings.get("terms", DEFAULT_TERMS[name])
     weights = settings.get("weights", {})
     t = terms(out, batch, scaling, names=names, window=settings.get("window", 3), gate_px=settings.get("gate_px", 1.5),
-              assign=settings.get("assign"), layout=layout)
+              assign=settings.get("assign"), layout=layout, track=settings.get("track"))
     total = sum(weights.get(k, 1.0) * t[k] for k in names).mean()
     # the terms as tensors: a float() here would wait for the GPU every step (`train`)
     return total, {k: v.detach().mean() for k, v in t.items()}

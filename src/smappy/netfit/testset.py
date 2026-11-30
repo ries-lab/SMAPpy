@@ -56,9 +56,13 @@ def draw(path, calibration, sim, cam, samples: int = SAMPLES, seed: int = 12345,
     meta = {"simulation": asdict(sim), "camera": asdict(cam), "calibration": str(calibration),
             "calibration_sha256": _sha256(calibration), "seed": seed, "samples": samples,
             "molecules": int(mask.sum())}
+    extra = {}
+    if parts[0].motion is not None:      # moving molecules: each target's track over the window (`motion`)
+        extra = {f"track_{key}": torch.cat([pad(p.motion[key], -1 if key == "track" else 0) for p in parts]).cpu().numpy()
+                 for key in ("xy", "alive", "state", "track")}
     np.savez(path, frames=frames, xyz=xyz, photons=photons, mask=mask, background=background, crlb=crlb,
              photons_window=photons_window, background_window=background_window, crlb_pooled=crlb_pooled,
-             meta=json.dumps(meta))
+             meta=json.dumps(meta), **extra)
     return meta
 
 
@@ -81,6 +85,13 @@ def load(path, device="cpu", samples: int | None = None, window: int | None = No
         mid = frames.shape[1] // 2
         frames = frames[:, mid - window // 2:mid + window // 2 + 1]
     batch = Batch(frames, t(d["xyz"]), t(d["photons"]), t(d["mask"], torch.bool), t(d["background"]))
+    if "track_xy" in d:
+        xy, alive, state = t(d["track_xy"]), t(d["track_alive"], torch.bool), t(d["track_state"], torch.long)
+        if window is not None and window < xy.shape[2]:
+            mid = xy.shape[2] // 2
+            cut = slice(mid - window // 2, mid + window // 2 + 1)
+            xy, alive, state = xy[:, :, cut], alive[:, :, cut], state[:, :, cut]
+        batch.motion = {"xy": xy, "alive": alive, "state": state, "track": t(d["track_track"], torch.long)}
     frame = np.nonzero(mask)[0]
     m = int(mask.sum())
     truth = {"frame": frame, "xyz": np.asarray(d["xyz"][:n])[mask].astype(np.float64),
@@ -104,7 +115,8 @@ def evaluate(model_path, path, device=None, threshold=None, extraction=None, shu
         for a in range(0, len(batch.frames), 128):
             x = (batch.frames[a:a + 128] - p.scaling.input_offset) / p.scaling.input_scale
             outs.append(p.model(x))
-    e = extract.extract(torch.cat(outs), p.scaling, p.threshold, p.extraction, p.scale)
+    e = extract.extract(torch.cat(outs), p.scaling, p.threshold, p.extraction, p.scale,
+                        layout=getattr(p.model, "layout", None))
     to = lambda v: v.detach().cpu().numpy().astype(np.float64)
     found = {"frame": to(e["frame"]).astype(np.int64), "xyz": np.c_[to(e["x"]), to(e["y"]), to(e["z_nm"])],
              "err": np.c_[to(e["x_err"]) * pixel_nm[0], to(e["y_err"]) * pixel_nm[1], to(e["z_err_nm"])]}

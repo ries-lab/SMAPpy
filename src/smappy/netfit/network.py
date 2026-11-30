@@ -58,6 +58,14 @@ neighbouring frame counts as much as it shows the same molecule, which a fixed w
 two states going on -- the recurrent form, which suits live fitting.  "Time is not a shift"
 (`docs/decode.md` §3.3): molecules do not move, so convolutions stay in space and time gets its own.
 
+**Tracks** (``track``, `docs/decode/tracks-plan.md` steps 4 - 5): channels after all the others, so
+that every reader of the outputs above is unchanged -- with ``offsets``, where this pixel's molecule was in
+the frame before and will be in the frame after, relative to where it is (dx, dy to t - 1, then to t + 1,
+pixels, ``tanh * reach_px``) and their four sigmas (pixels, sigmoid * 3 + 0.001); with ``presence``, the
+chances it was alive in the frame before and in the frame after (sigmoid); with ``state`` S > 0, S logits
+of its motion state (`motion`: still, walking, diffusing).  One slot only.  The loss reads them as more
+factors of the same mixture component (`loss.terms`).
+
 x is along the columns, y along the rows, as everywhere in SMAPpy.
 """
 from __future__ import annotations
@@ -343,7 +351,8 @@ class TwoStageUNet(nn.Module):
                  blur: bool = False, block: str = "plain", offset_range: float = 1.0, sigma_rep: bool = False,
                  slots: int = 1, time_model: str = "frame_stack", time_settings: dict | None = None,
                  channels: int = 1, photons: int = 1, aux: int = 0, two_time: str = "channel",
-                 two_fuse: str = "late", two_aux: str = "every", photon_share: bool = False, phase: bool = False):
+                 two_fuse: str = "late", two_aux: str = "every", photon_share: bool = False, phase: bool = False,
+                 track: dict | None = None):
         """``upsample_kernel``, ``pool_act``, ``out_conv`` (`UNet`), ``init`` "kaiming" (every convolution
         Kaiming-normal, fan in, as DECODE's ``init_custom``; "default" PyTorch's, about 2.4 times smaller)
         and ``p_clamp`` (p's logit clamped, DECODE: 8) are DECODE's details; ``out_scale`` the output
@@ -427,10 +436,25 @@ class TwoStageUNet(nn.Module):
         self.phase = bool(phase)
         if self.phase:
             self.heads["phase"] = Head(features, 3 * k, act)
+        tr = dict(track or {})
+        unknown = set(tr) - {"offsets", "presence", "state", "reach_px"}
+        if unknown:
+            raise ValueError(f"track: unknown {sorted(unknown)}")
+        if tr and k > 1:
+            raise ValueError("track outputs with one slot only")
+        self.track_reach = float(tr.get("reach_px", 4.0))
         self.layout = Layout(slots=k, photons=self.photons, backgrounds=self.channels, reported=self.sigma_rep,
-                             share=self.photon_share, phase=self.phase)
+                             share=self.photon_share, phase=self.phase, track_off=bool(tr.get("offsets")),
+                             track_pres=bool(tr.get("presence")), track_state=int(tr.get("state", 0)))
         if self.sigma_rep:
             self.heads["sigma_rep"] = Head(features, 3, act)
+        if self.layout.track_off:
+            self.heads["trk_off"] = Head(features, 4, act)
+            self.heads["trk_sig"] = Head(features, 4, act)
+        if self.layout.track_pres:
+            self.heads["trk_pres"] = Head(features, 2, act)
+        if self.layout.track_state:
+            self.heads["trk_state"] = Head(features, self.layout.track_state, act)
         self.fold = 2 ** max(depth_frame, depth_union)        # frames must be a multiple of this
         if init == "kaiming":
             for m in self.modules():
@@ -574,6 +598,13 @@ class TwoStageUNet(nn.Module):
         maps.append(torch.sigmoid(self.heads["bg"](u)))
         if self.sigma_rep:
             maps.append(torch.sigmoid(self.heads["sigma_rep"](u.detach())) * SIGMA_SCALE + SIGMA_FLOOR)
+        if self.layout.track_off:
+            maps += [torch.tanh(self.heads["trk_off"](u)) * self.track_reach,
+                     torch.sigmoid(self.heads["trk_sig"](u)) * SIGMA_SCALE + SIGMA_FLOOR]
+        if self.layout.track_pres:
+            maps.append(torch.sigmoid(self.heads["trk_pres"](u)))
+        if self.layout.track_state:
+            maps.append(self.heads["trk_state"](u))
         return torch.cat(maps, 1)
 
 
@@ -590,6 +621,11 @@ class Layout:
     share: bool = False
     # 4Pi: each slot ends in its phase's cos, sin and sigma (`TwoStageUNet`'s ``phase``)
     phase: bool = False
+    # tracks, after everything else (`TwoStageUNet`'s ``track``): offsets to t -+ 1 and their sigmas (8),
+    # the chances alive at t -+ 1 (2), the motion state's logits (track_state)
+    track_off: bool = False
+    track_pres: bool = False
+    track_state: int = 0
 
     @property
     def per_slot(self) -> int:
@@ -627,8 +663,23 @@ class Layout:
         return self.bg + self.backgrounds
 
     @property
-    def channels(self) -> int:
+    def trk(self) -> int:
+        """The first track channel: the offsets (dx, dy to t - 1, to t + 1), then their sigmas."""
         return self.bg + self.backgrounds + 3 * self.reported
+
+    @property
+    def trk_pres(self) -> int:
+        """The chances alive at t - 1 and t + 1."""
+        return self.trk + 8 * self.track_off
+
+    @property
+    def trk_state(self) -> int:
+        """The first motion-state logit."""
+        return self.trk_pres + 2 * self.track_pres
+
+    @property
+    def channels(self) -> int:
+        return self.trk_state + self.track_state
 
     @classmethod
     def of(cls, out, layout: Layout | None = None) -> Layout:

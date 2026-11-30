@@ -69,6 +69,9 @@ class Batch:
     origin: torch.Tensor | None = None
     # 4Pi (`fourpi.draw_batch`): each target's interference phase in the middle frame, wrapped, (b, k)
     phase: torch.Tensor | None = None
+    # moving molecules (`motion.draw_batch`): each target's track over the window -- ``xy`` (b, k, T, 2),
+    # ``alive`` and ``state`` (b, k, T), ``track`` (b, k), its molecule
+    motion: dict | None = None
 
 
 def _uniform(lo, hi, n, g, device):
@@ -167,7 +170,13 @@ def draw_batch(renderer: SplineRenderer, sim: SimulationSettings, cam: CameraMod
     """One batch of fresh samples on the renderer's device: movies of ``window + movie_windows - 1``
     frames, each cut into ``movie_windows`` windows shifted by a frame (one window a movie by default,
     every sample its own).  ``field`` (`field.FieldRecord`, with a field-dependent renderer): each movie a
-    crop of the chip, its spots drawn with their local PSF and its u, v maps in ``aux``."""
+    crop of the chip, its spots drawn with their local PSF and its u, v maps in ``aux``.  With
+    ``sim.motion``, tracked molecules move beside the blinkers (`motion.draw_batch`)."""
+    if getattr(sim, "motion", None) is not None:
+        if field is not None:
+            raise ValueError("moving molecules are not drawn with a field-dependent PSF yet")
+        from .motion import draw_batch as draw_moving
+        return draw_moving(renderer, sim, cam, batch, g)
     device = renderer.device
     T, s = sim.window, sim.frame_px
     W = max(1, int(sim.movie_windows))
