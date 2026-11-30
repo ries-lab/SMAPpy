@@ -1279,6 +1279,57 @@ class Session:
             dst.show_grouped(src.grouped)
         self.changed("layer")
 
+    # Every layer at once, in one go rather than as a link between layers.
+    # A link would be state to save, restore and hand off, and would need
+    # rules for a new layer, for the ROI manager putting the layers on a
+    # file and for one layer meant to differ; a copy needs none, and the
+    # ROI manager already moves every layer at once (`roi_tab`).
+    def bound_to_every_layer(self, source: int, column: str) -> int:
+        """Give every other layer of localizations the bound ``column`` has
+        on layer ``source`` -- the same range and inversion, or none if it
+        has none -- and, for `filenumber`, the same files.  The layers'
+        other bounds stay.  How many layers changed."""
+        layers = self.layers
+        if not 0 <= source < len(layers) or layers[source].is_image:
+            return 0
+        src = layers[source]
+        bound = src.ranges.get(column)
+        changed = 0
+        for i, dst in enumerate(layers):
+            if i == source or dst.is_image:
+                continue
+            if column == "filenumber":
+                if dst.files == src.files:
+                    continue
+                dst.set_files(src.files)
+            elif bound is None:
+                if column not in dst.ranges:
+                    continue
+                dst.remove_bound(column)
+            else:
+                if dst.ranges.get(column) == bound \
+                        and (column in dst.inverted) == (column in src.inverted):
+                    continue
+                dst.set_bound(column, *bound, invert=column in src.inverted)
+            changed += 1
+        if changed:
+            self.changed("layer")
+        return changed
+
+    def files_in_every_layer(self, files: Optional[Sequence[int]]) -> int:
+        """Every layer of localizations shows ``files`` (None: every file),
+        as the ROI manager does on a selected ROI's file.  How many layers
+        changed."""
+        wanted = None if files is None else sorted(int(n) for n in files)
+        changed = 0
+        for layer in self.layers:
+            if not layer.is_image and layer.files != wanted:
+                layer.set_files(wanted)
+                changed += 1
+        if changed:
+            self.changed("layer")
+        return changed
+
     def layer_configs(self) -> List[Dict]:
         """What each localization layer keeps and shows: bounds, grouping,
         files.  The form a chain hands its layers back in, and `Analysis/Process/Layers`

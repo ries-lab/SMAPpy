@@ -260,7 +260,11 @@ class FilterWidget(QWidget):
         self.files.itemChanged.connect(self._on_files)
         self.files.setContextMenuPolicy(Qt.CustomContextMenu)
         self.files.customContextMenuRequested.connect(self._files_menu)
-        self.files.setToolTip("tick the files this layer shows; right-click to remove a file")
+        self.files.setToolTip("tick the files this layer shows; Alt+click a file to "
+                              "show only it, in every layer; right-click for more")
+        # Alt+click: only that file, in every layer -- stepping through cells
+        # with two channels' layers in one click (`eventFilter`)
+        self.files.viewport().installEventFilter(self)
         self.files.hide()
         layout.addWidget(self.files)
         self.plot = pg.PlotWidget(background=None)
@@ -393,7 +397,35 @@ class FilterWidget(QWidget):
     def _field_menu(self, at) -> None:
         if self.session is not None:
             from .attribute_menu import show_menu
-            show_menu(self.session, self.current_field(), self.field, at)
+            show_menu(self.session, self.current_field(), self.field, at,
+                      before=self._add_every_layer_action)
+
+    def _other_layers(self) -> List[Layer]:
+        """The layers of localizations besides this one: what *every layer*
+        reaches."""
+        if self.session is None or self.layer is None:
+            return []
+        return [other for other in self.session.layers
+                if other is not self.layer and not other.is_image]
+
+    def _add_every_layer_action(self, menu: QMenu) -> None:
+        """*Copy the bound on x to every layer* -- this layer's files for the
+        file column, its removal when it has none -- in one go, not a link
+        (`Session.bound_to_every_layer`)."""
+        name = self.current_field()
+        others = self._other_layers()
+        if not name or not others:
+            return
+        if name == "filenumber":
+            text = "Show this layer's files in every layer"
+        elif name in self.layer.ranges:
+            text = f"Copy the bound on {name} to every layer"
+        elif any(name in other.ranges for other in others):
+            text = f"Remove the bound on {name} from every layer"
+        else:
+            return
+        menu.addAction(text, lambda: self.session.bound_to_every_layer(
+            self.layer_index, name))
 
     def current_field(self) -> str:
         """The column shown, without the marker a bounded field carries."""
@@ -526,13 +558,39 @@ class FilterWidget(QWidget):
 
     def _files_menu(self, pos) -> None:
         item = self.files.itemAt(pos)
-        if item is None:
-            return
-        number = item.data(Qt.UserRole)
         menu = QMenu(self)
-        menu.addAction(f"remove '{item.text()}' from the session",
-                       lambda: self.session.remove_file(number))
-        menu.exec(self.files.mapToGlobal(pos))
+        if item is not None:
+            number = item.data(Qt.UserRole)
+            menu.addAction(f"Only '{item.text()}', in every layer",
+                           lambda: self._only_file(number))
+        if self._other_layers():
+            menu.addAction("Show these files in every layer",
+                           lambda: self.session.bound_to_every_layer(
+                               self.layer_index, "filenumber"))
+        if item is not None:
+            menu.addSeparator()
+            menu.addAction(f"remove '{item.text()}' from the session",
+                           lambda: self.session.remove_file(number))
+        if not menu.isEmpty():
+            menu.exec(self.files.mapToGlobal(pos))
+
+    def _only_file(self, number: int) -> None:
+        self.session.files_in_every_layer([number])
+        self._show_files()
+        self._update_count()
+
+    def eventFilter(self, watched, event) -> bool:
+        """Alt+click on a file: only it, in every layer.  The press is taken,
+        so the tick under it does not also toggle."""
+        if watched is self.files.viewport() and self.session is not None \
+                and event.type() in (QEvent.MouseButtonPress, QEvent.MouseButtonDblClick) \
+                and event.button() == Qt.LeftButton \
+                and event.modifiers() & Qt.AltModifier:
+            item = self.files.itemAt(event.position().toPoint())
+            if item is not None:
+                self._only_file(item.data(Qt.UserRole))
+                return True
+        return super().eventFilter(watched, event)
 
     def _on_files(self) -> None:
         numbers = [self.files.item(i).data(Qt.UserRole) for i in range(self.files.count())

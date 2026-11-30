@@ -85,7 +85,7 @@ def test_the_render_tabs_lists_open_the_menu_of_the_attribute_they_show(app, mon
     from smappy.gui.render_tab import RenderTab
     asked = []
     monkeypatch.setattr(attribute_menu, "show_menu",
-                        lambda session, column, parent, at: asked.append(column))
+                        lambda session, column, parent, at, **_: asked.append(column))
     session = session_of()
     tab = RenderTab(session)
     tab.filter._select("photons")

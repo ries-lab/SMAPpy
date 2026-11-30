@@ -811,6 +811,18 @@ edit it, × to remove it, so a bound on an attribute not on show is not
 forgotten.  The status bar says how much the filters hide.  The count reads
 *shown / all*, and how many are in the ROI when one is drawn.  For `filenumber` the histogram is replaced by a
 list of the files to tick; right-click a file to remove it from the session.
+The layers choose their files each on its own, so that two layers can show
+two files; to move them together -- two channels' layers stepping from one
+cell to the next -- Alt+click a file (Option+click on a Mac) to show only it,
+in every layer, or right-click the list for *Only 'file', in every layer*
+and *Show these files in every layer*, which gives every layer this one's
+ticks.  The same for any bound: right-click the drop-down for *Copy the
+bound on x to every layer*, which sets that one bound, inverted or not, on
+every other layer of localizations and leaves their other bounds as they
+are (*Remove the bound on x from every layer* when this layer has none).
+These are one-off copies, not a link: a layer changed afterwards changes
+alone.  Selecting an ROI in the ROI manager also puts every layer on its
+file.
 Right-click the drop-down to *rename* or *remove* the attribute it shows:
 it is [Edit attributes](plugin:Analysis/Process/Edit attributes) run on
 the table, so Edit > Undo takes it back, the log keeps it, and a renamed
