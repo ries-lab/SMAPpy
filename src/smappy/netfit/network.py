@@ -441,10 +441,14 @@ class TwoStageUNet(nn.Module):
         if self.phase:
             self.heads["phase"] = Head(features, 3 * k, act)
         tr = dict(track or {})
-        unknown = set(tr) - {"offsets", "presence", "state", "reach_px", "lag2", "anchor"}
+        unknown = set(tr) - {"offsets", "presence", "state", "reach_px", "lag2", "anchor", "sigma_floor_px"}
         if unknown:
             raise ValueError(f"track: unknown {sorted(unknown)}")
         self.track_reach = float(tr.get("reach_px", 4.0))
+        # the track sigmas' floor, pixels: a still molecule's offsets are exactly 0, and with the positions'
+        # floor (0.001) the network drove their sigma there, each small error then a huge gradient -- the
+        # detached arm's detection stalled at Jaccard 0.44 and its test loss rose (2026-11-30); 0.05 px is ~6 nm
+        self.track_floor = float(tr.get("sigma_floor_px", SIGMA_FLOOR))
         self.layout = Layout(slots=k, photons=self.photons, backgrounds=self.channels, reported=self.sigma_rep,
                              share=self.photon_share, phase=self.phase, track_off=bool(tr.get("offsets")),
                              track_pres=bool(tr.get("presence")), track_state=int(tr.get("state", 0)),
@@ -609,17 +613,17 @@ class TwoStageUNet(nn.Module):
             maps.append(torch.sigmoid(self.heads["sigma_rep"](u.detach())) * SIGMA_SCALE + SIGMA_FLOOR)
         if self.layout.track_off:
             maps += [torch.tanh(self.heads["trk_off"](u)) * self.track_reach,
-                     torch.sigmoid(self.heads["trk_sig"](u)) * SIGMA_SCALE + SIGMA_FLOOR]
+                     torch.sigmoid(self.heads["trk_sig"](u)) * SIGMA_SCALE + self.track_floor]
         if self.layout.track_pres:
             maps.append(torch.sigmoid(self.heads["trk_pres"](u)))
         if self.layout.track_state:
             maps.append(self.heads["trk_state"](u))
         if self.layout.track_lag2:
             maps += [torch.tanh(self.heads["trk_off2"](u)) * 2 * self.track_reach,
-                     torch.sigmoid(self.heads["trk_sig2"](u)) * 2 * SIGMA_SCALE + SIGMA_FLOOR]
+                     torch.sigmoid(self.heads["trk_sig2"](u)) * 2 * SIGMA_SCALE + self.track_floor]
         if self.layout.track_anchor:
             maps += [torch.tanh(self.heads["trk_anc"](u)) * 2 * self.track_reach,
-                     torch.sigmoid(self.heads["trk_anc_sig"](u)) * 2 * SIGMA_SCALE + SIGMA_FLOOR]
+                     torch.sigmoid(self.heads["trk_anc_sig"](u)) * 2 * SIGMA_SCALE + self.track_floor]
         return torch.cat(maps, 1)
 
 
