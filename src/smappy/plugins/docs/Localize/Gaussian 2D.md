@@ -400,9 +400,18 @@ says; Analysis/Measure/Time Course draws any of them later.
 ### region.shapes
 To fit only part of the camera frame -- one cell of several, or everything
 but a bright bead or a dirty corner -- press *Preview* and draw on the
-frame it shows: the buttons above the figure draw a rectangle or a polygon
-to *fit in* (green) or to *leave out* (dashed red); *undo* and *clear* take
-shapes away, and *edit* takes a drawn shape back: click it, then drag its handles or its middle (a polygon by its corners; shift-drag moves it whole).  With shapes to fit in, only the candidates inside one of them
+frame it shows.  Press *fit in: rectangle* (green) or *leave out: rectangle*
+(dashed red) above the figure and drag: the shape is drawn and the button
+lets go, so a drag with no button pressed never draws one by mistake.  A
+right-click on a button chooses its shape -- rectangle, ellipse (along x and
+y) or polygon, drawn by clicking its corners and then the first one again.
+Every shape drawn stays editable: click it and drag a handle to resize it (a
+polygon's corners one by one) or its inside to move it; right-click it to
+change its shape, to fit it in or leave it out, or to delete it.  A
+right-click on empty space offers *clear all regions*; Delete removes the
+selected shape and Ctrl+Z undoes.  The Preview's panels sit side by side,
+below each other or two by two, whichever shows the frame largest in the
+window.  With shapes to fit in, only the candidates inside one of them
 are fitted; a candidate inside a shape left out never is.  The frame is
 still filtered whole, so a dynamic cutoff is set as without a region.  The
 shapes are in the frame's pixels and kept with the settings -- in the

@@ -614,8 +614,8 @@ def insitu_units(frames: np.ndarray, settings: InSituSettings, read_noise_var: f
     if settings.region is not None:
         # outside a region is a reason like any other: detection and the overlap rule still see the
         # whole frame, so a molecule inside is judged against its neighbours outside
-        from .core import in_region
-        inside = in_region(u.x_px, u.y_px, settings.region)
+        from ..drawn_region import keep
+        inside = keep(u.x_px, u.y_px, settings.region)
         u.reason = [r if r is not None or ok else "outside the region" for r, ok in zip(u.reason, inside)]
     return u, len(cands)
 

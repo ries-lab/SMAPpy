@@ -195,6 +195,10 @@ class PSFCalibrationWindow(QMainWindow):
         # the first page, always there: the stacks as recorded, the detected beads ringed on them
         self.stack_browser = StackBrowser()
         self.stack_browser.on_pick = self._select_bead
+        from ..plugins import ShapeEdit
+        self.region_edit = ShapeEdit("region.shapes", panel=0, shapes=[], on_change=self._region_drawn)
+        self.stack_browser.set_region(self.region_edit)
+        self._region_marked = set()         # beads marked out because the region leaves them out
         self.tabs.addTab(self.stack_browser, "Stacks")
         self.bead_table = QTableWidget(0, 0)
         self.bead_table.verticalHeader().setVisible(False)
@@ -365,6 +369,11 @@ class PSFCalibrationWindow(QMainWindow):
         from .fourpi_insitu import FourPiInSituSettings
         self.fourpi_insitu_form = SettingsForm(FourPiInSituSettings)
         self.fourpi_insitu_form.changed.connect(self._show_fourpi_insitu)
+        # where spots are used: drawn on the Stacks page (`gui.region_editor`), as the fitters' fit region on
+        # their Preview; the form keeps the shapes, a count and *clear*, and *use the region*
+        from ..drawn_region import RegionSettings
+        self.region_form = SettingsForm(RegionSettings)
+        self.region_form.changed.connect(self._region_form_changed)
         self.sections = {"microscope": CollapsibleSection("microscope", self.optics_form, expanded=False),
                          "model": CollapsibleSection("model", model, expanded=True),
                          "in situ": CollapsibleSection("in situ", insitu, expanded=True),
@@ -374,6 +383,7 @@ class PSFCalibrationWindow(QMainWindow):
                          "4Pi": CollapsibleSection("4Pi", self.fourpi_form, expanded=True),
                          "4Pi in situ": CollapsibleSection("4Pi in situ", self.fourpi_insitu_form, expanded=True),
                          "beads": CollapsibleSection("beads", holder, expanded=True),
+                         "region": CollapsibleSection("fit region", self.region_form, expanded=False),
                          "spline": CollapsibleSection("spline", self.spline_form, expanded=False)}
         for section in self.sections.values():
             layout.addWidget(section)
@@ -1137,7 +1147,7 @@ class PSFCalibrationWindow(QMainWindow):
         return {"beads": self.detection_form, "in situ": self.insitu_form,
                 "in situ detection": self.insitu_detection_form, "molecules": self.molecule_form,
                 "elliptical": self.elliptical_form, "4Pi": self.fourpi_form,
-                "4Pi in situ": self.fourpi_insitu_form,
+                "4Pi in situ": self.fourpi_insitu_form, "region": self.region_form,
                 "model": self.model_form, "spline": self.spline_form}[name].value()
 
     def _inputs(self) -> dict:
@@ -1153,6 +1163,7 @@ class PSFCalibrationWindow(QMainWindow):
             self._clear_pages()
         marks_of = getattr(self.method, "detected_marks", None)
         self.marks = dict(marks_of(detected)) if marks_of else {}
+        self._region_marked = set()
         self.detected = detected
         self._show_z_steps(getattr(detected, "z_steps_nm", ()))
         self._show_detected_text()
@@ -1161,6 +1172,60 @@ class PSFCalibrationWindow(QMainWindow):
         self.stack_browser.set_marks(detected.positions, sources, self._ring_states())
         self.refresh_table()
         self._update_buttons()
+
+    # ------------------------------------------------------------------ the region
+    def _region_drawn(self, shapes) -> None:
+        """Shapes drawn on the Stacks page: into the form, which the next detection reads."""
+        from ..drawn_region import normalise
+        self.region_form.set_values({"shapes": normalise(shapes)})
+        self._region_form_changed()
+
+    def _region_form_changed(self) -> None:
+        """The region changed, drawn or in the form (*clear*, *use the region*): the Stacks page shows it,
+        and beads found already are marked by it (`_mark_by_region`)."""
+        try:
+            region = self.region_form.value()
+        except ValueError:
+            return
+        if list(region.shapes) != list(self.region_edit.shapes):
+            self.region_edit.shapes[:] = list(region.shapes)
+            self.stack_browser.draw()
+        self._mark_by_region(region)
+
+    def _mark_by_region(self, region) -> None:
+        """A region drawn after *Detect beads*: the beads it leaves out marked out at once -- dashed on the
+        Stacks page, ``exclude on Calibrate`` in the table -- and let in again when it no longer does, so
+        *Calibrate* honours it without detecting again; the next detection leaves them out where they are
+        found.  A bead of a pair is out when all its rings are.  Marks set by hand are the user's: a bead
+        marked before is left as it is.  A method that marks nothing (in situ) says to detect again."""
+        if self.detected is None or self.run_result is not None or self.busy:
+            return
+        if getattr(self.method, "marks", True) is False:
+            self.found_label.setText("the region changed: Detect again to use it")
+            return
+        import numpy as np
+
+        from ..drawn_region import keep
+        beads = {}
+        for position in self.detected.positions or ():
+            _, x, y, bead = position[:4]
+            beads.setdefault(bead, []).append((x, y))
+        out = set()
+        if region.active():
+            for bead, points in beads.items():
+                xy = np.asarray(points, float)
+                if not keep(xy[:, 0], xy[:, 1], region).any():
+                    out.add(bead)
+        for bead in self._region_marked - out:
+            if self.marks.get(bead) == "exclude":
+                del self.marks[bead]
+        newly = {b for b in out - self._region_marked if b not in self.marks}
+        for bead in newly:
+            self.marks[bead] = "exclude"
+        self._region_marked = (self._region_marked & out) | newly
+        self._show_detected_text()
+        self.stack_browser.set_states(self._ring_states())
+        self.refresh_table()
 
     def _steps_wanted(self) -> bool:
         """Whether a detection should read the stacks' own z step: *z step* on auto, in a method that
@@ -1738,6 +1803,11 @@ class PSFCalibrationWindow(QMainWindow):
                 form.set(settings[name])
         if "detection" in settings:
             self.detection_forms[type(settings["detection"])].set(settings["detection"])
+            # the region a run kept with its beads' settings, an old one's box as a rectangle
+            from ..drawn_region import RegionSettings, normalise
+            shapes = normalise(getattr(settings["detection"], "region", None))
+            if shapes:
+                self.region_form.set(RegionSettings(shapes=shapes))
         self._show_optics()
 
     def _use_in_fitter(self) -> None:

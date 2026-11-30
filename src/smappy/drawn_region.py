@@ -245,6 +245,31 @@ def shifted(shapes, dx: float, dy: float) -> list:
     return out
 
 
+#: how a shape of the region is drawn: what is fitted in, what is left out
+REGION_STYLE = {"include": dict(color="#2ca02c", ls="-"),
+                "exclude": dict(color="#d62728", ls="--")}
+
+
+def draw(ax, shapes, layout=None) -> None:
+    """The region's shapes as outlines on a frame: green the parts fitted in, dashed red the parts
+    left out; on a channel layer (``layout``) their copies on the other channels too
+    (`region_copies`), thin and dotted.  The axis keeps its limits: a copy may lie beyond what the
+    panel shows."""
+    limits = ax.get_xlim(), ax.get_ylim()
+    copies = region_copies(shapes, layout) if layout is not None else []
+    for shape in normalise(shapes) + copies:
+        points = outline(shape)
+        if len(points) < 3:
+            continue
+        closed = np.vstack([points, points[:1]])
+        style = dict(REGION_STYLE.get(shape.get("kind"), REGION_STYLE["include"]))
+        if "copied_from" in shape:
+            style.update(ls=":", alpha=0.8)
+        ax.plot(closed[:, 0], closed[:, 1], lw=1.0 if "copied_from" in shape else 1.5, **style)
+    ax.set_xlim(limits[0])
+    ax.set_ylim(limits[1])
+
+
 # ------------------------------------------------------------------ channels of a split chip
 def _clip_to_rectangle(points, left, top, right, bottom) -> np.ndarray:
     """The part of polygon ``points`` (n, 2) inside the rectangle, a polygon again (Sutherland and

@@ -965,7 +965,15 @@ def collect_dual_beads(inputs, settings=None, progress=None, microscope=None):
             batches[ch].append(BeadStack(images, st.z_nm, st.source, st.axes))
     base = CalibrationSettings(**{k: v for k, v in asdict(s).items() if k in CalibrationSettings.__dataclass_fields__})
     base.min_beads = 1
-    channels = [collect_beads(batch, base, report) for batch in batches]
+    bases = [base, base]
+    if s.region is not None:
+        # the region is drawn on the frame and copied onto the other channel through the split's
+        # nominal map (no registration yet: these beads measure it); each channel's crop judged by it
+        # moved to the crop's corner (`drawn_region.channel_region`, `shifted`)
+        from ..drawn_region import channel_region, shifted
+        judged = channel_region(s.region, chip.on_camera(origins[0], tuple(shape)))
+        bases = [replace(base, region=shifted(judged, -x0, -y0)) for x0, y0, _, _ in cuts[0]]
+    channels = [collect_beads(batch, b, report) for batch, b in zip(batches, bases)]
     points = []
     from ..psf import GaussianPSF
     for ch, collection in enumerate(channels):

@@ -75,12 +75,13 @@ class CalibrationSettings:
                                             unit="ADU", advanced=True,
                                             help="auto: the integer type's "
                                                  "maximum")
-    # Not in the window yet: a script's, for one channel of a split chip
-    # calibrated as a single channel (M2's 665LP stacks, October 2026)
-    region: Optional[tuple] = param(None, label="region", hidden=True,
-                                    help="(x, y, width, height) in the "
-                                         "stack's pixels: only beads found "
-                                         "inside are used")
+    # The window's region, drawn on its Stacks page and set here by `psf_run.inputs`
+    # (`drawn_region`: shapes to fit in and to leave out); a script's
+    # ``(x, y, width, height)`` box still means one rectangle to fit in (M2's
+    # 665LP stacks, one channel of a split chip, October 2026)
+    region: Optional[object] = param(None, label="region", hidden=True,
+                                     help="shapes in the stack's pixels, or (x, y, width, "
+                                          "height): only beads found inside are used")
 
     @property
     def padding_px(self) -> int:
@@ -346,17 +347,18 @@ def find_peaks(images, settings):
     hidden = merged_neighbours(projection, yx, settings)
     region = getattr(settings, "region", None)
     if region is not None:
-        inside = in_region(yx[:, 1], yx[:, 0], region)
+        from ..drawn_region import keep
+        inside = keep(yx[:, 1], yx[:, 0], region)
         yx, hidden = yx[inside], [h for h, keep in zip(hidden, inside) if keep]
     heights = filtered[yx[:, 0], yx[:, 1]] - background if len(yx) else np.zeros(0)
     return yx, projection, heights, hidden
 
 
 def in_region(x, y, region) -> np.ndarray:
-    """Which of the pixels (x, y) lie in ``region``, (x0, y0, width, height) in the image's pixels."""
-    x0, y0, w, h = region
-    x, y = np.asarray(x), np.asarray(y)
-    return (x >= x0) & (x < x0 + w) & (y >= y0) & (y < y0 + h)
+    """Which of the pixels (x, y) lie in ``region``: shapes (`drawn_region`), or an (x0, y0, width,
+    height) box in the image's pixels."""
+    from ..drawn_region import keep
+    return keep(x, y, region)
 
 
 def measure_peaks(images, yx, settings, saturation=None, heights=None, merged=None):

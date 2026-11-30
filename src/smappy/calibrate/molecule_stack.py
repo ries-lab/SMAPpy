@@ -128,6 +128,9 @@ class MoleculeStackSettings:
     max_masked: float = param(0.25, label="masked at most", min=0.0, max=1.0, hidden=True,
                               help="the fraction of a region a neighbour's mask may cover")
     seed: int = param(0, label="seed", hidden=True, help="the random draws' seed")
+    # the window's drawn region (`drawn_region`), set by `psf_run.inputs`; *region* above is a molecule's box
+    drawn_region: Optional[object] = param(None, label="drawn region", hidden=True,
+                                           help="shapes in the files' pixels: only molecules found inside are used")
 
     def region(self, pixel_size_nm) -> int:
         """*region* in pixels: as set, else `REGION_NM` of the sample; odd."""
@@ -673,6 +676,10 @@ def molecule_rois(paths, settings: MoleculeStackSettings | None = None, camera=N
         f = read_file(path, camera, s)
         d_frame = (f.z_um - curve.focus_um[k]) * 1000
         cands = detect(f.frames, d_frame, curve, radius, s.significance)
+        if s.drawn_region is not None:
+            from ..drawn_region import keep
+            inside = keep(cands["x"], cands["y"], s.drawn_region)
+            cands = {n: v[inside] for n, v in cands.items()}
         candidates += len(cands["frame"])
         m = measure(f.frames, cands, d_frame, curve, roi)
         state, masks = select(m, s, roi)

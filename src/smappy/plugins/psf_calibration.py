@@ -29,6 +29,7 @@ from ..calibrate.insitu import InSituSettings
 from ..calibrate.insitu_run import InSituModelSettings
 from ..calibrate.molecule_stack import MoleculeStackSettings
 from ..calibrate.pupil import BeadSettings, OpticsSettings, RunSettings, SplineSettings
+from ..drawn_region import RegionSettings
 from . import Context, FormState, Notice, Plot, Plugin, Result, param, register
 
 #: the methods by key, as `calibrate.psf_methods.METHODS` has them; the sample follows from the method
@@ -70,12 +71,15 @@ class PSFCalibrationSettings:
     fourpi: FourPiBeadSettings = param(default_factory=FourPiBeadSettings, label="4Pi", collapsed=True)
     fourpi_insitu: FourPiInSituSettings = param(default_factory=FourPiInSituSettings, label="4Pi in situ",
                                                 collapsed=True)
+    # where in the stacks spots are used: drawn on the window's Stacks page, as the fitters' fit region on
+    # their Preview (`drawn_region`); every method's spot finding honours it (`psf_run.with_region`)
+    region: RegionSettings = param(default_factory=RegionSettings, label="fit region", collapsed=True)
 
 
 #: `psf_run.inputs`' names for the parts, against the settings' fields
 PARTS = {"run": "run", "microscope": "microscope", "model": "model", "spline": "spline", "beads": "beads",
          "in situ": "in_situ", "in situ detection": "in_situ_detection", "molecules": "molecules",
-         "elliptical": "elliptical", "4Pi": "fourpi", "4Pi in situ": "fourpi_insitu"}
+         "elliptical": "elliptical", "4Pi": "fourpi", "4Pi in situ": "fourpi_insitu", "region": "region"}
 
 
 def stack_paths(stacks: str, subdirectories: bool = True) -> List[str]:

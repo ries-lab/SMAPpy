@@ -132,14 +132,26 @@ def dual_molecule_rois(paths, settings: MoleculeStackSettings | None = None, cam
     curves = [width_curve(spots[c], zs, [inside_circle(p["x"], p["y"], (h, w), radius[c]) for p in spots[c]],
                           s.psf_shape) for c, (_, _, w, h) in enumerate(rects)]
     parts, sweep_base, candidates, sources = [], 0, 0, []
+    judged = None
     for k, path in enumerate(paths):
         tell({"message": f"finding molecules: file {k + 1} of {len(paths)}", "fraction": 0.4 + 0.6 * k / len(paths)})
         f = read_file(path, camera, s)
+        if s.drawn_region is not None and judged is None:
+            # the region drawn on the frame, copied onto the other half through the registration
+            # (`drawn_region.channel_region`); each half's spots judged on the frame
+            from ..drawn_region import channel_region
+            judged = channel_region(s.drawn_region, transform.layout().on_camera(
+                origin, tuple(f.frames.shape[-2:]), cut_into=True))
         found = []
         for c, (x, y, w, h) in enumerate(rects):
             d = (f.z_um - curves[c].focus_um[k]) * 1000
             cands = detect(f.frames[:, y:y + h, x:x + w], d, curves[c], radius[c], s.significance)
-            found.append({"frame": cands["frame"], "x": cands["x"] + x, "y": cands["y"] + y})
+            spots = {"frame": cands["frame"], "x": cands["x"] + x, "y": cands["y"] + y}
+            if judged is not None:
+                from ..drawn_region import keep
+                inside = keep(spots["x"], spots["y"], judged)
+                spots = {n: v[inside] for n, v in spots.items()}
+            found.append(spots)
         main_xy, sec_xy, frame = _pairs(found[0], found[1], transform, origin, len(f.frames))
         candidates += len(frame)
         d_frames = [(f.z_um - curves[c].focus_um[k]) * 1000 for c in range(2)]

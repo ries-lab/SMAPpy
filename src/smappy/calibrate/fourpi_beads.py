@@ -310,6 +310,10 @@ class FourPiBeadSettings:
     channels: FourPiChannelsSettings = param(default_factory=FourPiChannelsSettings, label="channels")
     registration: ScanRegistrationSettings = param(default_factory=ScanRegistrationSettings,
                                                    label="registration", collapsed=True)
+    # the window's drawn region (`drawn_region`), set by `psf_run.inputs`: on the scan's frame, copied onto
+    # every channel through the maps
+    region: Optional[object] = param(None, label="region", hidden=True,
+                                     help="shapes in the scans' frame pixels: only beads found inside are used")
     z_step_nm: float = param(0.0, label="z step", unit="nm", min=0.0,
                              help="the stage's step between slices; 0: from the scan's own record")
     mirror_steps: str = param("2, 0, -2", label="mirror steps", unit="rad",
@@ -475,8 +479,12 @@ def scan_beads(paths, settings: FourPiBeadSettings, camera, progress=None):
         C, J, M, H, W = stack.shape
         if M != steps:
             raise ValueError("the scans' mirror steps differ")
-        for p0 in isolated(bead_positions(projections[k][0], threshold=settings.threshold),
-                           settings.min_distance_px or settings.roi_size):
+        found = bead_positions(projections[k][0], threshold=settings.threshold)
+        if settings.region is not None and len(found):
+            from ..drawn_region import keep
+            found = np.asarray(found)[keep(np.asarray(found)[:, 0], np.asarray(found)[:, 1], settings.region,
+                                           layout, 0)]
+        for p0 in isolated(found, settings.min_distance_px or settings.roi_size):
             exact = [np.asarray(p0, float) if c == 0 else layout.to_channel(c, [p0])[0] for c in range(C)]
             centres = [np.rint(e).astype(int) for e in exact]
             if any(not (half <= cx < W - half and half <= cy < H - half) for cx, cy in centres):

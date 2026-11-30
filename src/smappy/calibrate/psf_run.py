@@ -86,6 +86,7 @@ def inputs(method, dual: bool, paths, part: Callable[[str], Any]) -> dict:
         out["fourpi"] = part("4Pi")
     if method.sections.get("4Pi in situ", False):
         out["fourpi_insitu"] = part("4Pi in situ")
+    with_region(out, _region_part(part))
     optics = part("microscope")
     if paths:
         # the camera every run takes, chosen and typed values included.  Incomplete, the method
@@ -107,6 +108,40 @@ def inputs(method, dual: bool, paths, part: Callable[[str], Any]) -> dict:
                              + (f"{scope} does not give it for these stacks" if scope else
                                 "no microscope in the database recognises these stacks"))
     return out
+
+
+def _region_part(part):
+    """The *region* part, or None where the caller has none (an older plugin's settings)."""
+    try:
+        return part("region")
+    except (KeyError, AttributeError):
+        return None
+
+
+#: the field each method's settings take the drawn region in: the molecules' *region* is a box's size
+REGION_FIELDS = ("drawn_region", "region")
+
+
+def with_region(inputs: dict, region) -> dict:
+    """The one region the window draws (`drawn_region.RegionSettings`) handed to every part a method
+    finds its spots with -- the beads', in situ's, the molecules', 4Pi's -- in the field it reads it from,
+    so each method's spot finder asks it (`drawn_region.keep`) and nothing else carries it.  ``inputs``
+    changed in place; a region off or empty sets nothing, so a script's own ``region`` stays."""
+    from dataclasses import fields, is_dataclass, replace
+
+    from ..drawn_region import RegionSettings
+    inputs["region"] = region
+    if not isinstance(region, RegionSettings) or not region.active():
+        return inputs
+    for key in ("detection", "molecules", "fourpi"):
+        value = inputs.get(key)
+        if value is None or not is_dataclass(value):
+            continue
+        names = {f.name for f in fields(value)}
+        name = next((n for n in REGION_FIELDS if n in names), None)
+        if name is not None:
+            inputs[key] = replace(value, **{name: list(region.shapes)})
+    return inputs
 
 
 def calibrate(method, dual: bool, paths, inputs: dict, progress=None, cancel=None) -> Run:

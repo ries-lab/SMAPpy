@@ -68,6 +68,7 @@ class RegionEditor(QWidget):
         self._drag = None                     # what the mouse holds: ("new"|"move"|"box"|"vertex", ...)
         self._polygon = []                    # corners of a polygon being drawn
         self._overlay = []                    # artists of the selection and the shape being drawn
+        self._known = None                    # the last region attached, whose history this is
         row = QHBoxLayout(self)
         row.setContentsMargins(4, 2, 4, 2)
         self.buttons = {}
@@ -148,9 +149,10 @@ class RegionEditor(QWidget):
     def attach(self, edit, figure) -> None:
         """Draw on ``edit``'s panel of ``figure`` (just drawn), or show nothing when there is no
         edit.  The armed button, the selection and the history stay over a figure drawn again."""
-        if edit is not self.edit:
+        if edit is not None and edit is not self._known:     # another region: its own history
             self.history = []
             self.selected = None
+            self._known = edit
         self.edit = edit
         axes = list(figure.axes) if figure is not None else []
         self.ax = axes[edit.panel] if edit is not None and edit.panel < len(axes) else None

@@ -86,6 +86,13 @@ class StackBrowser(QWidget):
         self.title.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.title.setTextInteractionFlags(Qt.TextSelectableByMouse)
         layout.addWidget(self.title)
+        # the region the beads are found in, drawn on the plane as the fitters' Preview takes its fit
+        # region (`gui.region_editor`): its two buttons above the plane, its shapes live on it
+        from ..gui.region_editor import RegionEditor
+        self.region_editor = RegionEditor(self.canvas, self.draw, self)
+        self.region = None                   # a `ShapeEdit` the window set (`set_region`), or None
+        self.region_layout = None            # a split chip's channels: the region's copies drawn too
+        layout.addWidget(self.region_editor)
         layout.addWidget(self.canvas, 1)
 
         def row(caption, tooltip):
@@ -210,8 +217,28 @@ class StackBrowser(QWidget):
         return None if self.sources else (acquisition if k == 0 else None)
 
     # ------------------------------------------------------------- drawing
+    def set_region(self, edit, layout=None) -> None:
+        """Take the region drawn on the planes: ``edit`` a `ShapeEdit` whose ``shapes`` the window keeps
+        and whose ``on_change`` it is told by; ``layout`` a split chip's channels, whose copies of the
+        region are drawn thin.  None: no region is drawn here."""
+        self.region, self.region_layout = edit, layout
+        self.draw()
+
+    def _draw_region(self) -> None:
+        """The region on the plane just drawn, and the editor on its axis."""
+        if self.region is None or not self.figure.axes:
+            self.region_editor.attach(None, None)
+            return
+        from ..drawn_region import draw
+        try:
+            draw(self.figure.axes[0], self.region.shapes, self.region_layout)
+        except Exception as error:                   # a layout that does not fit these planes
+            print(f"the region could not be drawn: {error}")
+        self.region_editor.attach(self.region, self.figure)
+
     def draw(self) -> None:
         self.figure.clear()
+        self.region_editor.attach(None, None)
         if not self.acquisitions:
             self.title.setText("add bead stacks: they are shown here")
             self.canvas.draw_idle()
@@ -272,6 +299,7 @@ class StackBrowser(QWidget):
         found = len({p[3] for p in here})
         self.title.setText(f"{self.acquisitions[a]}" + (f" - stack {k + 1}/{len(stacks)}" if len(stacks) > 1 else "")
                            + (f" - {found} beads ringed" if self.positions else ""))
+        self._draw_region()
         self.canvas.draw_idle()
 
     def _stack_range(self, path: str, k: int, images) -> tuple:
@@ -350,6 +378,7 @@ class StackBrowser(QWidget):
         self.title.setText(f"{path} - {len(here)} molecules ringed on this frame; "
                            f"{len(found)} frames with molecules" if found
                            else f"{path} - every frame: Detect molecules shows the frames they are on")
+        self._draw_region()
         self.canvas.draw_idle()
 
     def _picked(self, event) -> None:

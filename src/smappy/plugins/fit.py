@@ -23,8 +23,9 @@ import numpy as np
 
 # the region's shapes, the test and the copies onto a split chip's other channels are one module's,
 # the PSF calibration's region too (`drawn_region`); kept importable from here
-from ..drawn_region import (RegionSettings, _clip_to_rectangle, channel_masks,  # noqa: F401
-                            channel_region, in_region, outline, region_copies)
+from ..drawn_region import (REGION_STYLE, RegionSettings, _clip_to_rectangle,  # noqa: F401
+                            channel_masks, channel_region, in_region, outline, region_copies)
+from ..drawn_region import draw as draw_region  # noqa: F401
 from ..figure_layout import arrange, best_grid
 from ..detect import AbsoluteCutoff, DoGFilter, DynamicCutoff, GaussFilter, PeakFinder
 from ..io import embedded
@@ -276,31 +277,6 @@ class ChannelRegionFinder(RegionFinder):
         if self._mask is None:
             self._mask = channel_masks(self.shapes, self.layout)[self.channel]
         return self._mask
-
-
-#: how a shape of the region is drawn: what is fitted in, what is left out
-REGION_STYLE = {"include": dict(color="#2ca02c", ls="-"),
-                "exclude": dict(color="#d62728", ls="--")}
-
-
-def draw_region(ax, shapes, layout=None) -> None:
-    """The region's shapes as outlines on a frame: green the parts fitted
-    in, dashed red the parts left out; on a channel layer (``layout``) their
-    copies on the other channels too (`region_copies`), thin and dotted.  The
-    axis keeps its limits: a copy may lie beyond what the panel shows."""
-    limits = ax.get_xlim(), ax.get_ylim()
-    copies = region_copies(shapes, layout) if layout is not None else []
-    for shape in list(shapes or ()) + copies:
-        points = outline(shape)
-        if len(points) < 3:
-            continue
-        closed = np.vstack([points, points[:1]])
-        style = dict(REGION_STYLE.get(shape.get("kind"), REGION_STYLE["include"]))
-        if "copied_from" in shape:
-            style.update(ls=":", alpha=0.8)
-        ax.plot(closed[:, 0], closed[:, 1], lw=1.0 if "copied_from" in shape else 1.5, **style)
-    ax.set_xlim(limits[0])
-    ax.set_ylim(limits[1])
 
 
 @dataclass
