@@ -2383,18 +2383,22 @@ class ROIManagerWindow(QMainWindow):
         if keywords:
             menu.addSeparator()
         for name, keyword in keywords:
-            sub = menu.addMenu(f"{name}: {keyword}")
-            sub.addAction("Use only these",
-                          lambda n=name, k=keyword: self.use_keyword(n, k, "only"))
-            sub.addAction("Use these too",
-                          lambda n=name, k=keyword: self.use_keyword(n, k, "also"))
-            sub.addAction("Don't use these",
-                          lambda n=name, k=keyword: self.use_keyword(n, k, "not"))
-            sub.addAction("Select these", lambda n=name, k=keyword: self.select_keyword(n, k))
-            sub.addSeparator()
-            sub.addAction(f"Sort by {name}", lambda n=name: self.sort_by_list(n, False))
-            sub.addAction(f"Sort by {name}, reversed",
-                          lambda n=name: self.sort_by_list(n, True))
+            self.keyword_menu(name, keyword, menu.addMenu(f"{name}: {keyword}"))
+        return menu
+
+    def keyword_menu(self, name: str, keyword: str, menu=None):
+        """What can be done with the ROIs of one keyword: sort them first,
+        use or select them.  The list's row menu, the header's and the
+        keyword buttons' right click (`roi_annotate`) all show this."""
+        from PySide6.QtWidgets import QMenu
+        menu = QMenu(self) if menu is None else menu
+        menu.addAction(f"Sort {keyword} first",
+                       lambda: self.sort_keyword_first(name, keyword))
+        menu.addSeparator()
+        menu.addAction("Use only these", lambda: self.use_keyword(name, keyword, "only"))
+        menu.addAction("Use these too", lambda: self.use_keyword(name, keyword, "also"))
+        menu.addAction("Don't use these", lambda: self.use_keyword(name, keyword, "not"))
+        menu.addAction("Select these", lambda: self.select_keyword(name, keyword))
         return menu
 
     def _header_menu(self, position) -> None:
@@ -2406,10 +2410,14 @@ class ROIManagerWindow(QMainWindow):
         way, or back to the numbers; built but not shown."""
         from PySide6.QtWidgets import QMenu
         menu = QMenu(self)
-        for name in self.project.annotation_lists:
-            menu.addAction(f"Sort by {name}", lambda n=name: self.sort_by_list(n, False))
-            menu.addAction(f"Sort by {name}, reversed",
-                           lambda n=name: self.sort_by_list(n, True))
+        for name, words in self.project.annotation_lists.items():
+            sub = menu.addMenu(f"Sort by {name}")
+            for word in words:
+                sub.addAction(f"{word} first",
+                              lambda n=name, w=word: self.sort_keyword_first(n, w))
+            sub.addSeparator()
+            sub.addAction("in the list's order", lambda n=name: self.sort_by_list(n, False))
+            sub.addAction("reversed", lambda n=name: self.sort_by_list(n, True))
         if self.project.annotation_lists:
             menu.addSeparator()
         menu.addAction("Order by number", self.unsort)
@@ -2478,6 +2486,19 @@ class ROIManagerWindow(QMainWindow):
         self._sorted_column = None
         self._fill_table()
         self.changed.emit()
+
+    def sort_keyword_first(self, name: str, keyword: str) -> None:
+        """Order the list with this keyword's ROIs first
+        (`ROIProject.sort_first`), and select the first of them, so Down
+        steps through them."""
+        order = self.project.sort_first(name, keyword)
+        self._sorted_column = None
+        self._fill_table()
+        self.changed.emit()
+        first = next((i for i in order if i in self.rows.row_of
+                      and self.project.rois[i].annotations.get(name) == keyword), None)
+        if first is not None:
+            self.select(first)
 
     def _label(self, what: str, ids) -> str:
         """An undo step's name: *Exclude ROI 4*, or *Exclude 12 ROIs*."""

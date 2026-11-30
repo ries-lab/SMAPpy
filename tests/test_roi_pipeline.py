@@ -699,14 +699,19 @@ def test_the_lists_menu_uses_selects_and_sorts_by_a_keyword_in_one_undo_step(app
     # the menus: the clicked ROI's keyword, and every list
     texts = lambda menu: [(x.text(), [y.text() for y in x.menu().actions()]
                            if x.menu() else None) for x in menu.actions()]
-    assert ("quality: good", ["Use only these", "Use these too", "Don't use these",
-                              "Select these", "", "Sort by quality",
-                              "Sort by quality, reversed"]) in texts(
+    assert ("quality: good", ["Sort good first", "", "Use only these", "Use these too",
+                              "Don't use these", "Select these"]) in texts(
         window.list_menu([rois[1].id], rois[1].id))
     assert not any(t.startswith("quality") for t, _ in texts(
         window.list_menu([rois[2].id], rois[2].id)))
-    assert [t for t, _ in texts(window.header_menu())] == [
-        "Sort by quality", "Sort by quality, reversed", "", "Order by number"]
+    assert texts(window.header_menu()) == [
+        ("Sort by quality", ["good first", "bad first", "", "in the list's order",
+                             "reversed"]),
+        ("", None), ("Order by number", None)]
+    # the keyword buttons' right click is the same menu
+    assert [a.text() for a in window.keyword_menu("quality", "bad").actions()] == [
+        "Sort bad first", "", "Use only these", "Use these too", "Don't use these",
+        "Select these"]
 
     window.use_keyword("quality", "good", "only")    # every other ROI off
     assert used() == [False, True, False, True, False, False]
@@ -728,6 +733,13 @@ def test_the_lists_menu_uses_selects_and_sorts_by_a_keyword_in_one_undo_step(app
     assert window.rows.ids == [rois[i].id for i in (1, 3, 0, 4, 2, 5)]
     window.sort_by_list("quality", True)
     assert window.rows.ids == [rois[i].id for i in (0, 4, 1, 3, 2, 5)]
+    # one keyword first, whatever its place in the list; the first selected,
+    # so Down steps through them
+    window.sort_keyword_first("quality", "bad")
+    assert window.rows.ids == [rois[i].id for i in (0, 4, 1, 3, 2, 5)]
+    assert window.active == rois[0].id
+    window.sort_keyword_first("quality", "good")
+    assert window.rows.ids == [rois[i].id for i in (1, 3, 0, 4, 2, 5)]
     window.unsort()
     assert window.rows.ids == [r.id for r in rois]
     window.close()

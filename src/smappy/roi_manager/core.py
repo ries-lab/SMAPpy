@@ -2076,6 +2076,19 @@ class ROIProject:
         self.order = sort_ids(self.sort_rows(), keys, self.annotation_lists, numbers)
         return list(self.order)
 
+    def sort_first(self, name: str, keyword: str) -> List[str]:
+        """Order the ROIs with ``keyword`` of list ``name`` first, then the
+        list's other keywords in its order, then those without one.  The
+        plain sort by a list puts its first keyword first, which -- 704
+        *single* of 746 -- moved nothing one could see."""
+        from .order import sort_ids
+        words = list(self.annotation_lists.get(name, []))
+        lists = {**self.annotation_lists,
+                 name: [keyword] + [w for w in words if w != keyword]}
+        numbers = {i: r.number for i, r in self.rois.items()}
+        self.order = sort_ids(self.sort_rows(), [(name, False)], lists, numbers)
+        return list(self.order)
+
     def unsort(self) -> None:
         self.order = []
 

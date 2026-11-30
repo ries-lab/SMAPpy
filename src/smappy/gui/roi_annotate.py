@@ -158,6 +158,11 @@ class AnnotationPanel(QWidget):
                 button.setMinimumWidth(button.fontMetrics().horizontalAdvance(button.text()) + 12)
                 button.clicked.connect(lambda on, i=r, w=keyword:
                                        self.choose(i, w if on else None))
+                # a right click: this keyword's ROIs first, used or selected
+                button.setContextMenuPolicy(Qt.CustomContextMenu)
+                button.customContextMenuRequested.connect(
+                    lambda at, b=button, n=name, w=keyword:
+                    self.window.keyword_menu(n, w).exec(b.mapToGlobal(at)))
                 self.grid.addWidget(button, r, k + 1)
                 row.append(button)
             self.titles.append(title)
