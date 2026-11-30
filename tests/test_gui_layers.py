@@ -356,3 +356,110 @@ def test_a_bounded_field_without_a_quick_button_gets_one_until_the_bound_goes(ap
     tab.filter._on_bound_link(f"remove:{name}")
     assert name not in tab.filter.quick
     assert "photons" in tab.filter.quick          # the usual ones stay
+
+
+def two_files_together():
+    """Two files in one table, every layer showing both."""
+    session = Session()
+    session.add_file(table(0), FileInfo("a.hdf5", "/a.hdf5", "smappy"))
+    session.add_file(table(1), FileInfo("b.hdf5", "/b.hdf5", "smappy"), append=True)
+    return session
+
+
+def test_one_bound_goes_to_every_other_layer_and_their_other_bounds_stay():
+    """*Copy the bound on x to every layer*: that bound, inverted as it is,
+    on each other layer of localizations; not a link, and not their filters."""
+    session = two_files_together()
+    session.add_layer(like=0)
+    session.add_layer(like=0)
+    first, second, third = session.layers
+    first.set_bound("photons", 200.0, 800.0, invert=True)
+    second.set_bound("xy_err_nm", None, 20.0)
+    third.set_bound("photons", 300.0, None)
+
+    assert session.bound_to_every_layer(0, "photons") == 2
+    for layer in (second, third):
+        assert layer.ranges["photons"] == (200.0, 800.0)
+        assert "photons" in layer.inverted
+    assert second.ranges["xy_err_nm"] == (None, 20.0)
+    assert session.bound_to_every_layer(0, "photons") == 0   # nothing left to do
+
+    # a bound this layer does not have is taken off the others
+    first.remove_bound("photons")
+    assert session.bound_to_every_layer(0, "photons") == 2
+    assert all("photons" not in layer.ranges for layer in session.layers)
+
+    first.set_bound("photons", 250.0, None)        # a copy, not a link
+    assert "photons" not in second.ranges
+
+
+def test_the_files_of_one_layer_or_one_file_go_to_every_layer_of_localizations():
+    session = two_files_together()
+    session.add_layer(like=0)
+    from smappy.images import ImageData
+    image = session.add_image(ImageData(np.ones((5, 5), np.float32), 100.0))
+    seen = []
+    session.on_change(seen.append)
+    first, second = (layer for layer in session.layers if not layer.is_image)
+
+    first.set_files([0, 1])
+    second.set_files([0])
+    assert session.bound_to_every_layer(0, "filenumber") == 1
+    assert second.files == [0, 1]
+    assert "layer" in seen
+
+    assert session.files_in_every_layer([1]) == 2
+    assert first.files == second.files == [1]
+    assert image.is_image                           # and image layers have no files
+    assert session.files_in_every_layer(None) == 2
+    assert first.files is None
+
+
+def test_alt_click_on_a_file_shows_only_it_in_every_layer_without_ticking_it(app):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    from smappy.gui.render_tab import RenderTab
+    session = two_files_together()
+    session.add_layer(like=0)
+    for layer in session.layers:
+        layer.set_files([0, 1])
+    tab = RenderTab(session)
+    tab.resize(400, 900)
+    tab.show()
+    tab.filter._select("filenumber")
+    files = tab.filter.files
+    assert files.isVisible() and files.count() == 2
+    second = files.item(1)
+    QTest.mouseClick(files.viewport(), Qt.LeftButton, Qt.AltModifier,
+                     files.visualItemRect(second).center())
+    assert [layer.files for layer in session.layers] == [[1], [1]]
+    ticks = [files.item(i).checkState() for i in range(files.count())]
+    assert ticks == [Qt.Unchecked, Qt.Checked]
+    tab.close()
+
+
+def test_the_attribute_menu_offers_the_bound_to_every_layer_only_with_another_layer(app):
+    from PySide6.QtWidgets import QMenu
+
+    from smappy.gui.render_tab import RenderTab
+    session = two_files_together()
+    tab = RenderTab(session)
+
+    def offered():
+        menu = QMenu()
+        tab.filter._add_every_layer_action(menu)
+        return [a.text() for a in menu.actions()], menu
+
+    tab.filter._select("photons")
+    tab.filter._apply(200.0, None)
+    assert offered()[0] == []                       # one layer: nowhere to copy to
+    session.add_layer(like=0)
+    session.layers[1].remove_bound("photons")
+    texts, menu = offered()
+    assert texts == ["Copy the bound on photons to every layer"]
+    menu.actions()[0].trigger()
+    assert session.layers[1].ranges["photons"] == (200.0, None)
+
+    tab.filter._select("filenumber")
+    assert offered()[0] == ["Show this layer's files in every layer"]

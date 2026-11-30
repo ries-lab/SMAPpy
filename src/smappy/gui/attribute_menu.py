@@ -14,7 +14,7 @@ in the tooltip, rather than left out: the menu says why, not nothing.
 """
 from __future__ import annotations
 
-from typing import Optional
+from typing import Callable, Optional
 
 from PySide6.QtWidgets import QInputDialog, QMenu, QMessageBox, QWidget
 
@@ -44,9 +44,14 @@ def add_actions(menu: QMenu, session: Session, column: Optional[str],
     remove.triggered.connect(lambda: remove_attribute(session, column, parent))
 
 
-def show_menu(session: Session, column: Optional[str], parent: QWidget, at) -> None:
-    """The menu of ``column`` alone, at ``at`` in ``parent``'s coordinates."""
+def show_menu(session: Session, column: Optional[str], parent: QWidget, at,
+              before: Optional[Callable[[QMenu], None]] = None) -> None:
+    """The menu of ``column``, at ``at`` in ``parent``'s coordinates;
+    ``before(menu)`` puts the caller's own actions first (the filter's
+    *Copy the bound to every layer*)."""
     menu = QMenu(parent)
+    if before is not None:
+        before(menu)
     add_actions(menu, session, column, parent)
     if not menu.isEmpty():
         menu.exec(parent.mapToGlobal(at))
