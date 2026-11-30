@@ -51,15 +51,16 @@ for two_d in (False, True):
                   f"{fmt(r['assoc_all'],3)} / {fmt(r['assoc_moving'],3)} / {fmt(r['assoc_pairs'],3)} | "
                   f"{fmt(r.get('offset_rmse_nm_moving'),1)} / {fmt(r.get('offset_rmse_nm_still'),1)} | "
                   f"{fmt(r.get('state_accuracy'),3)} |")
-    print("\n| job | movie J | link precision / recall (nearest) | encounters | link precision / recall (offsets) | encounters |")
+    print("\n| job | movie J | nearest 2.5 px: P / R (enc. P / R) | nearest 0.75 px | offsets | sigma-gated offsets |")
     print("|---|---|---|---|---|---|")
     for j in js:
         r = load(j, "movie.json")
         if r is None:
             continue
-        nn, of = r.get("nearest", {}), r.get("offsets")
-        cell = lambda m: f"{m['link_precision']:.3f} / {m['link_recall']:.3f} | {m['encounter_precision']:.3f} / {m['encounter_recall']:.3f}" if m else "- | -"
-        print(f"| {j} | {r['jaccard']:.3f} | {cell(nn)} | {cell(of)} |")
+        cell = lambda m: (f"{m['link_precision']:.3f} / {m['link_recall']:.3f} ({m['encounter_precision']:.3f} / "
+                          f"{m['encounter_recall']:.3f})") if m else "-"
+        print(f"| {j} | {r['jaccard']:.3f} | {cell(r.get('nearest'))} | {cell(r.get('nearest@0.75'))} | "
+              f"{cell(r.get('offsets'))} | {cell(r.get('gated'))} |")
     pj = [j for j in js if load(j, f"pairs_{sets[0]}.json")]
     if pj:
         print(f"\n| job | static pairs on {sets[0]}: both 0-100 / 100-200 / 200-300 | singles split | pixel_mod |")

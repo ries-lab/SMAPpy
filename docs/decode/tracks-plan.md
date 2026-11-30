@@ -314,3 +314,26 @@ In 2D the moving training data more than halve the walkers' error and cost the s
 Jaccard: the strongest result of the night so far, and with no new output at all.  **Dd2** (3D, detached,
 the floor) learnt detection as B did (Jaccard 0.618 at the last epoch against B's 0.63): the floor was the
 detached arm's problem.
+
+**Arm Dd2** (3D; offsets, presence, state, lag 2, anchor; detached; floor 0.05 px), beside B:
+
+| 3D | B | Dd2 |
+|---|---|---|
+| Jaccard B7 / M7 / X7 | 0.547 / 0.629 / 0.625 | 0.542 / 0.619 / 0.615 |
+| lateral RMSE nm, M7: still / walking / diffusing | 56 / 67 / 67 | 57 / 65 / 68 |
+| close moving pairs found both, M7 | 21 / 29 / 38 % | 19 / 27 / 36 % |
+| association to t - 1, M7: moving / in close pairs | 0.93 / 0.88 | 0.96 / 0.92 |
+| offsets' RMSE: moving / still; state accuracy | - | 61 / 13 nm; 0.89 |
+
+* The track outputs now cost little detection (-0.01) and cut the association errors in close pairs by a
+  third (12 -> 8 %).  The state is right for 89 %: a diffuser is mostly read as still (6243 of 14163 in M7)
+  -- its 7-frame window cannot tell slow diffusion from stillness, as the plan expected.
+* **On the movies the offsets do not link better than a well-chosen gate.**  Linking by nearest neighbour
+  within 2.5 px: precision 0.912, recall 0.960; by the offsets 0.913 / 0.964; by the offsets within 3 of
+  their predicted sigmas 0.958 / 0.867 -- and by nearest neighbour within 0.75 px 0.957 / 0.863, the same.
+  Counting only detections within 60 nm of their molecule (matching noise out): 0.956 nearest, 0.958 offsets,
+  0.985 sigma-gated.  At these speeds (walkers <= 1.5 px a frame, spacing larger) the links are limited by
+  detection -- a partner missing at t - 1 -- not by where the molecule went, and a tight gate handles that
+  as the sigmas do.  The offsets should matter where molecules move further than they are apart: **Dd2fg**
+  (2D, walkers 0.5 - 3 px a frame, diffusion to 2 px) is queued to test that.
+
