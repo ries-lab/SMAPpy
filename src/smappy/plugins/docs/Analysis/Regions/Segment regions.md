@@ -428,7 +428,10 @@ kept in the Regions tab's results.  After
 keeps the tracks it called walkers, and `comoving`, `together` or
 `longest_walk_nm` are there too.  The form's note lists every name *keep*
 can read.  A name a condition cannot hold (`class`, a word of Python's) is
-left out.
+left out.  Before such a table exists -- in a chain whose earlier step
+makes it, as *Kinesin tracking*'s Classify tracks does -- the note says in
+grey which name it waits for; only a name the id's region tables exist and
+lack is flagged as a mistake.  The run refuses a name still missing then.
 
 **Two colours.**  In a table of two colours (`channel`, else `thi`) every
 ROI is annotated in the keyword list *colours*: *dual* where its id holds

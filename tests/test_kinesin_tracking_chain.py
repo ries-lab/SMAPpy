@@ -105,3 +105,11 @@ def test_the_key_settings_show_only_what_the_recording_uses(app):
         panel.refresh_derived()
         assert [p for p in shown() if p in beads] == expected
     window.deleteLater()
+
+
+def test_the_chains_form_raises_no_warning_before_its_first_run():
+    # walker comes from Classify tracks' region table, which no step has made
+    # yet when the form is drawn: said in grey, never as a fault (2026-11-30)
+    chain = plugins.get(PATH)
+    state = chain().describe(None, chain.Settings())
+    assert state.notice is None or state.notice.kind != "warning", state.notice.text

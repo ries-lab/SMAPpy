@@ -448,7 +448,7 @@ class SegmentRegions(SegmenterPlugin):
             try:
                 segmentation.keep_test(settings.ids.keep, readable)
             except ValueError as error:
-                state.notice = Notice(str(error))
+                state.notice = keep_notice(settings.ids.keep, readable, column, error)
             else:
                 more = [n for n in readable if n not in TRACE_VALUES]
                 state.notice = Notice("keep can name " + ", ".join(TRACE_VALUES)
@@ -825,6 +825,36 @@ class SegmentRegions(SegmenterPlugin):
         text += note
         return Result(text=text, settings=settings, rois=made,
                       values={"rois": len(made)})
+
+
+def keep_notice(keep: str, readable: Sequence[str], column: str, error: ValueError) -> Notice:
+    """What the form says about an id column's *keep* that names a value
+    nothing measures yet.
+
+    Before the run the region tables a step makes (*Classify tracks*'
+    ``walker``) may not exist: in a chain the form is described before any
+    step has run, and a warning that lists every trace value then reads as
+    a fault where there is none (2026-11-30, the *Kinesin tracking* chain).
+    So a name is a fault only while the column already has region tables
+    and none holds it -- a typo; otherwise the line says where it must come
+    from, in grey.  The run refuses it either way (`segmentation.keep_test`)."""
+    from ..roi_manager.order import condition
+    try:
+        names = list(dict.fromkeys(condition(keep)[1]))
+    except Exception:
+        return Notice(str(error))           # it does not parse: say so as it is
+    unknown = [n for n in names if n not in readable]
+    if not unknown:
+        return Notice(str(error))           # e.g. a value this table cannot have
+    tabled = [n for n in readable if n not in TRACE_VALUES]
+    listed = ", ".join(unknown)
+    if tabled:
+        return Notice(f"keep reads {listed}, which no region table of {column} "
+                      f"holds; they hold {', '.join(tabled)}")
+    where = f"a region table of {column}" if column else "a region table of the id column"
+    return Notice(f"keep reads {listed}, which comes from {where} -- not made yet: "
+                  "a step before this one (Classify tracks, say) makes it",
+                  kind="info")
 
 
 def id_values(ctx: Context | None, column: str) -> tuple[dict[int, dict[str, float]], tuple]:
