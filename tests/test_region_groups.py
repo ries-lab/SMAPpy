@@ -16,7 +16,7 @@ def chained():
 
 
 def test_a_chains_results_are_a_group_named_after_the_chain():
-    session, project = chained()
+    _session, project = chained()
     groups = project.groups()
     assert [(g.name, g.labels) for g in groups] == [("Unsaved chain", ["Drop", "Count"])]
     assert groups[0].rois == list(project.rois)
@@ -24,13 +24,13 @@ def test_a_chains_results_are_a_group_named_after_the_chain():
 
 
 def test_a_group_is_drawn_again_with_its_runs_steps_in_order():
-    session, project = chained()
+    _session, project = chained()
     first = next(iter(project.rois))
     browse = project.browse_steps(first)
     assert [b.name for b in browse] == ["", "Unsaved chain"]
     mine = browse[1]
     assert [s.label for s in mine.steps] == ["Drop", "Count"]
-    record, results, updated = project.evaluate_one(
+    _record, results, updated = project.evaluate_one(
         first, steps=mine.steps, reuse=True, force=["Count"], run="forced")
     # Count ran again on what Drop left, so its number is the stored one
     n = results["Count"].values["n"]
@@ -38,14 +38,14 @@ def test_a_group_is_drawn_again_with_its_runs_steps_in_order():
 
 
 def test_a_step_of_the_projects_own_is_not_shown_in_a_group_too():
-    session, project = chained()
+    _session, project = chained()
     project.block = Block(steps=[Step(plugin="Test/Block/Count", label="Count")],
                           regions="rois")
     assert [g.labels for g in project.groups()] == [["Drop"]]
 
 
 def test_a_moved_roi_shows_its_group_stale_until_the_group_is_measured_again():
-    session, project = chained()
+    _session, project = chained()
     first, second = list(project.rois)
     group = project.groups()[0]
     project.move_roi(first, [5100.0, 5000.0])
@@ -59,7 +59,7 @@ def test_a_moved_roi_shows_its_group_stale_until_the_group_is_measured_again():
 
 
 def test_measuring_one_roi_again_keeps_its_results_in_the_group():
-    session, project = chained()
+    _session, project = chained()
     first = next(iter(project.rois))
     project.move_roi(first, [5100.0, 5000.0])
     mine = project.browse_steps(first)[1]
@@ -73,7 +73,7 @@ def test_measuring_one_roi_again_keeps_its_results_in_the_group():
 
 
 def test_a_group_measured_again_stores_only_its_own_results():
-    session, project = chained()
+    _session, project = chained()
     project.block = Block(steps=[Step(plugin="Test/Block/Count", label="Count",
                                       values={})], regions="rois")
     first = next(iter(project.rois))
@@ -86,7 +86,7 @@ def test_a_group_measured_again_stores_only_its_own_results():
 
 
 def test_the_draw_ticks_are_kept_with_the_project_by_the_groups_name():
-    session, project = chained()
+    _session, project = chained()
     group = project.groups()[0]
     assert project.drawn(group) == ["Drop", "Count"]          # every one at first
     project.set_drawn(group.name, ["Count"])
@@ -98,7 +98,7 @@ def test_the_draw_ticks_are_kept_with_the_project_by_the_groups_name():
 
 
 def test_a_group_added_to_the_per_region_steps_is_the_projects_own():
-    session, project = chained()
+    _session, project = chained()
     project.block = Block(regions="rois")
     group = project.groups()[0]
     added, skipped = project.adopt_group(group)
@@ -110,7 +110,7 @@ def test_a_group_added_to_the_per_region_steps_is_the_projects_own():
 
 
 def test_a_group_is_not_added_to_steps_that_repeat_over_an_id_column():
-    session, project = chained()
+    _session, project = chained()
     project.block = Block(regions="cluster_id")
     with pytest.raises(ValueError, match="for each"):
         project.adopt_group(project.groups()[0])
@@ -160,7 +160,7 @@ def tabs(site):
 
 
 def test_after_a_chain_stepping_to_an_roi_draws_the_chains_step_in_a_tab(app):
-    session, project, header = a_header(app)
+    _session, project, header = a_header(app)
     header.plot.setChecked(True)                   # opens the manager
     manager = header.manager
     first = next(iter(project.rois))
@@ -184,7 +184,7 @@ def test_after_a_chain_stepping_to_an_roi_draws_the_chains_step_in_a_tab(app):
 
 
 def test_measure_this_roi_measures_a_chains_stale_results_too(app):
-    session, project, header = a_header(app)
+    _session, project, header = a_header(app)
     first = next(iter(project.rois))
     project.move_roi(first, [5100.0, 5000.0])
     project.navigation["roi"] = first
@@ -198,7 +198,7 @@ def test_measure_this_roi_measures_a_chains_stale_results_too(app):
 
 
 def test_a_groups_buttons_measure_it_and_make_its_steps_the_projects(app):
-    session, project, header = a_header(app)
+    _session, project, header = a_header(app)
     first = next(iter(project.rois))
     project.move_roi(first, [5100.0, 5000.0])
     header.groups.measure_all("Unsaved chain")

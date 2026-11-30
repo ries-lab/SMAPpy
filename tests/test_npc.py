@@ -375,7 +375,7 @@ def test_the_npc_chain_gives_what_the_three_steps_give_and_leaves_the_pipeline_a
     assert [b.name for b in browse] == ["", "NPC Analysis"]
     mine = browse[1]
     assert mine.key("NPC Corners") == "NPC Corners · NPC Analysis"
-    record, results, updated = project.evaluate_one(
+    _record, results, updated = project.evaluate_one(
         pore, steps=mine.steps, reuse=True, force=["NPC Corners"], run="forced")
     assert updated == [] and results["NPC Corners"].figures()
     assert project.group_states(pore, groups[0]) == {"NPC Corners": "current"}

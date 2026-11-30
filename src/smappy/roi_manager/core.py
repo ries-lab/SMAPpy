@@ -124,7 +124,7 @@ def run_changes(run) -> set:
             settings = plugins.settings_from(cls.Settings, record.get("parameters") or {})
             if cls().changes_locs_for(settings):
                 out.add(record.get("label"))
-        except Exception:
+        except Exception:  # noqa: BLE001, S110 -- not installed: changes nothing
             pass
     return out
 
@@ -1929,11 +1929,11 @@ class ROIProject:
         for run, _, before in makers:
             if signature == signed(inputs, identity, before):
                 return True, run
-        if not any(not before for _, _, before in makers):
-            # a run the log does not have (a file's absorbed results, a
-            # step renamed since): its step alone, as rows were signed before
-            if signature == digest({"inputs": inputs, "step": identity}):
-                return True, None
+        # a run the log does not have (a file's absorbed results, a step
+        # renamed since): its step alone, as rows were signed before
+        if (not any(not before for _, _, before in makers)
+                and signature == digest({"inputs": inputs, "step": identity})):
+            return True, None
         return False, makers[0][0] if makers else None
 
     def evaluation_steps(self, label, roi_ids=None):
