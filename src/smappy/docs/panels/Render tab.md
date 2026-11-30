@@ -425,7 +425,7 @@ $[x_0 + jp,\, x_0 + (j+1)p)$ for pixel size $p$.
 
 **The width in *Gaussian (precision)*.**  With $\sigma_i$ the localization
 precision of localization $i$ (`xy_err_nm`), $f$ the *precision factor*
-(0.5 by default), $s_{\mathrm{min}}$ the *minimum sigma* (0 by default) and
+(0.5 by default), $s_{\mathrm{min}}$ the *minimum sigma* (1.5 nm by default) and
 $p$ the rendered pixel size,
 
 $$s_i = \min\left(\max\left(f\,\sigma_i,\ s_{\mathrm{min}},\ 0.7\,p\right),\ 10\ \mathrm{median}_k\left(f\,\sigma_k\right)\right).$$
@@ -1093,8 +1093,8 @@ is the honest width; much below 0.5 the spots fall apart into single pixels.
 
 ### minimum sigma
 In *Gaussian (precision)* only: the narrowest a localization is drawn,
-whatever its precision (SMAP's `mingaussnm`).  0 leaves only the floor of
-0.7 rendered pixels.  A few nm (5 to 10) keeps the very bright, very precise
+whatever its precision (SMAP's `mingaussnm`).  1.5 nm by default; 0 leaves only
+the floor of 0.7 rendered pixels.  A few nm (5 to 10) keeps the very bright, very precise
 localizations from standing out as single sharp dots when zoomed in, and
 gives a picture whose blur does not depend on the zoom.
 

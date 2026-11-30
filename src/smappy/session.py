@@ -39,6 +39,7 @@ DEFAULT_BOUNDS: Dict[str, Tuple[Optional[float], Optional[float]]] = {
 # only for a 2D table: a 3D fit's PSF size varies with z by design
 DEFAULT_BOUNDS_2D = {"sigma_nm": (None, 180.0)}
 PRECISION_FACTOR = 0.5           # rendering sigma = factor * localization precision
+MIN_SIGMA_NM = 1.5               # ... but never below this, whatever the zoom
 GROUPED_BY_DEFAULT = True
 # grouping in the GUI: 50 nm / 1 frame (SMAP's File tab opens at 35 nm), xy only.  Two emitters within
 # that box in consecutive frames have overlapping PSFs and could not have been
@@ -105,7 +106,8 @@ class Layer:
         # each track its own when it first shows the layer, then clears it
         self.colour_tracks = False
         if settings is None:
-            settings = RenderSettings(sigma_settings=SigmaSettings(factor=PRECISION_FACTOR))
+            settings = RenderSettings(sigma_settings=SigmaSettings(factor=PRECISION_FACTOR,
+                                                                   min_sigma=MIN_SIGMA_NM))
         self.state = ViewState(settings=settings, display=display, tables=tables)
         if defaults:
             self.apply_defaults(base)

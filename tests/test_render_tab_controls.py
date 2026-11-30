@@ -81,6 +81,7 @@ def test_the_minimum_sigma_is_a_floor_under_factor_times_precision(app):
     tab = RenderTab(session)
     tab.set_mode("precision")
     assert tab._more_form.isRowVisible(tab.min_sigma)
+    assert tab.min_sigma.value() == 1.5          # the default for a new layer
     tab.factor.setValue(0.5)
     tab.min_sigma.setValue(20.0)
     ss = tab.layer.state.settings.sigma_settings
