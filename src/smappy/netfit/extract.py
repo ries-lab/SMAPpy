@@ -151,46 +151,48 @@ def mixture_peak(y, b, i, j, layout=None, k: int = 0):
     return x
 
 
-#: slot_peak: two slots' detections closer than this (pixels laterally, nm in z) are one molecule
-SLOT_MERGE_PX, SLOT_MERGE_NM = 0.5, 150.0
+#: slot_peak: a second molecule where two slots place positions this far apart (pixels laterally, or nm in z),
+#: each slot holding at least SLOT_SECOND_P of the detection's summed probability
+SLOT_MERGE_PX, SLOT_MERGE_NM, SLOT_SECOND_P = 0.5, 150.0, 0.3
 
 
 def slot_peak(y, threshold: float, lay, summed_over: str = "plus") -> dict:
-    """Slots under the mixture loss (docs/decode/tracks-plan.md, step 6): each slot's own map searched for
-    peaks as `detections` does one map, each detection placed by the mixture's peak of its own slot
-    (`mixture_peak`), and the slots' detections merged where two lie within `SLOT_MERGE_PX` and
-    `SLOT_MERGE_NM` of each other in one frame -- both slots then explaining one molecule, which the
-    mixture allows -- keeping the more probable.  ``y`` physical (`physical`)."""
-    parts = []
-    for k in range(lay.slots):
-        b, i, j, prob = detections(y[:, lay.p(k)], threshold, summed_over=summed_over)
-        if not len(b):
-            continue
-        xyz = mixture_peak(y, b, i, j, lay, k)
-        v = y[b, :, i, j]
-        one = {"frame": b, "x": xyz[:, 0], "y": xyz[:, 1], "z_nm": xyz[:, 2], "prob": prob, **_values(v, lay, k),
-               "row": i, "column": j, "slot": torch.full_like(b, k), "split": torch.zeros_like(b)}
-        parts.append(one)
-    if not parts:
-        e = torch.zeros(0, dtype=torch.long, device=y.device)
-        f = torch.zeros(0, device=y.device)
-        return {"frame": e, "x": f, "y": f, "z_nm": f, "prob": f, "photons": f, "photons_err": f, "x_err": f,
-                "y_err": f, "z_err_nm": f, "background": f, "row": e, "column": e, "slot": e, "split": e}
-    keys = [k for k in parts[0] if all(k in p for p in parts)]
-    d = {k: torch.cat([p[k] for p in parts]) for k in keys}
-    if lay.slots > 1 and len(d["frame"]):
-        order = torch.argsort(d["prob"], descending=True)
-        d = {k: v[order] for k, v in d.items()}
-        keep = torch.ones(len(d["frame"]), dtype=torch.bool, device=y.device)
-        same = (d["frame"][:, None] == d["frame"][None]) & \
-               (torch.hypot(d["x"][:, None] - d["x"][None], d["y"][:, None] - d["y"][None]) < SLOT_MERGE_PX) & \
-               ((d["z_nm"][:, None] - d["z_nm"][None]).abs() < SLOT_MERGE_NM) & \
-               (d["slot"][:, None] != d["slot"][None])
-        # a detection goes where a more probable one of another slot is the same molecule
-        earlier = torch.triu(same, 1)
-        keep = ~earlier.any(0)
-        d = {k: v[keep] for k, v in d.items()}
-    return d
+    """Slots under the mixture loss (docs/decode/tracks-plan.md, step 6).  The mixture lets any component
+    explain a molecule, so it shares one molecule's probability between the slots (a 2-slot network found
+    nothing at 0.5 on either slot's map alone, 2026-11-30): detections are found on the slots' summed map,
+    as `detections` finds them on one; each slot's position is the peak of its own mixture there
+    (`mixture_peak`); and a detection is two molecules where two slots' positions lie further apart than
+    `SLOT_MERGE_PX` or `SLOT_MERGE_NM` and each slot holds at least `SLOT_SECOND_P` of the probability
+    summed around the cell, else one at the more probable slot's position.  ``y`` physical (`physical`)."""
+    K = lay.slots
+    total = sum(y[:, lay.p(k)] for k in range(K))
+    b, i, j, prob = detections(total, threshold, summed_over=summed_over)
+    v = y[b, :, i, j]
+    kernel = torch.tensor(_KERNELS[summed_over], device=y.device, dtype=y.dtype)
+    mass = torch.stack([F.conv2d(y[:, lay.p(k)][:, None], kernel[None, None], padding=1)[:, 0][b, i, j]
+                        for k in range(K)], 1)                                   # (m, K)
+    pos = torch.stack([mixture_peak(y, b, i, j, lay, k) if len(b) else torch.zeros((0, 3), device=y.device)
+                       for k in range(K)], 1)                                    # (m, K, 3)
+    share = mass / mass.sum(1, keepdim=True).clamp_min(1e-12)
+    order = torch.argsort(share, 1, descending=True)
+    first, second = order[:, 0], order[:, 1] if K > 1 else order[:, 0]
+    r = torch.arange(len(b), device=y.device)
+    p1, p2 = pos[r, first], pos[r, second]
+    apart = (torch.hypot(p1[:, 0] - p2[:, 0], p1[:, 1] - p2[:, 1]) > SLOT_MERGE_PX) | \
+            ((p1[:, 2] - p2[:, 2]).abs() > SLOT_MERGE_NM)
+    two = apart & (share[r, second] >= SLOT_SECOND_P) if K > 1 else torch.zeros_like(apart)
+    idx = torch.cat([r, r[two]])
+    slot = torch.cat([first, second[two]])
+    xyz = torch.cat([p1, p2[two]])
+    pr = torch.cat([torch.where(two, prob * share[r, first], prob), (prob * share[r, second])[two]])
+    vals = {}
+    for k in range(K):                       # each detection's values from its own slot
+        vk = _values(v[idx], lay, k)
+        for key, val in vk.items():
+            vals[key] = val if k == 0 else torch.where((slot == k).view(-1, *[1] * (val.dim() - 1)), val, vals[key])
+    return {"frame": b[idx], "x": xyz[:, 0], "y": xyz[:, 1], "z_nm": xyz[:, 2], "prob": pr, **vals,
+            "row": i[idx], "column": j[idx], "slot": slot,
+            "split": torch.cat([torch.where(two, 1, 0), torch.full_like(r[two], 2)])}
 
 
 def gathered(y, b, xyz, scale: int = 1, layout=None):
