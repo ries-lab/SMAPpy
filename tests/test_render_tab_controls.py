@@ -75,6 +75,23 @@ def test_more_shows_only_the_widths_the_render_mode_reads(app):
     assert form.isRowVisible(tab.gamma)
 
 
+def test_the_minimum_sigma_is_a_floor_under_factor_times_precision(app):
+    from smappy.gui.render_tab import RenderTab
+    session = Session(table())
+    tab = RenderTab(session)
+    tab.set_mode("precision")
+    assert tab._more_form.isRowVisible(tab.min_sigma)
+    tab.factor.setValue(0.5)
+    tab.min_sigma.setValue(20.0)
+    ss = tab.layer.state.settings.sigma_settings
+    assert ss.min_sigma == 20.0 and ss.factor == 0.5
+    precision = np.array([5.0, 30.0, 60.0])
+    # pixel 1 nm: the 0.7-pixel floor below the typed one
+    assert np.allclose(ss.apply(precision, 1.0), [20.0, 20.0, 30.0])
+    tab.set_mode("gauss")
+    assert not tab._more_form.isRowVisible(tab.min_sigma)
+
+
 def test_the_quick_buttons_wrap_only_when_the_row_is_full(app):
     from smappy.gui.render_tab import QUICK_FIELDS, FilterWidget
     rng = np.random.default_rng(3)

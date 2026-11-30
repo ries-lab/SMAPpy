@@ -1563,6 +1563,11 @@ class RenderTab(QWidget):
         self.factor = CompactSpinBox(minimum=0.05, maximum=5, singleStep=0.1, decimals=2)
         self.factor.setToolTip("rendering sigma = factor x localization precision "
                                "(Gaussian (precision))")
+        self.min_sigma = CompactSpinBox(minimum=0, maximum=1000, singleStep=1, decimals=1)
+        self.min_sigma.setSuffix(" nm")
+        self.min_sigma.setToolTip("rendering sigma = max(factor x precision, "
+                                  "minimum sigma): no localization drawn sharper "
+                                  "than this (Gaussian (precision))")
         self.white = QCheckBox("white background")
         self.white.setToolTip("the picture on white paper, whatever the LUT: the "
                               "brightness is turned over and the hue is kept, so "
@@ -1572,6 +1577,7 @@ class RenderTab(QWidget):
         more_form.addRow("sigma", self.sigma)
         more_form.addRow("sigma y", self.sigma_y)
         more_form.addRow("precision factor", self.factor)
+        more_form.addRow("minimum sigma", self.min_sigma)
         more_form.addRow("gamma", self.gamma)
         more_form.addRow("", self.white)
         self.lines_add = QCheckBox("lines add up")
@@ -1619,6 +1625,7 @@ class RenderTab(QWidget):
         self.sigma.valueChanged.connect(self._on_render_settings)
         self.sigma_y.editingFinished.connect(self._on_render_settings)
         self.factor.valueChanged.connect(self._on_render_settings)
+        self.min_sigma.valueChanged.connect(self._on_render_settings)
         self.color.currentIndexChanged.connect(self._on_color)
         self.color_field.currentIndexChanged.connect(self._on_color)
         self.hide_missing.toggled.connect(self._on_hide_missing)
@@ -1795,7 +1802,8 @@ class RenderTab(QWidget):
         layer = self.session.layers[index]
         self.filter.layer_index = index
         widgets = (self.mode, self.track_column, self.line_width, self.lines_add,
-                   self.sigma, self.sigma_y, self.factor, self.color, self.color_field,
+                   self.sigma, self.sigma_y, self.factor, self.min_sigma, self.color,
+                   self.color_field,
                    self.hide_missing,
                    self.lut, self.invert, self.white,
                    self.contrast, self.scale, self.maximum, self.gamma,
@@ -1808,7 +1816,8 @@ class RenderTab(QWidget):
             w.blockSignals(True)
         self.filter_section.setVisible(not layer.is_image)
         self.image_section.setVisible(layer.is_image)
-        for w in (self.mode, self.color, self.color_field, self.grouped, self.sigma, self.factor):
+        for w in (self.mode, self.color, self.color_field, self.grouped, self.sigma, self.factor,
+                  self.min_sigma):
             w.setEnabled(not layer.is_image)
         if layer.is_image:
             self._show_track_rows(False)
@@ -1864,6 +1873,7 @@ class RenderTab(QWidget):
         self.sigma.setValue(settings.sigma)
         self.sigma_y.set(settings.sigma_y)
         self.factor.setValue(settings.sigma_settings.factor)
+        self.min_sigma.setValue(settings.sigma_settings.min_sigma)
         self._show_sigma_rows()
         fill_luts(self.lut, attribute=settings.color_field is not None,
                   ids=luts.offers_ids(settings.color_field))
@@ -1900,7 +1910,8 @@ class RenderTab(QWidget):
 
     def _on_render_settings(self) -> None:
         state = self.layer.state
-        sigmas = dataclasses.replace(state.settings.sigma_settings, factor=self.factor.value())
+        sigmas = dataclasses.replace(state.settings.sigma_settings, factor=self.factor.value(),
+                                     min_sigma=self.min_sigma.value())
         try:
             sigma_y = self.sigma_y.value()
         except ValueError:                       # half-typed; the old one stands
@@ -1944,7 +1955,7 @@ class RenderTab(QWidget):
         layer = self.layer
         form = self._more_form
         if layer.is_image:
-            for w in (self.sigma, self.sigma_y, self.factor):
+            for w in (self.sigma, self.sigma_y, self.factor, self.min_sigma):
                 form.setRowVisible(w, False)
             return
         settings = layer.state.settings
@@ -1961,6 +1972,7 @@ class RenderTab(QWidget):
         form.setRowVisible(self.sigma_y, two)
         form.labelForField(self.sigma).setText("sigma x" if two else "sigma")
         form.setRowVisible(self.factor, mode == "precision")
+        form.setRowVisible(self.min_sigma, mode == "precision")
 
     def _colour_by_track(self) -> None:
         """The first time a layer draws tracks, and only if it is not coloured
