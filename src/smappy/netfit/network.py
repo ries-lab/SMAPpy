@@ -63,7 +63,10 @@ that every reader of the outputs above is unchanged -- with ``offsets``, where t
 the frame before and will be in the frame after, relative to where it is (dx, dy to t - 1, then to t + 1,
 pixels, ``tanh * reach_px``) and their four sigmas (pixels, sigmoid * 3 + 0.001); with ``presence``, the
 chances it was alive in the frame before and in the frame after (sigmoid); with ``state`` S > 0, S logits
-of its motion state (`motion`: still, walking, diffusing).  One slot only.  The loss reads them as more
+of its motion state (`motion`: still, walking, diffusing); with ``lag2``, offsets to t - 2 and t + 2 and their
+sigmas, as the first; with ``anchor``, the offset to the track's mean position over the window and its two
+sigmas -- defined where the molecule is dark or merged with another, so it holds a track together (step 5).
+One slot only.  The loss reads them as more
 factors of the same mixture component (`loss.terms`).
 
 x is along the columns, y along the rows, as everywhere in SMAPpy.
@@ -437,7 +440,7 @@ class TwoStageUNet(nn.Module):
         if self.phase:
             self.heads["phase"] = Head(features, 3 * k, act)
         tr = dict(track or {})
-        unknown = set(tr) - {"offsets", "presence", "state", "reach_px"}
+        unknown = set(tr) - {"offsets", "presence", "state", "reach_px", "lag2", "anchor"}
         if unknown:
             raise ValueError(f"track: unknown {sorted(unknown)}")
         if tr and k > 1:
@@ -445,7 +448,8 @@ class TwoStageUNet(nn.Module):
         self.track_reach = float(tr.get("reach_px", 4.0))
         self.layout = Layout(slots=k, photons=self.photons, backgrounds=self.channels, reported=self.sigma_rep,
                              share=self.photon_share, phase=self.phase, track_off=bool(tr.get("offsets")),
-                             track_pres=bool(tr.get("presence")), track_state=int(tr.get("state", 0)))
+                             track_pres=bool(tr.get("presence")), track_state=int(tr.get("state", 0)),
+                             track_lag2=bool(tr.get("lag2")), track_anchor=bool(tr.get("anchor")))
         if self.sigma_rep:
             self.heads["sigma_rep"] = Head(features, 3, act)
         if self.layout.track_off:
@@ -455,6 +459,12 @@ class TwoStageUNet(nn.Module):
             self.heads["trk_pres"] = Head(features, 2, act)
         if self.layout.track_state:
             self.heads["trk_state"] = Head(features, self.layout.track_state, act)
+        if self.layout.track_lag2:
+            self.heads["trk_off2"] = Head(features, 4, act)
+            self.heads["trk_sig2"] = Head(features, 4, act)
+        if self.layout.track_anchor:
+            self.heads["trk_anc"] = Head(features, 2, act)
+            self.heads["trk_anc_sig"] = Head(features, 2, act)
         self.fold = 2 ** max(depth_frame, depth_union)        # frames must be a multiple of this
         if init == "kaiming":
             for m in self.modules():
@@ -605,6 +615,12 @@ class TwoStageUNet(nn.Module):
             maps.append(torch.sigmoid(self.heads["trk_pres"](u)))
         if self.layout.track_state:
             maps.append(self.heads["trk_state"](u))
+        if self.layout.track_lag2:
+            maps += [torch.tanh(self.heads["trk_off2"](u)) * 2 * self.track_reach,
+                     torch.sigmoid(self.heads["trk_sig2"](u)) * 2 * SIGMA_SCALE + SIGMA_FLOOR]
+        if self.layout.track_anchor:
+            maps += [torch.tanh(self.heads["trk_anc"](u)) * 2 * self.track_reach,
+                     torch.sigmoid(self.heads["trk_anc_sig"](u)) * 2 * SIGMA_SCALE + SIGMA_FLOOR]
         return torch.cat(maps, 1)
 
 
@@ -626,6 +642,8 @@ class Layout:
     track_off: bool = False
     track_pres: bool = False
     track_state: int = 0
+    track_lag2: bool = False
+    track_anchor: bool = False
 
     @property
     def per_slot(self) -> int:
@@ -678,8 +696,18 @@ class Layout:
         return self.trk_pres + 2 * self.track_pres
 
     @property
-    def channels(self) -> int:
+    def trk_lag2(self) -> int:
+        """The offsets to t - 2 and t + 2, then their sigmas."""
         return self.trk_state + self.track_state
+
+    @property
+    def trk_anchor(self) -> int:
+        """The offset to the window's mean position, then its two sigmas."""
+        return self.trk_lag2 + 8 * self.track_lag2
+
+    @property
+    def channels(self) -> int:
+        return self.trk_anchor + 4 * self.track_anchor
 
     @classmethod
     def of(cls, out, layout: Layout | None = None) -> Layout:

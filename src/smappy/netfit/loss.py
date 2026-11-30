@@ -136,7 +136,12 @@ def track_targets(batch):
     xy = m["xy"]
     off = torch.cat([xy[:, :, mid - 1] - xy[:, :, mid], xy[:, :, mid + 1] - xy[:, :, mid]], -1)
     alive = torch.stack([m["alive"][:, :, mid - 1], m["alive"][:, :, mid + 1]], -1)
-    return off, alive, m["state"][:, :, mid]
+    # lag 2, and the anchor: the mean over the window's frames where the molecule is alive
+    off2 = torch.cat([xy[:, :, mid - 2] - xy[:, :, mid], xy[:, :, mid + 2] - xy[:, :, mid]], -1) if T >= 5 else None
+    alive2 = torch.stack([m["alive"][:, :, mid - 2], m["alive"][:, :, mid + 2]], -1) if T >= 5 else None
+    w = m["alive"].to(xy.dtype)[..., None]
+    anchor = (xy * w).sum(2) / w.sum(2).clamp_min(1) - xy[:, :, mid]
+    return off, alive, m["state"][:, :, mid], off2, alive2, anchor
 
 
 def _track_maps(out, lay, b):
@@ -146,7 +151,9 @@ def _track_maps(out, lay, b):
     off = (flat(lay.trk, 4), flat(lay.trk + 4, 4)) if lay.track_off else None
     pres = flat(lay.trk_pres, 2).clamp(1e-6, 1 - 1e-6) if lay.track_pres else None
     state = torch.log_softmax(flat(lay.trk_state, lay.track_state), -1) if lay.track_state else None
-    return off, pres, state
+    off2 = (flat(lay.trk_lag2, 4), flat(lay.trk_lag2 + 4, 4)) if lay.track_lag2 else None
+    anchor = (flat(lay.trk_anchor, 2), flat(lay.trk_anchor + 2, 2)) if lay.track_anchor else None
+    return off, pres, state, off2, anchor
 
 
 def terms(out, batch, scaling, chunk: int = 64, names=("count", "mixture", "background"), window: int = 3,
@@ -176,9 +183,10 @@ def terms(out, batch, scaling, chunk: int = 64, names=("count", "mixture", "back
     out_terms = {}
     # tracks (docs/decode/tracks-plan.md): offsets, presence and state as more factors of each component,
     # weighted by ``track`` {"offset", "presence", "state"}; only where the batch has the truth
-    tt = track_targets(batch) if (lay.track_off or lay.track_pres or lay.track_state) else None
-    tw = {"offset": 1.0, "presence": 1.0, "state": 0.1, **(track or {})}
-    tm = _track_maps(out, lay, b) if tt is not None else (None, None, None)
+    tt = track_targets(batch) if (lay.track_off or lay.track_pres or lay.track_state or lay.track_lag2
+                                  or lay.track_anchor) else None
+    tw = {"offset": 1.0, "presence": 1.0, "state": 0.1, "lag2": 0.5, "anchor": 0.5, **(track or {})}
+    tm = _track_maps(out, lay, b) if tt is not None else None
     if "mixture" in names:
         # the mixture: log sum_k w_k N(t; mu_k, sig_k), chunked over the molecules for memory
         log_w = torch.log(p.clamp_min(1e-8)) - torch.log(p.sum(1, keepdim=True).clamp_min(1e-8))
@@ -343,15 +351,23 @@ def _track_factor(tm, tt, tw, sl):
     """(b, c, hw): the track factors of each component for the chunk ``sl`` of targets -- a Gaussian of the
     true offset to each neighbouring frame where the molecule was alive there, a Bernoulli of alive or
     not, the state's categorical, each times its weight."""
-    off_t, alive_t, state_t = (v[:, sl] for v in tt)
-    (off, presence, state) = tm
+    off_t, alive_t, state_t, off2_t, alive2_t, anchor_t = (None if v is None else v[:, sl] for v in tt)
+    (off, presence, state, off2, anchor) = tm
     f = 0.0
-    if off is not None:
-        mu, sig = off                                                             # (b, hw, 4)
-        z = (off_t[:, :, None] - mu[:, None]) / sig[:, None]                      # (b, c, hw, 4)
+
+    def gauss(pred, target, alive, weight):
+        mu, sig = pred                                                            # (b, hw, D)
+        z = (target[:, :, None] - mu[:, None]) / sig[:, None]                    # (b, c, hw, D)
         ll = -0.5 * z ** 2 - torch.log(sig)[:, None] - 0.5 * LOG_2PI
-        a = alive_t.repeat_interleave(2, -1).to(ll.dtype)[:, :, None]            # (b, c, 1, 4)
-        f = f + tw["offset"] * (ll * a).sum(-1)
+        if alive is not None:
+            ll = ll * alive.repeat_interleave(2, -1).to(ll.dtype)[:, :, None]    # (b, c, 1, D)
+        return weight * ll.sum(-1)
+    if off is not None:
+        f = f + gauss(off, off_t, alive_t, tw["offset"])
+    if off2 is not None and off2_t is not None:
+        f = f + gauss(off2, off2_t, alive2_t, tw["lag2"])
+    if anchor is not None:
+        f = f + gauss(anchor, anchor_t, None, tw["anchor"])
     if presence is not None:
         a = alive_t.to(presence.dtype)[:, :, None]                               # (b, c, 1, 2)
         pr = presence[:, None]
