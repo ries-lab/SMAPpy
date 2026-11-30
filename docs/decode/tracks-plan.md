@@ -249,5 +249,31 @@ z +-800 nm, comparable with B7 and GMN7C) and 2D (`calibrate.gaussian_psf`, widt
 | close moving pairs found both, 0-100 / 100-200 / 200-300 nm | 19 / 25 / 32 % | 18 / 25 / 30 % |
 | association to t - 1 (its position as the guess): all / moving / in close pairs | 0.96 / 0.92 / 0.86 | 0.95 / 0.90 / 0.84 |
 
-**Queued** (1 seed each, 6 M samples; ~1.6 h an arm on either GPU while the simulation draws motion):
-gpuvm B -> Ag -> Csg -> Bg -> Bs; decodebox C -> Cs -> D -> Dg.  Results are added below as they come.
+*Static pairs in 3D* (`pair_oracle_3d.py`, the astigmatic spline, B's ranges, each molecule at its own z): the
+split search finds both of 52 / 57 / 63 % (the oracle 58 / 68 / 72 %) -- different z separates many pairs
+even below 100 nm.  Against the network's 3 / 7 / 13 % in one frame and GMN7C's 6 / 14 / 24 % in seven
+(B7, the poc's rule): static DECODE has much room for close pairs in 3D too.
+
+**Arms B and C** (3D, 1 seed), beside A:
+
+| | A (static) | B (moving data) | C (+ offsets, presence; joint) |
+|---|---|---|---|
+| Jaccard B7 / M7 / X7 | 0.568 / 0.604 / 0.599 | 0.547 / 0.629 / 0.625 | 0.508 / 0.575 / 0.570 |
+| lateral RMSE nm, M7: still / walking / diffusing | 57 / 88 / 78 | 56 / 67 / 67 | 58 / 67 / 68 |
+| recall M7: still tracked / walking / diffusing | 0.82 / 0.79 / 0.80 | 0.83 / 0.81 / 0.82 | 0.79 / 0.77 / 0.77 |
+| close moving pairs found both, M7: 0-100 / 100-200 / 200-300 | 19 / 25 / 32 % | 21 / 29 / 38 % | 16 / 22 / 31 % |
+| association to t - 1, M7: moving / in close pairs | 0.92 / 0.86 | 0.93 / 0.88 | 0.95 / 0.91 |
+| movie: Jaccard; links precision / recall; at encounters | 0.62; 0.90 / 0.91; 0.85 / 0.89 | 0.66; 0.91 / 0.96; 0.86 / 0.94 | 0.63; 0.91 / 0.95 (offsets 0.91 / 0.96); 0.86 / 0.93 |
+
+* **Moving molecules in the training data are the gain**: the walkers' error 88 -> 67 nm, the diffusers'
+  78 -> 67, more moving pairs found, link recall 0.91 -> 0.96 on the movies.  B7 drops 0.02 (B trains on 35
+  blinkers per 40 x 40 px, not 50).
+* **Joint track factors cost detection** (Jaccard -0.05 everywhere, as the training curve said) and buy
+  better association to t - 1 (moving 0.93 -> 0.95, close pairs 0.88 -> 0.91), but on the movies linking by
+  the offsets is no better than by nearest neighbour.  The offsets' error on moving molecules is 70 nm, as
+  large as most steps.  By the rule set before, C is not kept.
+* **The queues were changed** (20:20): the joint arms Cs, D, Dg, Csg, Bs dropped (Cs stopped at its start,
+  `_stopped_TRK_Cs_s0`); now gpuvm Ag -> Bg -> Ddg -> Pg -> S2g -> Eg, decodebox Dd -> Dw -> E -> S2.
+  Dd trains the same outputs as D on the position mixture's responsibilities held fixed (`loss`'s
+  ``"joint": false``), so detection learns as in B; Dw keeps them joint at a tenth of the weight; E is D with
+  two slots, joint (the slots need the factors in the mixture to tell two molecules apart).
