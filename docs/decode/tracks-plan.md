@@ -277,3 +277,25 @@ even below 100 nm.  Against the network's 3 / 7 / 13 % in one frame and GMN7C's 
   Dd trains the same outputs as D on the position mixture's responsibilities held fixed (`loss`'s
   ``"joint": false``), so detection learns as in B; Dw keeps them joint at a tenth of the weight; E is D with
   two slots, joint (the slots need the factors in the mixture to tell two molecules apart).
+
+**Dd stopped, the track sigmas' floor** (21:05): Dd (detached) stalled at Jaccard 0.44 by epoch 46 (B 0.61),
+its axial RMSE 95 nm and its test loss rising.  The track sigmas had the positions' floor, 0.001 px; a still
+molecule's offset is exactly 0, so their sigma went to the floor and every small error became a huge
+gradient into the shared network -- likely C's cost too.  `network`'s ``sigma_floor_px`` (0.05 px, ~6 nm)
+in the new arms Dd2, Dw2, E2 (and Dd2g, E2g); the queues now gpuvm Ag -> Bg -> Dd2g -> Pg -> S2g -> E2g,
+decodebox Dd2 -> Dw2 -> E2 -> S2.
+
+**Arm Ag** (2D, trained static, as GMN7C on the Gaussian PSF):
+
+| | B7g | M7g | X7g |
+|---|---|---|---|
+| Jaccard / lateral RMSE nm / pixel_mod | 0.870 / 32.2 / 0.013 | 0.828 / 38.1 / 0.004 | 0.824 / 39.9 / 0.010 |
+
+* On moving data: recall 0.93 - 0.97 in every state; lateral RMSE still 21, walking 55, diffusing 46 nm --
+  blur costs more than in 3D, relatively; close moving pairs found both 37 / 58 / 69 %; association to t - 1
+  moving 0.93, in close pairs 0.89; movie links 0.89 / 0.91, at encounters 0.84 / 0.90.
+* **Static pairs on B7g by the poc's rule: 40 / 72 / 90 %**, singles split 1.8 % -- near the one-frame oracle
+  (30 / 79 / 92 %, isolated pairs; the network reads 7 frames and so has blinking besides).  In 2D the network
+  already separates close static pairs about as well as a fit can: slots have little room there.  The room
+  is in 3D (6 / 14 / 24 % against 52 / 57 / 63 %), where z separates pairs the network does not.
+
