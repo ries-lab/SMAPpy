@@ -337,3 +337,20 @@ detached arm's problem.
   as the sigmas do.  The offsets should matter where molecules move further than they are apart: **Dd2fg**
   (2D, walkers 0.5 - 3 px a frame, diffusion to 2 px) is queued to test that.
 
+
+**Arm Dd2g** (2D, as Dd2), beside Bg -- **in 2D the track outputs pay**:
+
+| 2D | Bg | Dd2g |
+|---|---|---|
+| Jaccard B7g / M7g / X7g | 0.862 / 0.904 / 0.899 | 0.861 / 0.905 / 0.900 |
+| lateral RMSE nm, M7g: still / walking / diffusing | 18 / 26 / 27 | 18 / 24 / 28 |
+| association to t - 1, M7g: moving / in close pairs | 0.935 / 0.905 | 0.973 / 0.950 |
+| offsets' RMSE moving / still; state accuracy | - | 43 / 10 nm; 0.94 |
+| movie links P / R: nearest 2.5 px | 0.909 / 0.971 | 0.908 / 0.971 |
+| nearest 0.75 px (at encounters) | 0.966 / 0.883 (0.942 / 0.861) | 0.966 / 0.882 (0.943 / 0.859) |
+| sigma-gated offsets (at encounters) | - | **0.968 / 0.935 (0.946 / 0.895)** |
+
+Detection unchanged, association errors halved, and on the movies the sigma-gated offsets keep the tight
+gate's precision with 5 points more recall (3.4 at encounters) -- where in 3D they only matched it.  The 2D
+offsets are more exact (43 nm against 61 in 3D on moving molecules), so their sigmas say more.  The movie
+table of every arm (rescored with the tight gate, 2026-12-01 00:30) is in `collect.py`'s output.
