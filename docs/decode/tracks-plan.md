@@ -299,3 +299,18 @@ decodebox Dd2 -> Dw2 -> E2 -> S2.
   already separates close static pairs about as well as a fit can: slots have little room there.  The room
   is in 3D (6 / 14 / 24 % against 52 / 57 / 63 %), where z separates pairs the network does not.
 
+
+**Arm Bg** (2D, moving data, no track outputs), beside Ag:
+
+| 2D | Ag (static) | Bg (moving data) |
+|---|---|---|
+| Jaccard B7g / M7g / X7g | 0.870 / 0.828 / 0.824 | 0.862 / 0.904 / 0.899 |
+| lateral RMSE nm, M7g: still / walking / diffusing | 21 / 55 / 46 | 18 / 26 / 27 |
+| recall M7g: walking / diffusing | 0.94 / 0.95 | 0.97 / 0.97 |
+| close moving pairs found both, M7g: 0-100 / 100-200 / 200-300 | 37 / 58 / 69 % | 48 / 70 / 81 % |
+| movie: Jaccard; links precision / recall; at encounters | 0.84; 0.89 / 0.91; 0.84 / 0.90 | 0.91; 0.91 / 0.97; 0.87 / 0.95 |
+
+In 2D the moving training data more than halve the walkers' error and cost the static set 0.008 in
+Jaccard: the strongest result of the night so far, and with no new output at all.  **Dd2** (3D, detached,
+the floor) learnt detection as B did (Jaccard 0.618 at the last epoch against B's 0.63): the floor was the
+detached arm's problem.
