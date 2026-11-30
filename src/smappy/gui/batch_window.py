@@ -224,8 +224,14 @@ class BatchWindow(QMainWindow):
         form.addRow("file suffix", self.suffix)
         self.fitted = self._combo(batch.FITTED, "beside_image")
         self.fitted.setToolTip("for a chain that starts with a fit: where the fit "
-                               "writes its own file")
+                               "writes its file, which the chain's table is saved into")
         self.delete_fitted = QCheckBox("delete the fitted file afterwards")
+        self.delete_fitted.setToolTip("for a chain that only measures: no table is kept. "
+                                      "While the processed localizations are saved, they are "
+                                      "the fitted file")
+        # saved, the processed table is the fit's own file (`batch.run_one`): nothing to delete
+        self.save_locs.toggled.connect(lambda on: self.delete_fitted.setEnabled(not on))
+        self.delete_fitted.setEnabled(not self.save_locs.isChecked())
         fitted_row = QHBoxLayout()
         fitted_row.addWidget(self.fitted)
         fitted_row.addWidget(self.delete_fitted)

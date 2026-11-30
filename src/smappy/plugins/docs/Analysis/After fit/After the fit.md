@@ -1,6 +1,6 @@
 ---
 version: "1"
-covers: [smappy.plugins.after_fit.AfterFit, smappy.plugins.after_fit.AfterFitSettings, smappy.plugins.after_fit.finish_localizations, smappy.plugins.after_fit.applicable, smappy.plugins.after_fit.table_can, smappy.plugins.after_fit.shown, smappy.plugins.after_fit.chain_plugin, smappy.plugins.fit._FitPlugin.finish, smappy.plugins.overlay_channels.with_fitter]
+covers: [smappy.plugins.after_fit.AfterFit, smappy.plugins.after_fit.AfterFitSettings, smappy.plugins.after_fit.finish_localizations, smappy.plugins.after_fit.applicable, smappy.plugins.after_fit.table_can, smappy.plugins.after_fit.shown, smappy.plugins.after_fit.chain_plugin, smappy.plugins.fit._FitPlugin.finish, smappy.plugins.overlay_channels.with_fitter, smappy.plugins.fit._FitPlugin.keep, smappy.plugins.transform.kept_drift]
 ---
 
 ## What it does
@@ -101,7 +101,15 @@ Inside a fitter the steps run on the table as the fit made it, with every
 localization and no filter.  The drift steps merge blinks with the Render
 tab's *merge settings...*: the distance and the dark frames.  Each step that changed the table goes into the file's history with
 the settings it used.  The streamed file is written once more with the
-finished table when any step changed it.
+finished table when any step changed it: there is one file, the finished
+one, and the raw fit is not kept beside it.
+
+What a step keeps for its figure is kept in that file too: the drift curve
+above all.  A drift-corrected table no longer says what was subtracted, so
+the curve is what lets the correction be undone or applied to another file
+-- *Transform*'s source *another file's drift* reads it from the fitted file
+as from one corrected with RCC or COMET on its own.  Reopening the file, the
+fitter's *Show result* draws the steps' figures again.
 
 From the button, the steps get the session's localizations: all of them,
 every file, whatever the layers show.  Drift is estimated per file, as when

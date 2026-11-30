@@ -346,11 +346,11 @@ inputs:
     include: false
 output:
   folder: /data/2026-09-20/smappy_batch      # default: <job>_output beside the job
-  suffix: _proc                 # <stem>_proc.h5
+  suffix: _proc                 # <stem>_proc.h5 (localization input)
   locs: true                    # save the processed table
   figures: png                  # png | pdf | svg | none
   fitted: beside_image          # image input: beside_image | output
-  delete_fitted: false
+  delete_fitted: false          # with locs: false, delete the fit's file too
   trends: ["stats.*", n_localizations]   # summary page; default: what varies
 preflight: skip                 # skip | proceed | abort
 rerun: skip_identical           # skip_identical | always
@@ -394,11 +394,16 @@ rerun: skip_identical           # skip_identical | always
 Per file, in `<folder>/<stem>/` (the parent folder's name is prefixed when two
 inputs share a stem):
 
-* `<stem><suffix>.h5` -- the processed table with its history, which ends in
-  the chain's log entry, and the steps' kept results.  An input `.h5` is never
+* the processed table with its history, which ends in the chain's log
+  entry, and the steps' kept results (a drift curve among them) -- for
+  localization input `<stem><suffix>.h5`; an input `.h5` is never
   overwritten.
-* for image input, the fit's own `<stem>_locs.hdf5`, beside the image or in
-  this folder (`fitted`), deleted at the end if `delete_fitted`;
+* for image input that table is the fit's own `<stem>_locs.hdf5`, beside
+  the image or in this folder (`fitted`): one file, the same the fitter
+  leaves when run by hand -- the finished fit, its *after the fit* steps
+  done (drift, colours), with what the later steps did written into it.  No
+  `_proc.h5` beside it.  With `locs: false` the fit's file is left as the
+  fit wrote it, or deleted at the end if `delete_fitted`;
 * `figures/<key>_<figure>.png`, drawn headless with Agg;
 * `results.json` -- status, timings, the fingerprint, and per step its text,
   the JSON-able part of its `data`, and the settings it ran with.

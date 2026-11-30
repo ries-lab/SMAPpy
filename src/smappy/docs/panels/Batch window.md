@@ -293,25 +293,31 @@ where a fit writes its file, what to do when a step asks, which files are
 re-run, and the trend columns.
 
 ### file suffix
-Added to the input's name for the processed table: `cell3_proc.h5`.  An
-input `.h5` is never overwritten.
+Added to the input's name for the processed table of a localization file:
+`cell3_proc.h5`.  An input `.h5` is never overwritten.  A chain that fits
+uses none: its table is the fit's own file.
 
 ### save the processed localizations
 Writes each file's table, with its history (which ends with the chain's
-entry, every step's settings in it) and what each step kept.  Untick it for
-a chain that only measures and whose numbers are all you want.
+entry, every step's settings in it) and what each step kept -- a drift curve
+among them.  For a chain that fits, the table goes into the fit's own
+`<stem>_locs.hdf5`: one file, as the fitter leaves when run by hand, the
+finished fit with what the later steps did.  Untick it for a chain that only
+measures and whose numbers are all you want.
 
 ### figures
 The format the steps' figures are saved in, one file per figure, or *none*.
 
 ### fitted file
 For a chain that starts with a fit: where the fit writes its own
-localization file, *beside_image* (where the fit would put it anyway) or in
-the file's *output* folder.
+localization file, which the chain's table is saved into -- *beside_image*
+(where the fit would put it anyway) or in the file's *output* folder.
 
 ### delete the fitted file afterwards
-Deletes the fit's own file once the processed table is saved, which then
-is the only copy.
+Only while *save the processed localizations* is off, for a chain that
+fits only to measure: the fit's file is deleted once the chain has run, and
+no table is kept.  With the localizations saved, the fit's file is the
+processed table and stays.
 
 ### when a step asks
 What to do with a file a step would ask about before running (COMET's

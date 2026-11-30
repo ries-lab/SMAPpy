@@ -38,7 +38,10 @@ settings only while it is chosen:
 
 Each is the shipped plugin with its own settings -- the same code the
 Analysis tab runs, so a fit that finishes itself and a table finished by
-hand afterwards give the same numbers.
+hand afterwards give the same numbers.  What each step's `keep` hands over
+goes with the result (`Finished.kept`) and into the fitted file: the
+streamed raw fit is rewritten as the finished table, and the drift curve is
+then the only record of what was subtracted.
 
 A step whose input the table does not have is passed over, not failed:
 colours on a one-colour fit, z on widths that were never fitted.  That is
@@ -275,6 +278,11 @@ class Finished:
     # a step's offer to run again (`Result.again`), as the plugin at its path
     # run on the finished table: the drift that ran into its max drift
     again: Optional[Any] = None
+    # what each step's `keep` handed over, ``{label: {"plugin", "label",
+    # "data"}}`` as a chain keeps its steps' (`chain.restore_kept`): the drift
+    # curve above all, which the corrected table no longer says and without
+    # which the correction cannot be undone or applied to another file
+    kept: Dict[str, Any] = field(default_factory=dict)
 
 
 def with_session_merge(settings: AfterFitSettings, session) -> AfterFitSettings:
@@ -321,6 +329,12 @@ def finish_localizations(locs: Localizations, settings: AfterFitSettings,
                  "what": plugin.path, "text": result.text,
                  "settings": asdict(sub) if is_dataclass(sub) else sub,
                  "changed": True})
+        try:
+            saved = plugin.keep(result)
+        except Exception:
+            saved = None                # the run stands; only the replot is lost
+        if saved:
+            finished.kept[label] = {"plugin": plugin.path, "label": label, "data": saved}
         # the drift curve and the colour histogram are the whole reason for
         # looking at a finished fit, so they travel with the fit's own result
         for figure in result.figures():
@@ -380,4 +394,13 @@ class AfterFit(Plugin):
         text = "\n".join(finished.notes) or "nothing to run on this table"
         return Result(locs=finished.locs if finished.changed else None, text=text,
                       plots=finished.plots, settings=used, again=finished.again,
+                      data={"kept": finished.kept},
                       log={"steps": finished.history} if finished.history else {})
+
+    def keep(self, result: Result) -> Optional[Dict[str, Any]]:
+        """Each step's kept result, by its label, as a chain keeps them."""
+        return (result.data or {}).get("kept") or None
+
+    def restore(self, saved: Dict[str, Any]) -> Optional[Result]:
+        from ..chain import restore_kept
+        return restore_kept(saved)

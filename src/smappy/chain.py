@@ -683,21 +683,8 @@ class ChainPlugin(Plugin):
         return (result.data or {}).get("kept") or None
 
     def restore(self, saved: Dict[str, Any]) -> Optional[Result]:
-        from . import plugins
-        found: Dict[str, Any] = {}
-        for entry in (saved or {}).values():
-            try:
-                cls = plugins.get(entry["plugin"])
-                again = cls().restore(entry.get("data") or {})
-            except Exception:
-                continue
-            if again is None:
-                continue
-            label = entry.get("label") or cls.name
-            for figure in again.figures():
-                name = f"{label}: {figure.name}" if figure.name else label
-                found[name] = dataclasses.replace(figure, name=name)
-        return Result(plots=found) if found else None
+        return restore_kept(saved)
+
 
     # the GUI asks these of the chain; each question is the step's own
     def _step(self, dotted: str):
@@ -797,6 +784,30 @@ class ChainPlugin(Plugin):
                          description=cls.spec.description, grouping=grouping,
                          origin=cls.spec.origin,
                          interface=dict(getattr(cls.spec, "interface", None) or {}))
+
+
+
+
+def restore_kept(saved: Dict[str, Any]) -> Optional[Result]:
+    """The figures of several steps' kept results, ``{key: {"plugin", "label",
+    "data"}}`` as a chain keeps them -- and a fitter's *after the fit*
+    (`after_fit.finish_localizations`) -- drawn again by each step's own
+    `restore`; None when none can be."""
+    from . import plugins
+    found: Dict[str, Any] = {}
+    for entry in (saved or {}).values():
+        try:
+            cls = plugins.get(entry["plugin"])
+            again = cls().restore(entry.get("data") or {})
+        except Exception:
+            continue
+        if again is None:
+            continue
+        label = entry.get("label") or cls.name
+        for figure in again.figures():
+            name = f"{label}: {figure.name}" if figure.name else label
+            found[name] = dataclasses.replace(figure, name=name)
+    return Result(plots=found) if found else None
 
 
 def _step_column(key: str, step) -> Tuple[tuple, type]:

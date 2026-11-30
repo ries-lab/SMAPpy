@@ -323,7 +323,8 @@ def image_centre(image) -> tuple:
 def drift_of(path):
     """The drift curve a corrected file keeps: the ``/drift`` group of a
     ``_driftc.hdf5`` (`drift.save_drift_corrected`), or what COMET or RCC
-    left in a file the session saved (`KeepsDrift`)."""
+    left in a file the session saved (`KeepsDrift`) -- run on their own, by
+    a chain, or by a fitter's *after the fit* (`kept_drift`)."""
     import h5py
     from ..drift import Drift, load_drift
     from ..io.hdf5 import load_results
@@ -337,13 +338,44 @@ def drift_of(path):
         raise ValueError(f"{path.name} is not an HDF5 file") from None
     if has_group:
         return load_drift(path)
-    saved = load_results(path)
-    for plugin in ("Analysis/Drift/COMET", "Analysis/Drift/RCC"):
-        data = (saved.get(plugin) or {}).get("data") or {}
-        if data.get("drift"):
-            return Drift.from_dict(data["drift"])
+    found = kept_drift(load_results(path))
+    if found is not None:
+        return Drift.from_dict(found)
     raise ValueError(f"{path.name} keeps no drift curve: correct its drift with "
                      "COMET or RCC and save it, or use its _driftc file")
+
+
+DRIFT_PLUGINS = ("Analysis/Drift/COMET", "Analysis/Drift/RCC")
+
+
+def kept_drift(saved: dict):
+    """The drift curve among a file's kept results (`io.hdf5.load_results`), as plain data, or
+    None: COMET's or RCC's own entry, or one kept inside another's -- a fitter's *after the fit*
+    or a chain keeps its steps' as ``{label: {"plugin", "label", "data"}}``
+    (`chain.restore_kept`).  COMET's or RCC's own entry first: it is the last run of that tool on
+    this table, made after the fit that finished it."""
+    for plugin in DRIFT_PLUGINS:
+        data = (saved.get(plugin) or {}).get("data") or {}
+        if data.get("drift"):
+            return data["drift"]
+    found = None
+
+    def inside(entries, depth=0):
+        nonlocal found
+        if not isinstance(entries, dict) or depth > 4:
+            return
+        for entry in entries.values():
+            if not isinstance(entry, dict) or "plugin" not in entry:
+                continue
+            data = entry.get("data") or {}
+            if entry["plugin"] in DRIFT_PLUGINS and isinstance(data, dict) and data.get("drift"):
+                found = data["drift"]
+            else:
+                inside(data, depth + 1)
+    for path, entry in saved.items():
+        if path not in DRIFT_PLUGINS and isinstance(entry, dict):
+            inside(entry.get("data"))
+    return found
 
 
 def record_key(record: dict) -> str:

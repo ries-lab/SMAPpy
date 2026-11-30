@@ -219,7 +219,9 @@ class FakeFit(Plugin):
         return Result(locs=locs, text=f"{len(locs)} fitted", written=str(out))
 
 
-def test_images_in_means_the_first_step_is_given_each_file(tmp_path):
+def test_images_in_means_the_first_step_is_given_each_file_and_its_fit_is_the_one_file(tmp_path):
+    """The chain's table is written into the fit's own file, as the fitter run by hand leaves
+    one: no processed copy beside it, and nothing to delete while it is saved."""
     images = tmp_path / "images"
     images.mkdir()
     for n in (3, 5):
@@ -234,11 +236,28 @@ def test_images_in_means_the_first_step_is_given_each_file(tmp_path):
     report = batch.run(job)
     assert [f["status"] for f in report["files"]] == ["done", "done"]
     out = tmp_path / "job_output"
-    processed = load_localizations(out / "acq3" / "acq3_proc.h5")
+    processed = load_localizations(out / "acq3" / "acq3_locs.hdf5")
     assert len(processed) == 12 and "one" in processed
-    assert not (out / "acq3" / "acq3_locs.hdf5").exists()       # deleted, as asked
+    assert not (out / "acq3" / "acq3_proc.h5").exists()
     record = json.loads((out / "acq5" / "results.json").read_text())
-    assert record["output"]["fitted_deleted"] and record["n_localizations"] == 20
+    assert record["output"]["locs"] == record["output"]["fitted"]
+    assert not record["output"].get("fitted_deleted") and record["n_localizations"] == 20
+
+
+def test_a_fit_that_only_measures_keeps_no_table_when_asked(tmp_path):
+    images = tmp_path / "images"
+    images.mkdir()
+    (images / "acq3.tif").write_text("xxx")
+    spec = ChainSpec(steps=[Step(plugin="Localize/Test Fake", label="fit")])
+    job = write(tmp_path, Job(chain=spec, inputs=[Input(folder=str(images))],
+                              output=Output(figures="none", fitted="output", locs=False,
+                                            delete_fitted=True)))
+    report = batch.run(job)
+    assert [f["status"] for f in report["files"]] == ["done"]
+    folder = tmp_path / "job_output" / "acq3"
+    assert not list(folder.glob("*.h5")) and not list(folder.glob("*.hdf5"))
+    record = json.loads((folder / "results.json").read_text())
+    assert record["output"]["fitted_deleted"]
 
 
 def test_the_command_line_validates_runs_and_describes(tmp_path, folder, capsys):
@@ -293,8 +312,9 @@ def test_a_real_fit_then_an_analysis_over_two_stacks(tmp_path):
     assert batch.validate(job) == []
     report = batch.run(job)
     assert [f["status"] for f in report["files"]] == ["done", "done"], report["files"]
-    assert (tmp_path / "raw" / "a_locs.hdf5").exists()           # the fit's own file
-    processed = load_localizations(tmp_path / "job_output" / "a" / "a_proc.h5")
+    # one file, the fit's own, with the chain's steps in it
+    assert not (tmp_path / "job_output" / "a" / "a_proc.h5").exists()
+    processed = load_localizations(tmp_path / "raw" / "a_locs.hdf5")
     assert 30 <= len(processed) <= 36
     assert [e["what"] for e in processed.metadata["history"]][-1] == \
         "Analysis/Chains/Unsaved chain"

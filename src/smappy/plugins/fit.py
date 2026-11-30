@@ -15,7 +15,8 @@ expandable section.
 from __future__ import annotations
 
 import time
-from dataclasses import MISSING, asdict, dataclass, field, replace
+from dataclasses import MISSING, asdict, dataclass, field, is_dataclass, replace
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -1336,6 +1337,16 @@ class _FitPlugin(Plugin):
         return finish_localizations(locs, with_session_merge(wanted, ctx.session), ctx.report,
                                     warn=ctx.warn)
 
+    def keep(self, result: Result) -> Optional[Dict[str, Any]]:
+        """What *after the fit*'s steps kept -- a drift curve, a colour histogram -- by step, as
+        a chain keeps its steps' (`after_fit.Finished.kept`); the fit writes the same into its
+        file, so the curve a corrected table was corrected by is still there when it is opened."""
+        return (result.data or {}).get("kept") or None
+
+    def restore(self, saved: Dict[str, Any]) -> Optional[Result]:
+        from ..chain import restore_kept
+        return restore_kept(saved)
+
     def preview(self, ctx: Context, settings, frame: int = 0) -> Result:
         """Detect and fit one frame, and draw what came out.
 
@@ -1738,10 +1749,19 @@ class _FitPlugin(Plugin):
                                    np.asarray(finished.locs["frame"])))
             if shown:
                 text = "\n".join([text, summary(record["frame_tags"], shown)])
+        if finished.kept and out is not None:
+            # what the steps kept, in the file as `Session.remember` would put it there: the
+            # drift curve a corrected table no longer says, without which the correction could
+            # be neither undone nor applied to another file (*Transform*'s `drift_of`)
+            from ..io.hdf5 import save_results
+            save_results(out, {self.path: {
+                "time": datetime.now().isoformat(timespec="seconds"), "text": text,
+                "data": finished.kept,
+                "settings": asdict(settings) if is_dataclass(settings) else None}})
         return Result(locs=finished.locs, text=text, plots=plots,
                       # the file holds this very table: written as it came,
                       # and again after the finishing steps if they changed it
-                      data={"stats": stats},
+                      data={"stats": stats, "kept": finished.kept},
                       written=None if out is None else str(out), saved=out is not None,
                       stopped=stopped, images=[raw] if raw is not None else [],
                       settings=settings, again=finished.again)

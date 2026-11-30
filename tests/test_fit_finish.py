@@ -300,3 +300,75 @@ def test_the_2c_fit_saves_the_table_with_its_colours_on_it(tmp_path):
     history = saved.metadata["history"]
     assert [entry["what"] for entry in history] == \
         ["Analysis/After fit/Assign colours"]
+
+
+def test_the_drift_curve_is_kept_and_undoes_the_correction():
+    """The corrected table no longer says what was subtracted: the curve the step kept does."""
+    from smappy.drift import Drift
+    from smappy.plugins.transform import kept_drift
+
+    locs, _, _, _ = drifted_two_colours(n_frames=60, per_frame=120)
+    finished = finish_localizations(locs, FinishSettings(assign_colors=False, drift="rcc"))
+
+    (entry,) = finished.kept.values()
+    assert entry["plugin"] == "Analysis/Drift/RCC"
+    # found where a fitter keeps it, inside its own entry, as Transform reads a file
+    curve = kept_drift({"Localize/Gaussian 2D": {"data": finished.kept}})
+    assert curve == entry["data"]["drift"]
+    again = Drift.from_dict(curve).apply(locs)
+    for column in ("x_nm", "y_nm"):
+        assert np.allclose(again[column], finished.locs[column], atol=1e-3)
+
+
+def drifting_movie(n_frames=200, shape=64, seed=5):
+    """Fixed sites blinking on a stage that drifts 2 px in x and 1 px in y over the movie."""
+    rng = np.random.default_rng(seed)
+    sites = rng.uniform(8, shape - 8, (80, 2))
+    y, x = np.mgrid[0:shape, 0:shape]
+    frames = []
+    for f in range(n_frames):
+        shift = np.array([2.0, 1.0]) * f / n_frames
+        clean = np.full((shape, shape), 10.0)
+        for cx, cy in sites[rng.choice(len(sites), 8, replace=False)] + shift:
+            clean += 3000.0 / (2 * np.pi * 1.3 ** 2) * np.exp(
+                -((x - cx) ** 2 + (y - cy) ** 2) / (2 * 1.3 ** 2))
+        frames.append((rng.poisson(clean) + 100).astype(np.uint16))
+    return np.stack(frames)
+
+
+def test_a_fit_with_drift_correction_keeps_its_curve_in_the_one_file_it_writes(tmp_path):
+    """The fitted file is the corrected table, and the curve read back from it turns the raw fit
+    into it: the correction can be undone, or applied to another file."""
+    import tifffile
+
+    from smappy.drift import Drift
+    from smappy.io.hdf5 import load_localizations, load_results
+    from smappy.plugins import Context
+    from smappy.plugins.fit import (CameraSettings, DetectionSettings, GaussianFit,
+                                    GaussianFitSettings, OutputSettings, SourceSettings)
+    from smappy.plugins.transform import drift_of
+    from smappy.rcc import RCCSettings
+
+    stack = tmp_path / "drifting.tif"
+    tifffile.imwrite(stack, drifting_movie())
+    common = {"source": SourceSettings(path=str(stack)),
+              "camera": CameraSettings(conversion=1.0, offset=100.0, pixelsize_um=0.1),
+              "detection": DetectionSettings(cutoff_mode="absolute", cutoff=40.0)}
+    raw = GaussianFit().run(Context(), GaussianFitSettings(
+        **common, output=OutputSettings(save=False, raw_frames=0))).locs
+    out = tmp_path / "drifting_locs.hdf5"
+    settings = GaussianFitSettings(
+        **common, output=OutputSettings(path=str(out), raw_frames=0),
+        finish=FinishSettings(drift="rcc", rcc=RCCSettings(n_timepoints=8)))
+    result = GaussianFit().run(Context(), settings)
+
+    saved = load_localizations(out)
+    assert len(saved) == len(raw) == len(result.locs)
+    # the drift that was put in came out: 200 nm in x over the movie
+    assert np.ptp(saved["x_nm"] - raw["x_nm"]) > 100
+    assert "Localize/Gaussian 2D" in load_results(out)
+    undone = drift_of(out).apply(raw)
+    for column in ("x_nm", "y_nm"):
+        assert np.allclose(undone[column], saved[column], atol=0.05)
+    assert GaussianFit().restore(GaussianFit().keep(result)) is not None
+    assert isinstance(drift_of(out), Drift)

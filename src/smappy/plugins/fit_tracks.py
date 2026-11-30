@@ -443,7 +443,7 @@ class FitTracks(_FitPlugin):
                      f"{t.memory} own frames, at least {t.min_length} localizations"
                      + (", each colour on its own)" if two else ")"))
         return Finished(locs, changed=True, notes=done.notes + notes,
-                        plots={**done.plots, **plots}, history=done.history)
+                        plots={**done.plots, **plots}, history=done.history, kept=done.kept)
 
     def run(self, ctx: Context, settings) -> Result:
         from ..region_runs import column_table

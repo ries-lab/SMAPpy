@@ -105,10 +105,12 @@ class Input:
 @dataclass
 class Output:
     folder: str = ""               # "" : <job>_output beside the job file
-    suffix: str = "_proc"
+    suffix: str = "_proc"          # for localization input: a fit's table is its own file
     locs: bool = True
     figures: str = "png"
     fitted: str = "beside_image"
+    # with ``locs`` off, the fit's file is deleted too: a chain that only measures; with it on,
+    # the fit's file *is* the processed table and is never deleted
     delete_fitted: bool = False
     # the summary page's plots across the files: `summary.csv` columns, or
     # patterns of them; [] is every number that differs between files
@@ -651,7 +653,12 @@ def run_one(cls, job: Job, item: Item, report: Callable[[str], None] = lambda t:
         if result.written:
             fitted = Path(result.written)
         if job.output.locs:
-            target = folder / f"{_stem(item.path)}{job.output.suffix}.h5"
+            # A chain that fits writes its table into the fit's own file, as the fitter run by
+            # hand leaves one: the finished fit (*after the fit*: drift, colours) with what the
+            # later steps did and kept.  A second, processed copy beside it was the same
+            # localizations twice, and which of the two was current had to be remembered.
+            target = (fitted if fitted is not None
+                      else folder / f"{_stem(item.path)}{job.output.suffix}.h5")
             session.save(target, gui_state=False)
             record["output"]["locs"] = str(target)
         written: List[str] = []
