@@ -517,3 +517,62 @@ def test_a_step_added_with_the_figures_open_draws_without_recursing(app, monkeyp
     assert [site.tabs.tabText(i) for i in range(site.tabs.count())] == ["Drawing", "Failing"]
     assert not shown                        # the rebuild said nothing
     assert "ROI 2" in site.windowTitle()
+
+
+def test_a_draft_is_measured_before_add_and_add_does_not_measure_it_again(app, monkeypatch):
+    """With *measure the selected ROI* on a draft's numbers come before *Add*,
+    in the Regions tab, so they decide whether it is added; *Add* keeps them
+    and runs nothing (Jonas, 2026-11-30)."""
+    from smappy.gui.render_view import RenderView
+    from smappy.gui.roi_tab import ROIHeader
+    monkeypatch.setattr(pipeline_module, "block_steps", lambda block: steps(Drawing))
+    session = Session(table([(0, 0), (1000, 1000)]))
+    session.show_grouped(0, False)
+    project = session.rois
+    project.set_geometry(200)
+    file_id = next(iter(project.sources))
+    project.add_roi(file_id, [0, 0])
+    header = ROIHeader(session, RenderView(session))
+    header.open_manager()
+    window = header.manager
+    window.refresh(files=True)
+    tables = {label: dict(t.rows) if hasattr(t, "rows") else None
+              for label, t in project.tables.items()}
+    window._zoom_clicked(1000.0, 1000.0)
+    assert window._draft_timer.isActive()               # measured a moment later
+    window._measure_draft()                             # what the timer calls
+    assert window.draft_result() is not None
+    assert header.results.horizontalHeaderItem(0).text() == "draft, not added"
+    shown = {header.results.item(r, 0).text(): header.results.item(r, 1).text()
+             for r in range(header.results.rowCount())}
+    assert shown == {"n": "10"}
+    assert len(project.rois) == 1 and not project.runs    # nothing kept yet
+    assert {label: dict(t.rows) if hasattr(t, "rows") else None
+            for label, t in project.tables.items()} == tables
+    ran = []
+    original = project._one_step
+    monkeypatch.setattr(project, "_one_step",
+                        lambda *a, **k: ran.append(a) or original(*a, **k))
+    window._add()
+    assert ran == []                                     # the draft's record kept
+    assert len(project.rois) == 2
+    added = window.active
+    assert not project.stale_steps(added, steps(Drawing))
+    assert project.entries(added)["Drawing"][0]["values"] == {"n": 10}
+    assert header.results.horizontalHeaderItem(0).text() == "ROI 2"
+    # moving the draft drops its numbers
+    window._zoom_clicked(3000.0, 3000.0)
+    assert window.draft_result() is None
+    window.close()
+
+
+def test_with_measuring_off_a_draft_is_not_measured(app, monkeypatch):
+    monkeypatch.setattr(pipeline_module, "block_steps", lambda block: steps(Drawing))
+    window, project = a_window(app)
+    window.refresh(files=True)
+    window.set_measuring(False)
+    window._zoom_clicked(500.0, 0.0)
+    assert not window._draft_timer.isActive()
+    window._measure_draft()
+    assert window.draft_result() is None
+    window.close()

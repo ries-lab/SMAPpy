@@ -442,7 +442,11 @@ as NPC labelling efficiency reads its cutoffs from.
 **What runs when an ROI is selected.**  With *measure the selected ROI* on
 (the Regions tab), the steps whose stored result for the ROI is missing or
 out of date run when it is selected or added, and what runs is stored as a
-one-ROI run, so the same work is not done again on the next visit.  With
+one-ROI run, so the same work is not done again on the next visit.  A
+draft is measured the same way before it is added, a moment after it last
+moved, with nothing stored: its numbers are in the Regions tab, to decide
+whether it is worth adding, and *Add* keeps them for the ROI if the draft
+is still where they were measured.  With
 *draw its figures* on, the step whose tab is open is drawn as well.  A step
 that keeps the data its figure is drawn from with its result
 (Localization Statistics, Binding kinetics) draws it from what is stored;
@@ -525,8 +529,9 @@ structure keeps each step to a few dozen ROIs.
 
 ### Add
 The green button at the end of the row under the ROI image.  Stores the
-draft as an ROI, with its shape, lines and ranges if it has them.
-Enter does the same.
+draft as an ROI, with its shape, lines and ranges if it has them --
+and, with *measure the selected ROI* on, the numbers the draft was
+measured to.  Enter does the same.
 
 ### Remove
 Deletes the selected ROIs -- every one selected in the list, as one step of

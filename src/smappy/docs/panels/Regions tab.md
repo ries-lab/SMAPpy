@@ -152,7 +152,8 @@ attribute such as `cluster_id` names; *for each*).  *Measure all* measures every
 (or, while several are selected in the ROI manager, those); with
 *measure the selected ROI* ticked, an ROI is also measured as soon as it is
 selected or added in the ROI manager, and its numbers appear under the
-steps.
+steps -- and so is a draft, before it is added, so its numbers decide
+whether to add it.
 
 **Proposals.**  Some steps say not only what they measured but what the
 ROI could be: the [Trace inspector](plugin:Analysis/Tracking/Trace inspector)
@@ -351,6 +352,10 @@ in the ROI manager (*annotate*) are listed with them.
 On by default.  An ROI selected or added in the ROI manager is measured at
 once: the steps whose result for it is missing or out of date run, and what
 they measure is stored, so the same work is not done on the next visit.
+A draft -- a click in the ROI manager's zoom, before *Add* -- is measured
+too, a moment after it last moved: its numbers appear here under *draft,
+not added*, nothing is stored, and *Add* keeps them for the new ROI rather
+than measuring it again.  A draft moved or dropped takes its numbers with it.
 Untick it to scroll a large project without anything being computed behind
 you; the numbers are then shown as stored.
 

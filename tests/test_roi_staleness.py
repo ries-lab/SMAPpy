@@ -189,3 +189,36 @@ def test_the_region_steps_re_run_only_what_changed(tmp_path):
     assert "2 ROI(s) to measure" in window.status.text()
     window.run()
     assert not project.needs_evaluation()
+
+
+# ------------------------------------------------- a draft, before Add
+
+def test_a_draft_is_measured_without_storing_and_add_keeps_what_it_measured():
+    project, ids = a_project(rois=(0, 1000, 2000))
+    source = project.rois[ids[0]].file_id
+    project.rois.pop(ids[2])                         # the third place, not yet an ROI
+    tables, numbers = dict(project.tables), project.next_number
+    draft = project.draft_roi(source, [2000, 0])
+    record, results = project.measure_draft(draft)
+    values = record["steps"]["Localization Statistics"]["values"]
+    assert values and results["Localization Statistics"] is not None
+    # nothing kept: no ROI, no table, no number used, no run logged
+    assert draft.id not in project.rois and project.tables == tables
+    assert project.next_number == numbers and not project.runs
+    # added where it was drafted, the draft's record is its result: current,
+    # so selecting it runs nothing
+    roi = project.add_roi(source, [2000, 0])
+    assert project.adopt_draft(roi.id, record) == ["Localization Statistics"]
+    assert states(project, roi.id) == {"Localization Statistics": "current"}
+    _, _, ran = project.evaluate_one(roi.id, reuse=True, store=True)
+    assert ran == []
+    assert project.entries(roi.id)["Localization Statistics"][0]["values"] == values
+
+
+def test_a_draft_record_is_not_kept_for_an_roi_added_elsewhere():
+    project, ids = a_project()
+    source = project.rois[ids[0]].file_id
+    record, _ = project.measure_draft(project.draft_roi(source, [0, 0]))
+    moved = project.add_roi(source, [300, 0])
+    assert project.adopt_draft(moved.id, record) == []
+    assert states(project, moved.id) == {"Localization Statistics": "missing"}

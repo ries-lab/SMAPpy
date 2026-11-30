@@ -21,7 +21,7 @@ from typing import Optional
 
 import numpy as np
 import pyqtgraph as pg
-from PySide6.QtCore import QAbstractTableModel, QModelIndex, QRectF, Qt, Signal
+from PySide6.QtCore import QAbstractTableModel, QModelIndex, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox,
                                QDoubleSpinBox, QFormLayout,
@@ -35,6 +35,8 @@ from ..session import Session
 from .render_view import canvas_pixels, fill_canvas
 from .widgets import CollapsibleSection
 
+#: how long after the draft last changed it is measured, in ms
+DRAFT_DELAY_MS = 250
 DRAFT_PEN = pg.mkPen("#2f7fd0", width=2, style=Qt.DashLine)
 DRAWING_PEN = pg.mkPen("#00c4ff", width=2, style=Qt.DashLine)
 # a colour per line, by the place of its name in the project's line names;
@@ -735,6 +737,7 @@ class ROIManagerWindow(QMainWindow):
     changed = Signal()          # ROIs added, removed or toggled
     selected = Signal(object)   # the ROI now selected, measured or not
     selection_changed = Signal()  # the rows selected in the list (`ROIProject.selected`)
+    draft_measured = Signal()   # the draft's numbers came, or went with the draft
 
     def __init__(self, session: Session, parent=None):
         super().__init__(parent)
@@ -767,6 +770,17 @@ class ROIManagerWindow(QMainWindow):
         # screen; made on first use
         self._site = None
         self._evaluating = False
+        # the draft measured before *Add* (`_measure_draft`): what it was
+        # measured as (`_draft_key`) and its record; dropped as soon as the
+        # draft changes
+        self._draft_measure: Optional[dict] = None
+        # a moment after the draft last changed, so a click followed by a
+        # drag or a second click measures once; the timer's signal, never
+        # `QTimer.singleShot` with a callable (CLAUDE.md)
+        self._draft_timer = QTimer(self)
+        self._draft_timer.setSingleShot(True)
+        self._draft_timer.setInterval(DRAFT_DELAY_MS)
+        self._draft_timer.timeout.connect(self._measure_draft)
         self._reaches: dict = {}     # ROI id -> (its polygon, how far it reaches)
 
         self.file_pane = ImagePane("file")
@@ -1253,6 +1267,7 @@ class ROIManagerWindow(QMainWindow):
     # ------------------------------------------------------------ drawing
     def redraw(self) -> None:
         project = self.project
+        self._draft_moved()
         self._update_undo()
         file_id = self.current_file()
         if file_id is None:
@@ -2748,6 +2763,7 @@ class ROIManagerWindow(QMainWindow):
         file_id = self.current_file()
         if file_id is None or self.draft is None:
             return
+        measured = self.draft_result()
         track = self.draft_track
         with self.project.edit("Add ROI") as step:
             if track is not None:
@@ -2770,6 +2786,12 @@ class ROIManagerWindow(QMainWindow):
         self.draft_angle = 0.0
         self.active = roi.id
         self.project.navigation["roi"] = roi.id
+        if measured is not None:
+            # what the draft measured is the new ROI's: not measured twice
+            try:
+                self.project.adopt_draft(roi.id, measured["record"])
+            except Exception as error:   # noqa: BLE001 -- measured again below
+                self.status.showMessage(f"the draft's numbers were not kept: {error}")
         self._fill_table()
         self.redraw()
         self.changed.emit()
@@ -2778,6 +2800,98 @@ class ROIManagerWindow(QMainWindow):
 
     def _selected(self):
         return self.project.rois.get(self.active) if self.active else None
+
+    # ------------------------------------------------- the draft, measured
+    # With *measure the selected ROI* on, a draft is measured as a selected
+    # ROI is, before *Add*: its numbers decide whether it is worth adding
+    # (Jonas, 2026-11-30).  Nothing is stored or logged until it is added
+    # (`ROIProject.measure_draft`); then the record goes to the ROI
+    # (`adopt_draft`) rather than being measured again.
+    def _draft_key(self) -> Optional[str]:
+        """The draft as it stands -- file, place, shape, lines, angle,
+        ranges, track -- to tell whether its numbers are still its own."""
+        if self.draft is None:
+            return None
+        track = self.draft_track
+        from ..roi_manager.core import json_text
+        return json_text({"file": self.current_file(),
+                          "at": [float(v) for v in self.draft],
+                          "polygon": self.draft_polygon, "ellipse": self.draft_ellipse,
+                          "lines": self.draft_lines, "angle": float(self.draft_angle),
+                          "ranges": self.draft_ranges,
+                          "ids": None if track is None else track.ids})
+
+    def _draft_roi(self):
+        """The draft as an ROI not added (`ROIProject.draft_roi`), as *Add*
+        would make it; None without a draft."""
+        file_id = self.current_file()
+        if file_id is None or self.draft is None:
+            return None
+        track = self.draft_track
+        try:
+            if track is not None:
+                roi = self.project.draft_roi(file_id, track.center, ids=track.ids,
+                                             spatial=False, origin=track.origin)
+            else:
+                roi = self.project.draft_roi(file_id, [float(self.draft[0]),
+                                                       float(self.draft[1])],
+                                             polygon=self.draft_polygon,
+                                             ellipse=self.draft_ellipse)
+        except (KeyError, ValueError):
+            return None
+        roi.lines = dict(self.draft_lines)
+        roi.angle = float(self.draft_angle)
+        roi.ranges = dict(self.draft_ranges)
+        return roi
+
+    def draft_result(self) -> Optional[dict]:
+        """The draft's measurement while it is still the draft's: ``record``
+        (`measure_draft`'s) and ``key``; None otherwise."""
+        m = self._draft_measure
+        return m if m is not None and m["key"] == self._draft_key() else None
+
+    def _draft_moved(self) -> None:
+        """On every redraw: the numbers of a draft since moved or dropped go,
+        and a changed draft is measured a moment later."""
+        key = self._draft_key()
+        if self._draft_measure is not None and self._draft_measure["key"] != key:
+            self._draft_measure = None
+            self.draft_measured.emit()
+        if key is not None and self._draft_measure is None and self.measuring():
+            self._draft_timer.start()
+
+    def _measure_draft(self) -> None:
+        """The project's per-region steps on the draft, nothing stored.
+        Called by a timer: it never raises."""
+        try:
+            key = self._draft_key()
+            if key is None or not self.measuring() or self._evaluating \
+                    or self.draft_result() is not None:
+                return
+            from .merging import _MERGERS
+            merger = _MERGERS.get(self.session)
+            if merger is not None and merger.pending():
+                self.status.showMessage("merging blinks... the draft is measured once "
+                                        "it is done and the draft moves, or when added")
+                return
+            roi = self._draft_roi()
+            if roi is None or not self.project.resolved():
+                return
+            self._evaluating = True
+            try:
+                record, _ = self.project.measure_draft(roi)
+            finally:
+                self._evaluating = False
+            self._draft_measure = {"key": key, "record": record}
+            failed = [label for label, entry in (record.get("steps") or {}).items()
+                      if "error" in entry]
+            self.status.showMessage(
+                "draft measured: its numbers are in the Regions tab; Add (Enter) keeps them"
+                + (f" -- {', '.join(failed)} failed" if failed else ""))
+            self.draft_measured.emit()
+        except Exception as error:      # noqa: BLE001 -- a timer's callable
+            self._evaluating = False
+            self.status.showMessage(f"the draft was not measured: {error}")
 
     def _draw_overlays(self, roi) -> None:
         """What the per-region steps drew over this ROI (`Result.overlays`),

@@ -1120,6 +1120,17 @@ class ROIProject:
         """A new ROI, numbered.  ``ids``, ``spatial``, ``frames`` and ``z``
         narrow what it holds beyond its shape (`ROI.ids`); ``polygon`` or
         ``ellipse`` is its own shape."""
+        roi = self.draft_roi(file_id, center, polygon=polygon, origin=origin, ids=ids,
+                             spatial=spatial, frames=frames, z=z, ellipse=ellipse)
+        roi.number = self.next_number
+        self.next_number += 1
+        self.rois[roi.id] = roi
+        return roi
+
+    def draft_roi(self, file_id, center, polygon=None, origin=None, ids=None,
+                  spatial=True, frames=None, z=None, ellipse=None) -> "ROI":
+        """An ROI as `add_roi` makes it, but not added: unnumbered and in no
+        list -- a draft, which `measure_draft` measures before it is kept."""
         if file_id not in self.sources:
             raise KeyError(file_id)
         if polygon is not None and ellipse is not None:
@@ -1133,9 +1144,6 @@ class ROIProject:
             raise ValueError("an ROI that is not a shape needs an id")
         if origin is not None:
             roi.origin = json.loads(json_text(origin))
-        roi.number = self.next_number
-        self.next_number += 1
-        self.rois[roi.id] = roi
         return roi
 
     def add_site(self, file_id, site: dict, by: str = "") -> "ROI":
@@ -2304,6 +2312,44 @@ class ROIProject:
             self._log(steps, 1, scope="site", chain=mark)
             self._store({roi_id: record}, steps, labels)
         return record, results, updated
+
+    def measure_draft(self, roi, steps=None):
+        """The steps on an ROI not yet added (`draft_roi`): ``(record,
+        results)`` as `evaluate_one` hands them back, nothing stored or
+        logged -- so a draft can be judged by its numbers before *Add*, and
+        clicking on leaves no trace.  The draft stands in the list only for
+        the run: everything that cuts out an ROI's data reads it from there.
+        `adopt_draft` keeps the record once the ROI is added."""
+        if roi.id in self.rois:
+            raise ValueError("this ROI is added already: measure it with evaluate_one")
+        steps = self.resolved(steps)
+        self.rois[roi.id] = roi
+        try:
+            record, results, _ = self._evaluate_record(roi.id, steps)
+        finally:
+            self.rois.pop(roi.id, None)
+        return record, results
+
+    def adopt_draft(self, roi_id, record, steps=None) -> List[str]:
+        """Store a draft's record (`measure_draft`) for the ROI added from it,
+        as a one-ROI run, so *Add* does not measure again what was just
+        measured.  Only the steps whose result still describes the ROI as
+        added are kept -- same data, filters and shape (the record's
+        signature) and the step's settings unchanged; the labels kept are
+        handed back, and what is left out the next measurement runs."""
+        roi = self.rois[roi_id]
+        steps = self.resolved(steps)
+        inputs = json.loads(json_text(self.inputs(roi)))
+        if not record or record.get("signature") != digest(inputs):
+            return []
+        wanted = self.signatures(steps, inputs)
+        entries = record.get("steps") or {}
+        labels = [s.label for s in steps if s.label in entries
+                  and entries[s.label].get("signature") == wanted[s.label]]
+        if labels:
+            self._log(steps, 1, scope="site")
+            self._store({roi_id: record}, steps, labels)
+        return labels
 
     def latest(self, roi_id, steps=None):
         """The newest result for this ROI, step by step, and what it is worth.

@@ -137,7 +137,8 @@ class ROIHeader(QWidget):
         self.measure.setToolTip(
             "when an ROI is selected or added in the ROI manager, run the steps "
             "whose result for it is missing or out of date, and keep what they "
-            "measure.  Off: a large project can be scrolled without computing "
+            "measure; a draft is measured too, before Add, and Add keeps its "
+            "numbers.  Off: a large project can be scrolled without computing "
             "behind you, and the numbers are shown as stored, marked for what "
             "they are.")
         self.measure.toggled.connect(self._on_measure)
@@ -265,6 +266,8 @@ class ROIHeader(QWidget):
             self.manager.selected.connect(self._on_selected)
             # what *Apply* takes follows the list's selection
             self.manager.selection_changed.connect(self._show_result)
+            # a draft's numbers before *Add*, and their going when it moves
+            self.manager.draft_measured.connect(self._show_result)
             # its list's header offers the table of every ROI's numbers
             self.manager.open_results = lambda: self.open_results(ROIS)
         self.manager.show()
@@ -425,8 +428,14 @@ class ROIHeader(QWidget):
         self.steps.show_states(project.latest(roi.id)[1] if roi is not None else None)
         self.groups.show_roi(roi.id if roi is not None else None)
         self.results.setRowCount(0)
-        self.results_section.setVisible(roi is not None)
-        self._show_proposals(roi)
+        draft = self.manager.draft_result() if self.manager is not None else None
+        self.results_section.setVisible(roi is not None or draft is not None)
+        self._show_proposals(None if draft is not None else roi)
+        if draft is not None:
+            # the draft's numbers, as the manager measured them before *Add*
+            self.results.setHorizontalHeaderLabels(["draft, not added", "value"])
+            self._fill_values(draft["record"], {}, None)
+            return
         if roi is None:
             return
         self.results.setHorizontalHeaderLabels(
@@ -448,6 +457,13 @@ class ROIHeader(QWidget):
         # make the others' numbers wrong
         marks = {label: "" if state == "current" else f" ({state})"
                  for label, state in states.items()}
+        self._fill_values(record, marks, roi)
+
+    def _fill_values(self, record, marks: dict, roi) -> None:
+        """A record's numbers in the results table, a row per value, each
+        marked as its step's result stands; the keywords of ``roi`` (None
+        for a draft, which has none) after them."""
+        project = self.project
         values = {}
         for label, entry in (record.get("steps") or {}).items():
             for name, value in ((entry.get("values") or {})).items():
@@ -456,7 +472,8 @@ class ROIHeader(QWidget):
                     text + marks.get(label, "")
             if "error" in entry:
                 values[f"{label} failed"] = entry["error"]
-        values.update(annotation_columns(roi, values, project.uses_angles))     # the keywords given it
+        if roi is not None:
+            values.update(annotation_columns(roi, values, project.uses_angles))  # its keywords
         self.results.setRowCount(len(values))
         for row, (name, text) in enumerate(sorted(values.items())):
             self.results.setItem(row, 0, QTableWidgetItem(name))
