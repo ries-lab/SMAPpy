@@ -568,7 +568,7 @@ def test_a_draft_is_measured_before_add_and_add_does_not_measure_it_again(app, m
 
 def test_with_measuring_off_a_draft_is_not_measured(app, monkeypatch):
     monkeypatch.setattr(pipeline_module, "block_steps", lambda block: steps(Drawing))
-    window, project = a_window(app)
+    window, _project = a_window(app)
     window.refresh(files=True)
     window.set_measuring(False)
     window._zoom_clicked(500.0, 0.0)

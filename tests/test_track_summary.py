@@ -340,6 +340,7 @@ def test_the_numbers_table_keeps_its_rows_close_in_a_tall_window():
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
+
     from smappy.plugins.track_summary import ROW_INCHES, draw_numbers
     rows = [["walking tracks", "38", "17"], ["  per µm² and min", "0.4", "0.2"]]
     fig, ax = plt.subplots(figsize=(6.5, 6))

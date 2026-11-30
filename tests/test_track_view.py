@@ -265,7 +265,7 @@ def test_across_is_the_signed_distance_from_the_track_line():
     side = np.where(t % 2 == 0, 30.0, -30.0)
     u, n = np.array([1, 1]) / np.sqrt(2), np.array([-1, 1]) / np.sqrt(2)
     xy = along[:, None] * u + side[:, None] * n + 1000.0
-    points, s, normals, a = track_curve(xy[:, 0], xy[:, 1], t, "line", 300.0, 100.0)
+    points, _s, normals, _a = track_curve(xy[:, 0], xy[:, 1], t, "line", 300.0, 100.0)
     across = across_track(xy[:, 0], xy[:, 1], points, normals)
     # the fitted line tilts a little with the zigzag: 30 nm on average
     assert np.mean(np.abs(across)) == pytest.approx(30.0, abs=1.0)
