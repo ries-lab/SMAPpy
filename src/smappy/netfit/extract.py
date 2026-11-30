@@ -126,9 +126,9 @@ def detections(p, threshold, raw: float = RAW_P, summed_over: str = "plus"):
     return b, i, j, prob[b, i, j]
 
 
-def mixture_peak(y, b, i, j, layout=None):
+def mixture_peak(y, b, i, j, layout=None, k: int = 0):
     """Each detection's position at the peak of its 3 x 3 neighbourhood's p-weighted mixture (mean
-    shift with diagonal Gaussians), in x, y and z; (m, 3) columns, rows, nm."""
+    shift with diagonal Gaussians), in x, y and z; (m, 3) columns, rows, nm.  ``k``: slot k's map."""
     _, _, h, w = y.shape
     d = torch.tensor([-1, 0, 1], device=y.device)
     ii = (i[:, None, None] + d[None, :, None]).expand(-1, 3, 3).reshape(len(i), 9)
@@ -136,10 +136,10 @@ def mixture_peak(y, b, i, j, layout=None):
     inside = (ii >= 0) & (ii < h) & (jj >= 0) & (jj < w)
     ii, jj = ii.clamp(0, h - 1), jj.clamp(0, w - 1)
     bb = b[:, None].expand_as(ii)
-    p = y[bb, 0, ii, jj] * inside
     from .network import Layout
     lay = Layout.of(y, layout)
-    x0, s0 = lay.xyz(), lay.sig_xyz()
+    p = y[bb, lay.p(k), ii, jj] * inside
+    x0, s0 = lay.xyz(k), lay.sig_xyz(k)
     mu = torch.stack([y[bb, c, ii, jj] for c in (x0, x0 + 1, x0 + 2)], -1)
     sig = torch.stack([y[bb, c, ii, jj] for c in (s0, s0 + 1, s0 + 2)], -1).clamp_min(1e-3)
     x = mu[:, 4].clone()
@@ -149,6 +149,48 @@ def mixture_peak(y, b, i, j, layout=None):
         wgt = (torch.softmax(logw, 1) * (p > 0))[..., None]
         x = (wgt * inv * mu).sum(1) / (wgt * inv).sum(1).clamp_min(1e-12)
     return x
+
+
+#: slot_peak: two slots' detections closer than this (pixels laterally, nm in z) are one molecule
+SLOT_MERGE_PX, SLOT_MERGE_NM = 0.5, 150.0
+
+
+def slot_peak(y, threshold: float, lay, summed_over: str = "plus") -> dict:
+    """Slots under the mixture loss (docs/decode/tracks-plan.md, step 6): each slot's own map searched for
+    peaks as `detections` does one map, each detection placed by the mixture's peak of its own slot
+    (`mixture_peak`), and the slots' detections merged where two lie within `SLOT_MERGE_PX` and
+    `SLOT_MERGE_NM` of each other in one frame -- both slots then explaining one molecule, which the
+    mixture allows -- keeping the more probable.  ``y`` physical (`physical`)."""
+    parts = []
+    for k in range(lay.slots):
+        b, i, j, prob = detections(y[:, lay.p(k)], threshold, summed_over=summed_over)
+        if not len(b):
+            continue
+        xyz = mixture_peak(y, b, i, j, lay, k)
+        v = y[b, :, i, j]
+        one = {"frame": b, "x": xyz[:, 0], "y": xyz[:, 1], "z_nm": xyz[:, 2], "prob": prob, **_values(v, lay, k),
+               "row": i, "column": j, "slot": torch.full_like(b, k), "split": torch.zeros_like(b)}
+        parts.append(one)
+    if not parts:
+        e = torch.zeros(0, dtype=torch.long, device=y.device)
+        f = torch.zeros(0, device=y.device)
+        return {"frame": e, "x": f, "y": f, "z_nm": f, "prob": f, "photons": f, "photons_err": f, "x_err": f,
+                "y_err": f, "z_err_nm": f, "background": f, "row": e, "column": e, "slot": e, "split": e}
+    keys = [k for k in parts[0] if all(k in p for p in parts)]
+    d = {k: torch.cat([p[k] for p in parts]) for k in keys}
+    if lay.slots > 1 and len(d["frame"]):
+        order = torch.argsort(d["prob"], descending=True)
+        d = {k: v[order] for k, v in d.items()}
+        keep = torch.ones(len(d["frame"]), dtype=torch.bool, device=y.device)
+        same = (d["frame"][:, None] == d["frame"][None]) & \
+               (torch.hypot(d["x"][:, None] - d["x"][None], d["y"][:, None] - d["y"][None]) < SLOT_MERGE_PX) & \
+               ((d["z_nm"][:, None] - d["z_nm"][None]).abs() < SLOT_MERGE_NM) & \
+               (d["slot"][:, None] != d["slot"][None])
+        # a detection goes where a more probable one of another slot is the same molecule
+        earlier = torch.triu(same, 1)
+        keep = ~earlier.any(0)
+        d = {k: v[keep] for k, v in d.items()}
+    return d
 
 
 def gathered(y, b, xyz, scale: int = 1, layout=None):
@@ -235,13 +277,15 @@ def extract(out, scaling, threshold: float, how: str = "lookahead", scale: int =
     y = physical(out, scaling, scale, lay)
     if how == "threshold":
         return by_threshold(y, threshold, lay)
+    if how == "slot_peak":
+        return slot_peak(y, threshold, lay, summed_over or ("plus" if scale == 1 else "square"))
     b, i, j, prob = detections(y[:, 0], threshold, summed_over=summed_over or ("plus" if scale == 1 else "square"))
     v = y[b, :, i, j]                                                             # (m, channels)
     x0 = lay.xyz()
     xyz = v[:, x0:x0 + 3]
     if how == "mixture_peak" and len(b):
         xyz = mixture_peak(y, b, i, j, lay)
-    elif how not in ("lookahead", "mixture_peak"):
+    elif how not in ("lookahead", "mixture_peak"):  # "slot_peak" returned above
         raise ValueError(f"extraction {how!r}: lookahead, mixture_peak or threshold")
     half = torch.zeros(len(b), dtype=torch.long, device=out.device)
     if split is not None and len(b):

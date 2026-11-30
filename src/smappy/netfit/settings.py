@@ -59,6 +59,10 @@ class SimulationSettings:
     # moving molecules beside the blinkers (`motion`, docs/decode/tracks-plan.md): a dict of what differs from
     # `motion.DEFAULTS`, {} for all of them; None: none (version 1)
     motion: dict | None = None
+    # close pairs on purpose (docs/decode/tracks-plan.md, step 6): a share ``share`` of the blinkers gets a
+    # partner 0 - ``max_nm`` away, lit in the same frames (no blinking to tell them apart), its own flux and z;
+    # None: none (version 1)
+    pairs: dict | None = None
 
 
 @dataclass

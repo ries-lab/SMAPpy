@@ -35,6 +35,7 @@ a total split by a share in channel 1 drawn per molecule (`settings.ChannelSetti
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import torch
@@ -150,7 +151,24 @@ def emitters(sim: SimulationSettings, batch: int, g: torch.Generator, device, fr
     else:
         flux = (sim.photons_mean + sim.photons_sd * torch.randn(n, generator=g, device=device)).clamp_min(
             max(sim.photons_min, 1e-8))
-    return sample, x, y, z, flux, flux[:, None] * overlap
+    per = overlap
+    pairs = getattr(sim, "pairs", None)
+    if pairs:
+        # drawn after everything above, so a seed draws the same molecules without pairs
+        pick = torch.rand(n, generator=g, device=device) < pairs.get("share", 0.3)
+        q = int(pick.sum())
+        if q:
+            px = float(pairs.get("pixel_nm", 120.0))
+            r = _uniform(0.0, pairs.get("max_nm", 300.0) / px, q, g, device)
+            th = _uniform(0.0, 2 * math.pi, q, g, device)
+            sample = torch.cat([sample, sample[pick]])
+            x = torch.cat([x, x[pick] + r * torch.cos(th)])
+            y = torch.cat([y, y[pick] + r * torch.sin(th)])
+            z = torch.cat([z, _uniform(*sim.z_nm, q, g, device)])
+            f2 = flux[pick][torch.randperm(q, generator=g, device=device)] if q > 1 else flux[pick]
+            flux = torch.cat([flux, f2])
+            per = torch.cat([per, overlap[pick]])
+    return sample, x, y, z, flux, flux[:, None] * per
 
 
 def camera(photons: torch.Tensor, cam: CameraModel, g: torch.Generator) -> torch.Tensor:
