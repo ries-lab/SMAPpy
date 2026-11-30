@@ -28,6 +28,7 @@ from typing import Optional
 import numpy as np
 
 from ..channels import FourPiChannelsSettings
+from ..figure_layout import best_grid
 from . import Context, FormState, Notice, Plot, Result, param, register
 from .fit import (_FitPlugin, _Finishing, _Reading, _Writing, CameraMetadata, channel_photons)
 
@@ -631,7 +632,8 @@ class FourPiFit(_FitPlugin):
 
         def draw(figure):
             from .fit import draw_region
-            panels = figure.subplots(1, layout.n_channels + 1)
+            from ..figure_layout import arrange
+            panels = arrange(figure, layout.n_channels + 1, summed.shape[-2:], share=False)
             panels[0].imshow(summed[0], cmap="gray", extent=layout.frame_extent(0))
             panels[0].plot(found_on_frame[:, 0], found_on_frame[:, 1], "o", mfc="none",
                            color="C1", ms=8)
@@ -654,7 +656,9 @@ class FourPiFit(_FitPlugin):
         return Result(text=text, settings=settings, plots=plots,
                       plot=Plot(draw, panels=layout.n_channels + 1,
                                 size=(3 * (layout.n_channels + 1), 3.2),
-                                edit=ShapeEdit("region.shapes", panel=0, shapes=shapes)))
+                                edit=ShapeEdit("region.shapes", panel=0, shapes=shapes),
+                                relayout=lambda figure: best_grid(layout.n_channels + 1, figure,
+                                                                  summed.shape[-2:])))
 
 
 # ---------------------------------------------------------------- in situ, the module-level work

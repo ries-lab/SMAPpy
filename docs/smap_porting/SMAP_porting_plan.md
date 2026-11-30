@@ -344,7 +344,7 @@ presets NPC, CME and Circles; the helpers in `smappy/segmentation.py`.
   polygons drawn on the Preview's frame (fit in / leave out), kept in the
   settings in frame pixels, the candidates outside dropped before fitting.
   A figure's panel declares itself drawable with `Plot.edit` (`ShapeEdit`);
-  the figure window adds the tools (`gui/shape_tools.py`).  Wave 1 done.
+  the figure window adds the region editor (`gui/region_editor.py`).  Wave 1 done.
 * **Step 9** (2026-10-14): *Analysis/Process/Neighbourhood*: per
   localization, the neighbours within r (circle, cylinder or Gaussian;
   itself not counted), a statistic of a column within r, or the Voronoi

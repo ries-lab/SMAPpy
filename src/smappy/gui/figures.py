@@ -69,11 +69,19 @@ class FigurePane(QWidget):
         layout.setSpacing(0)
         self.toolbar = toolbar_cls(self.canvas, self)
         layout.addWidget(self.toolbar)
-        # the drawing tools of a figure whose panel takes shapes (`ShapeEdit`);
-        # hidden for every other figure
-        from .shape_tools import ShapeTools
-        self.shape_tools = ShapeTools(self.canvas, self._redraw, self)
-        layout.addWidget(self.shape_tools)
+        # the region editor of a figure whose panel takes shapes (`ShapeEdit`):
+        # its two buttons, hidden for every other figure
+        from .region_editor import RegionEditor
+        self.region_editor = RegionEditor(self.canvas, self._redraw, self)
+        # a figure whose panels follow its size (`Plot.relayout`) is arranged again once a resize ends
+        from PySide6.QtCore import QTimer
+        self._arranged = None
+        self._resize_timer = QTimer(self)
+        self._resize_timer.setSingleShot(True)
+        self._resize_timer.setInterval(250)
+        self._resize_timer.timeout.connect(self._relayout)
+        self.canvas.mpl_connect("resize_event", self._resized)
+        layout.addWidget(self.region_editor)
         layout.addWidget(self.canvas, 1)
         # a figure that is a movie (`Plot.movie`) is played here instead of
         # drawn: made the first time one is offered
@@ -100,7 +108,7 @@ class FigurePane(QWidget):
         for w in (self.toolbar, self.canvas):
             w.setVisible(not movie)
         if movie:
-            self.shape_tools.hide()
+            self.region_editor.hide()
         if self.player is not None:
             if not movie:
                 self.player.stop()
@@ -154,9 +162,36 @@ class FigurePane(QWidget):
             return
         self.figure.clear()
         self.plot.draw_into(self.figure, self.switches)
+        self._arranged = self._arrangement()
         self.canvas.draw_idle()
         self.stale = False
-        self.shape_tools.attach(getattr(self.plot, "edit", None), self.figure)
+        self.region_editor.attach(getattr(self.plot, "edit", None), self.figure)
+
+    def _arrangement(self):
+        """What the figure's arrangement is at its size now (`Plot.relayout`), or None."""
+        relayout = getattr(self.plot, "relayout", None)
+        if relayout is None:
+            return None
+        try:
+            return relayout(self.figure)
+        except Exception as error:
+            print(f"the figure's arrangement could not be found: {error}")
+            return None
+
+    def _resized(self, _event=None) -> None:
+        if getattr(self.plot, "relayout", None) is not None:
+            self._resize_timer.start()
+
+    def _relayout(self) -> None:
+        """After a resize: the figure drawn again if its size now asks for another arrangement --
+        its panels below each other instead of side by side, say."""
+        try:
+            if self.plot is None or self.stale or getattr(self.plot, "movie", None) is not None:
+                return
+            if self._arrangement() != self._arranged:
+                self._redraw()
+        except Exception as error:                       # never out of a Qt slot
+            print(f"the figure could not be arranged again: {error}")
 
     def _redraw(self) -> None:
         """Draw the figure again, keeping the zoom: the shapes changed."""

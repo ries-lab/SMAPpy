@@ -580,6 +580,10 @@ class Plot:
     # *Save movie...* (`gui/movie_player.py`); `draw` is still what a saved
     # figure, a page of all and a batch take -- a still of it.
     movie: Any = None
+    # For a figure whose arrangement follows its size (`figure_layout.best_grid`):
+    # ``relayout(figure)`` says which arrangement this size gets, and the window
+    # draws the figure again when a resize changes it.  None: drawn once.
+    relayout: Optional[Callable] = None
 
     def draw_into(self, figure, switches: Optional[Dict[str, bool]] = None) -> None:
         """Draw into a cleared figure, or into a subfigure of a page;

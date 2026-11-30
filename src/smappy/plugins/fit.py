@@ -21,6 +21,11 @@ from typing import Any, Dict, List, Optional
 
 import numpy as np
 
+# the region's shapes, the test and the copies onto a split chip's other channels are one module's,
+# the PSF calibration's region too (`drawn_region`); kept importable from here
+from ..drawn_region import (RegionSettings, _clip_to_rectangle, channel_masks,  # noqa: F401
+                            channel_region, in_region, outline, region_copies)
+from ..figure_layout import arrange, best_grid
 from ..detect import AbsoluteCutoff, DoGFilter, DynamicCutoff, GaussFilter, PeakFinder
 from ..io import embedded
 from ..locs import Localizations
@@ -187,94 +192,6 @@ class DetectionSettings:
         return PeakFinder(image_filter, cutoff, n_threads=n_threads)
 
 
-def in_region(x, y, shapes) -> np.ndarray:
-    """Which of the points ``x``, ``y`` the drawn region keeps: inside an
-    *include* shape if there is any, and inside no *exclude* shape.
-
-    SMAP's ``RoiAdder``, as shapes rather than a pixel mask: a shape is a
-    polygon (a rectangle is four corners) in the frame's pixels, so it is
-    kept in the settings, saved with a workspace or a chain, and means the
-    same on a stack of any size.  The edge counts as inside
-    (`regions.inside_polygon`), as for the ROIs.
-    """
-    from ..regions import inside_polygon
-    x, y = np.asarray(x, float), np.asarray(y, float)
-    included = [s["points"] for s in shapes or () if s.get("kind") == "include"]
-    excluded = [s["points"] for s in shapes or () if s.get("kind") == "exclude"]
-    keep = np.ones(x.shape, bool) if not included else np.zeros(x.shape, bool)
-    for points in included:
-        keep |= inside_polygon(x, y, points)
-    for points in excluded:
-        keep &= ~inside_polygon(x, y, points)
-    return keep
-
-
-def _clip_to_rectangle(points, left, top, right, bottom) -> np.ndarray:
-    """The part of polygon ``points`` (n, 2) inside the rectangle, a polygon again (Sutherland and
-    Hodgman's clipping, one edge of the rectangle at a time); fewer than three points when none."""
-    poly = [tuple(p) for p in np.asarray(points, float).reshape(-1, 2)]
-    for axis, bound, keep_above in ((0, left, True), (0, right, False),
-                                    (1, top, True), (1, bottom, False)):
-        def inside(p):
-            return p[axis] >= bound if keep_above else p[axis] <= bound
-
-        def crossing(p, q):
-            t = (bound - p[axis]) / (q[axis] - p[axis])
-            return (p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1]))
-        out = []
-        for i, q in enumerate(poly):
-            p = poly[i - 1]
-            if inside(q):
-                if not inside(p):
-                    out.append(crossing(p, q))
-                out.append(q)
-            elif inside(p):
-                out.append(crossing(p, q))
-        poly = out
-        if len(poly) < 3:
-            return np.zeros((0, 2))
-    return np.asarray(poly, float)
-
-
-def region_copies(shapes, layout) -> list:
-    """The fit region's shapes copied onto the other channels of a channel layer: each shape's part
-    on a channel, through the layout's map (`ChannelLayout.to_reference`, `to_channel`), onto every
-    other channel where that part of the sample lies.
-
-    A region means a part of the sample, not of the camera: the cell to fit, the scattered light
-    and the DoG's artefacts along the seam to leave out.  Drawn on one channel -- whichever shows
-    the structure best -- it applies to all.  Before (2026-11), a shape on one half of a split chip
-    left the other half unfitted, or not judged at all, and a *fit in* rectangle on one half fitted
-    one channel only.  Clipped to each channel before it is mapped, so that a strip drawn along the
-    seam crops both channels' edges and a polynomial registration is never read beyond its half.
-    Copies are on the frame, as the shapes are; marked ``copied_from``, the channel they came from.
-    """
-    out = []
-    n = layout.n_channels
-    for shape in shapes or ():
-        points = np.asarray(shape.get("points") or [], float).reshape(-1, 2)
-        if len(points) < 3:
-            continue
-        for k in range(n):
-            x, y, w, h = layout.regions[k]
-            part = _clip_to_rectangle(points, x - 0.5, y - 0.5, x + w - 0.5, y + h - 0.5)
-            if len(part) < 3:
-                continue
-            reference = layout.to_reference(k, layout.from_frame(k, part))
-            for c in range(n):
-                if c != k:
-                    there = layout.on_frame(c, layout.to_channel(c, reference))
-                    out.append({"kind": shape.get("kind"), "points": there.tolist(),
-                                "copied_from": k})
-    return out
-
-
-def channel_region(shapes, layout) -> list:
-    """The shapes as drawn and their copies on the other channels (`region_copies`): what a
-    candidate of any channel is judged by, at its place on the frame."""
-    return list(shapes or ()) + region_copies(shapes, layout)
-
-
 def region_problem(shapes, layout) -> Optional[str]:
     """A line when the region leaves a channel nothing to fit, else None: a grid over each channel
     judged as its candidates are.  With the shapes copied through the channels it takes a *fit in*
@@ -312,17 +229,29 @@ class RegionFinder:
     The region acts on the candidates, not on the image: the frame is
     filtered whole -- a dynamic cutoff is set from the noise of the whole
     frame, as without a region -- and only which peaks go on to be fitted
-    changes.  Everything else is the finder's (`__getattr__`), so a preview
-    still reads its cutoff.
+    changes.  Candidates are whole pixels, so the region is made a pixel mask
+    once per frame size (`drawn_region.mask`) and each candidate looked up.
+    Everything else is the finder's (`__getattr__`), so a preview still reads
+    its cutoff.
     """
 
     def __init__(self, finder, shapes):
         self._finder = finder
         self.shapes = list(shapes)
+        self._mask = None
+
+    def mask_for(self, shape) -> np.ndarray:
+        """The region over frames of ``shape`` (..., h, w), made once per size."""
+        from ..drawn_region import mask
+        shape = tuple(int(v) for v in shape[-2:])
+        if self._mask is None or self._mask.shape != shape:
+            self._mask = mask(self.shapes, shape)
+        return self._mask
 
     def __call__(self, photons, first_frame: int = 0, **kwargs):
+        from ..drawn_region import keep
         candidates, filtered = self._finder(photons, first_frame=first_frame, **kwargs)
-        return candidates[in_region(candidates.x, candidates.y, self.shapes)], filtered
+        return candidates[keep(candidates.x, candidates.y, self.mask_for(np.shape(photons)))], filtered
 
     def __getattr__(self, name):
         return getattr(self._finder, name)
@@ -334,18 +263,19 @@ class RegionFinder:
 class ChannelRegionFinder(RegionFinder):
     """`RegionFinder` for candidates in a channel layer's channel (the main one unless told): the
     region is drawn on the frame, as for a whole-chip fit, and copied onto the other channels
-    (`channel_region`), so each candidate is put back on the frame (`ChannelLayout.on_frame`) and
-    judged there by the shapes and their copies."""
+    through the layout's map (`channel_region`); the mask is made on the frame and cut and
+    mirrored as the frames are (`drawn_region.channel_masks`), so a candidate looks up its own
+    channel's pixel."""
 
     def __init__(self, finder, shapes, layout, channel: int = 0):
         super().__init__(finder, shapes)
         self.layout, self.channel = layout, channel
         self.judged = channel_region(self.shapes, layout)
 
-    def __call__(self, photons, first_frame: int = 0, **kwargs):
-        candidates, filtered = self._finder(photons, first_frame=first_frame, **kwargs)
-        on = self.layout.on_frame(self.channel, np.c_[candidates.x, candidates.y])
-        return candidates[in_region(on[:, 0], on[:, 1], self.judged)], filtered
+    def mask_for(self, shape) -> np.ndarray:
+        if self._mask is None:
+            self._mask = channel_masks(self.shapes, self.layout)[self.channel]
+        return self._mask
 
 
 #: how a shape of the region is drawn: what is fitted in, what is left out
@@ -361,7 +291,7 @@ def draw_region(ax, shapes, layout=None) -> None:
     limits = ax.get_xlim(), ax.get_ylim()
     copies = region_copies(shapes, layout) if layout is not None else []
     for shape in list(shapes or ()) + copies:
-        points = np.asarray(shape.get("points") or [], float)
+        points = outline(shape)
         if len(points) < 3:
             continue
         closed = np.vstack([points, points[:1]])
@@ -415,27 +345,11 @@ class ChannelsSettings:
 
 
 @dataclass
-class FitRegionSettings:
-    """Where in the frame to fit: shapes drawn on the preview's frame."""
-    shapes: list = param(default_factory=list, label="drawn", kind="shapes",
-                         help="drawn on the Preview's frame: candidates outside "
-                              "the include shapes, or inside an exclude shape, "
-                              "are not fitted")
-    use: bool = param(True, label="use the region",
-                      help="off fits the whole frame and keeps the shapes")
-
-    def active(self) -> bool:
-        return bool(self.use and self.shapes)
+class FitRegionSettings(RegionSettings):
+    """Where in the frame to fit: shapes drawn on the preview's frame (`drawn_region`)."""
 
     def summary(self) -> str:
-        """What the folded part's title says."""
-        if not self.shapes:
-            return "fit region: the whole frame"
-        inside = sum(1 for s in self.shapes if s.get("kind") == "include")
-        outside = len(self.shapes) - inside
-        bits = ([f"{inside} to fit in"] if inside else []) + \
-            ([f"{outside} left out"] if outside else [])
-        return "fit region: " + ", ".join(bits) + ("" if self.use else " (off)")
+        return "fit " + super().summary()
 
 
 @dataclass
@@ -1489,7 +1403,8 @@ class _FitPlugin(Plugin):
             """Detection on the left, the fit on the right: every peak the
             finder found, the filtered image the cutoff acts on, and only what
             was actually fitted."""
-            peaks, filtered_ax, fits = figure.subplots(1, 3, sharex=True, sharey=True)
+            # a row, a column or a grid, whichever shows the frames largest (`figure_layout`)
+            peaks, filtered_ax, fits = arrange(figure, 3, photons.shape[-2:], extra_width_in=0.6)
             shown = np.percentile(photons, 99.8) or None
 
             peaks.imshow(photons, cmap="gray", vmax=shown)
@@ -1530,7 +1445,8 @@ class _FitPlugin(Plugin):
         edit = (ShapeEdit("region.shapes", panel=0, shapes=shapes)
                 if getattr(settings, "region", None) is not None else None)
         return Result(text=text, settings=settings, plots=extra,
-                      plot=Plot(draw=plot, panels=3, size=(15, 6), edit=edit),
+                      plot=Plot(draw=plot, panels=3, size=(15, 6), edit=edit,
+                                relayout=lambda figure: best_grid(3, figure, photons.shape[-2:], 0.6)),
                       data={"frame": index, "candidates": len(candidates),
                             "cutoff": cutoff, "locs": locs, "error": trouble})
 
@@ -3294,7 +3210,7 @@ class _TwoChannelFit(_FitPlugin):
         shapes = list(settings.region.shapes)
 
         def draw(figure):
-            panels = figure.subplots(1, 2)
+            panels = arrange(figure, 2, (frame_h, frame_w), share=False)
             on_frame = None
             if fitted is not None and len(fitted):
                 # the table is on the chip: less the ROI's corner, on the frame
@@ -3331,7 +3247,8 @@ class _TwoChannelFit(_FitPlugin):
             draw_region(panels[0], shapes, layout)
         return Result(text=text, settings=settings,
                       plot=Plot(draw, panels=2, size=(7, 3.6),
-                                edit=ShapeEdit("region.shapes", panel=0, shapes=shapes)),
+                                edit=ShapeEdit("region.shapes", panel=0, shapes=shapes),
+                                relayout=lambda figure: best_grid(2, figure, (frame_h, frame_w))),
                       data={"frame": index, "candidates": sum(len(f) for f in found),
                             "cutoff": tuple(cutoffs), "projected": projected,
                             "locs": fitted, "error": trouble})

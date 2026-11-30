@@ -16,8 +16,8 @@ from test_preview import settings_for, stack                         # noqa: E40
 EMITTERS = ((12, 10), (40, 10), (20, 34), (48, 34))
 
 
-def rect(kind, x0, y0, x1, y1):
-    return {"kind": kind, "points": [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]}
+def rect(kind, x0, y0, x1, y1, shape="rectangle"):
+    return {"kind": kind, "shape": shape, "points": [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]}
 
 
 def test_include_shapes_add_up_and_exclude_shapes_cut_out():
@@ -88,13 +88,15 @@ def test_a_shape_drawn_on_the_preview_goes_into_the_form(stack):
     pane = FigurePane()
     pane.offer(result.plot)
     pane.draw()
-    tools = pane.shape_tools
-    assert not tools.isHidden() and tools.ax is pane.figure.axes[0]
-    tools._add("exclude", [[30, 0], [60, 0], [60, 22], [30, 22]])
+    editor = pane.region_editor
+    assert not editor.isHidden() and editor.ax is pane.figure.axes[0]
+    editor.arm("exclude")
+    drag(editor, (30, 0), (60, 22))
     value = panel.form.value()
     assert value.region.shapes == [rect("exclude", 30, 0, 60, 22)]
     assert "1 left out" in panel.form.fields["region"].fields["shapes"].label.text()
-    tools.undo()
+    assert editor.armed() is None                       # one press, one shape
+    editor.undo()
     assert panel.form.value().region.shapes == []
     plt.close("all")
 
@@ -163,10 +165,23 @@ def test_the_form_says_when_the_region_leaves_a_channel_nothing(stack):
     assert notice is not None and "leaves nothing" in notice.text
 
 
-def _edited_pane(stack, shapes):
-    """A Preview's figure with the drawing tools, its shapes written into a list as the form would."""
-    pytest.importorskip("PySide6")
+def event(editor, x, y, button=1, key=None, dblclick=False):
+    """A matplotlib mouse event at data (x, y) on the editor's panel, as the canvas would send it."""
     from types import SimpleNamespace
+    sx, sy = editor.ax.transData.transform((x, y))
+    return SimpleNamespace(inaxes=editor.ax, xdata=float(x), ydata=float(y), x=sx, y=sy, button=button,
+                           key=key, dblclick=dblclick)
+
+
+def drag(editor, start, end, button=1):
+    editor._button_press(event(editor, *start, button))
+    editor._motion_notify(event(editor, *end, button))
+    editor._button_release(event(editor, *end, button))
+
+
+def _edited_pane(stack, shapes):
+    """A Preview's figure with the region editor, its shapes written into a list as the form would."""
+    pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
     QApplication.instance() or QApplication([])
     from smappy.gui.figures import FigurePane
@@ -178,37 +193,103 @@ def _edited_pane(stack, shapes):
     pane = FigurePane()
     pane.offer(result.plot)
     pane.draw()
-    tools = pane.shape_tools
-    tools.edit_button.setChecked(True)
-    tools._choose(len(tools.buttons))
-    click = (lambda x, y: tools._pressed(SimpleNamespace(inaxes=tools.ax, xdata=x, ydata=y)))
-    return tools, kept, click
+    return pane.region_editor, kept
 
 
-def test_a_drawn_rectangle_is_taken_up_and_resized(stack):
-    from matplotlib.widgets import RectangleSelector
-    tools, kept, click = _edited_pane(stack, [rect("include", 0, 0, 30, 22)])
-    click(50, 40)                                              # on no shape: nothing taken up
-    assert tools._editing is None and tools._selector is None
-    click(15, 10)
-    assert tools._editing == 0 and isinstance(tools._selector, RectangleSelector)
-    tools._selector.extents = (0, 40, 0, 22)                   # its right edge dragged out
-    tools._selector.onselect(None, None)
+def test_a_drag_with_no_button_pressed_draws_nothing(stack):
+    editor, kept = _edited_pane(stack, [])
+    drag(editor, (5, 5), (25, 20))
+    assert kept == [] and editor.shapes == []
+    plt.close("all")
+
+
+def test_a_drawn_rectangle_is_resized_by_its_handle_and_moved_by_its_inside(stack):
+    editor, kept = _edited_pane(stack, [rect("include", 0, 0, 30, 22)])
+    editor._button_press(event(editor, 15, 10))                 # selects it, shows its handles
+    editor._button_release(event(editor, 15, 10))
+    assert editor.selected == 0 and kept == []
+    drag(editor, (30, 11), (40, 11))                            # its right edge's handle dragged out
     assert kept[-1] == [rect("include", 0, 0, 40, 22)]
-    # drawn again, the shape stays in the selector, at its new size
-    assert tools._editing == 0 and tools._selector.extents == pytest.approx((0, 40, 0, 22))
-    click(55, 45)                                              # let go
-    assert tools._selector is None
+    drag(editor, (20, 10), (25, 15))                            # its inside: moved whole
+    assert kept[-1] == [rect("include", 5, 5, 45, 27)]
+    editor._button_press(event(editor, 55, 45))                 # on no shape: let go
+    assert editor.selected is None
     plt.close("all")
 
 
-def test_a_drawn_polygon_is_taken_up_by_its_vertices(stack):
-    from matplotlib.widgets import PolygonSelector
-    triangle = {"kind": "exclude", "points": [[5.0, 5.0], [25.0, 5.0], [15.0, 20.0]]}
-    tools, kept, click = _edited_pane(stack, [triangle])
-    click(15, 9)
-    assert isinstance(tools._selector, PolygonSelector)
-    tools._selector.verts = [(5, 5), (25, 5), (15, 30)]
-    tools._selector.onselect(tools._selector.verts)
-    assert kept[-1] == [{"kind": "exclude", "points": [[5, 5], [25, 5], [15, 30]]}]
+def test_a_polygon_is_drawn_by_its_corners_and_edited_by_them(stack):
+    editor, kept = _edited_pane(stack, [])
+    editor.set_button_shape("exclude", "polygon")
+    assert editor.buttons["exclude"].text() == "leave out: polygon"
+    editor.arm("exclude")
+    for x, y in ((5, 5), (25, 5), (15, 20), (5, 5)):           # the first corner again closes it
+        editor._button_press(event(editor, x, y))
+        editor._button_release(event(editor, x, y))
+    assert kept[-1] == [{"kind": "exclude", "shape": "polygon", "points": [[5, 5], [25, 5], [15, 20]]}]
+    assert editor.armed() is None and editor.selected == 0
+    drag(editor, (15, 20), (15, 30))                            # a corner dragged
+    assert kept[-1][0]["points"] == [[5, 5], [25, 5], [15, 30]]
     plt.close("all")
+
+
+def test_the_right_click_menu_changes_a_shape_its_kind_and_deletes_it(stack):
+    editor, kept = _edited_pane(stack, [rect("include", 0, 0, 30, 22)])
+    menu = editor.menu_for(0)
+    action = {a.text(): a for a in menu.actions()}
+    action["ellipse"].trigger()
+    assert kept[-1] == [rect("include", 0, 0, 30, 22, shape="ellipse")]
+    {a.text(): a for a in editor.menu_for(0).actions()}["leave out"].trigger()
+    assert kept[-1][0]["kind"] == "exclude" and kept[-1][0]["shape"] == "ellipse"
+    {a.text(): a for a in editor.menu_for(0).actions()}["delete"].trigger()
+    assert kept[-1] == []
+    editor.undo()
+    assert kept[-1][0]["kind"] == "exclude"
+    # on empty space the menu offers clear all, never clearing at once
+    empty = {a.text(): a for a in editor.menu_for(None).actions()}
+    assert set(empty) == {"clear all regions", "undo"} and kept[-1] != []
+    empty["clear all regions"].trigger()
+    assert kept[-1] == []
+    plt.close("all")
+
+
+def test_an_ellipse_keeps_what_lies_inside_it_and_not_its_corners():
+    from smappy.drawn_region import in_region, make, mask
+    ellipse = make("include", "ellipse", [[0, 0], [20, 10]])
+    assert in_region(np.array([10.0, 1.0, 10.0]), np.array([5.0, 1.0, 0.0]), [ellipse]).tolist() == \
+        [True, False, True]
+    m = mask([ellipse], (11, 21))
+    assert m[5, 10] and m[0, 10] and m[5, 0] and not m[0, 0] and not m[10, 20]
+    # a hole cut by an ellipse out of a rectangle
+    hole = make("exclude", "ellipse", [[8, 3], [12, 7]])
+    assert not in_region(np.array([10.0]), np.array([5.0]), [rect("include", 0, 0, 20, 10), hole])[0]
+
+
+def test_old_shapes_and_an_old_box_region_still_load():
+    from smappy.drawn_region import RegionSettings, normalise
+    old = {"kind": "include", "points": [[0, 0], [4, 0], [4, 4], [0, 4]]}
+    triangle = {"kind": "exclude", "points": [[0, 0], [4, 0], [2, 3]]}
+    assert [s["shape"] for s in normalise([old, triangle])] == ["rectangle", "polygon"]
+    assert RegionSettings(shapes=[old]).shapes[0]["shape"] == "rectangle"
+    box, = normalise((10, 20, 5, 4))                           # (x, y, width, height): pixels 10..14, 20..23
+    assert box == rect("include", 10, 20, 14, 23)
+
+
+def test_the_mask_keeps_the_same_candidates_as_the_shapes():
+    from smappy.drawn_region import keep, make, mask
+    shapes = [make("include", "ellipse", [[3.2, 2.7], [40.6, 30.1]]), rect("exclude", 10, 10, 20, 15),
+              {"kind": "exclude", "points": [[25, 5], [35, 8], [30, 20]]}]
+    gy, gx = np.mgrid[0:40, 0:50]
+    assert (keep(gx.ravel(), gy.ravel(), mask(shapes, (40, 50))) ==
+            in_region(gx.ravel(), gy.ravel(), shapes)).all()
+
+
+def test_a_region_mask_on_a_mirrored_channel_is_cut_as_the_frames_are():
+    from smappy.drawn_region import channel_masks, keep
+    layout = halves(mirrored=True)
+    shape = rect("include", 35, 5, 45, 15)                      # on channel 0, the right half
+    masks = channel_masks([shape], layout)
+    assert masks.shape == (2, 48, 30)
+    gy, gx = np.mgrid[0:48, 0:30]
+    for c in range(2):                                         # the mask agrees with the shapes judged on the frame
+        assert (masks[c].ravel() == keep(gx.ravel(), gy.ravel(), [shape], layout, c)).all()
+    assert masks[1].sum() == masks[0].sum() > 0
