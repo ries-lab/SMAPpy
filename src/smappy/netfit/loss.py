@@ -186,7 +186,8 @@ def terms(out, batch, scaling, chunk: int = 64, names=("count", "mixture", "back
     n = mask.sum(1).to(out.dtype)
     out_terms = {}
     # tracks (docs/decode/tracks-plan.md): offsets, presence and state as more factors of each component,
-    # weighted by ``track`` {"offset", "presence", "state"}; only where the batch has the truth
+    # weighted by ``track`` {"offset", "presence", "state", "lag2", "anchor"}; only where the batch has the
+    # truth.  ``"joint": false`` trains them on the position mixture's responsibilities instead, held fixed
     tt = track_targets(batch) if (lay.track_off or lay.track_pres or lay.track_state or lay.track_lag2
                                   or lay.track_anchor) else None
     tw = {"offset": 1.0, "presence": 1.0, "state": 0.1, "lag2": 0.5, "anchor": 0.5, **(track or {})}
@@ -204,10 +205,19 @@ def terms(out, batch, scaling, chunk: int = 64, names=("count", "mixture", "back
                 t_phi = batch.phase[:, s:s + chunk]
                 cs = torch.stack([torch.cos(t_phi), torch.sin(t_phi)], -1)       # (b, c, 2)
                 comp = comp + torch.einsum("bcd,bkd->bck", cs, vm[0]) + vm[1][:, None]
-            if tt is not None:
+            track_nll = None
+            if tt is not None and tw.get("joint", True):
                 comp = comp + _track_factor(tm, tt, tw, slice(s, s + chunk))
+            elif tt is not None:
+                # detached: each molecule's components weighed by the position mixture alone, held fixed, and
+                # the track outputs trained on those weights -- detection learns as without track outputs
+                # (the joint factors slowed it: Jaccard 0.55 against 0.61 at epoch 60, 2026-11-30)
+                resp = torch.softmax(comp, -1).detach()
+                track_nll = -(resp * _track_factor(tm, tt, tw, slice(s, s + chunk))).sum(-1)     # (b, c)
             lp = torch.logsumexp(comp, -1)                                        # (b, c)
             mix = mix - (lp * mask[:, s:s + chunk]).sum(1)
+            if track_nll is not None:
+                mix = mix + (track_nll * mask[:, s:s + chunk]).sum(1)
         out_terms["mixture"] = mix
     if "count" in names:
         mean = p.sum(1)
