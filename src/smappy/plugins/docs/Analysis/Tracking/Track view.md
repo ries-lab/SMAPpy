@@ -1,5 +1,5 @@
 ---
-version: "2"
+version: "3"
 covers: [smappy.plugins.track_view.TrackView.run, smappy.plugins.track_view.track_curve, smappy.plugins.track_view.kymograph_images, smappy.plugins.track_view.draw_track, smappy.plugins.track_view.pick_track, smappy.plugins.track_view.molecule_rows, smappy.plugins.track_view.across_track, smappy.kymograph.line_points, smappy.kymograph.path_points, smappy.kymograph.sample, smappy.kymograph.own_frames, smappy.kymograph.held, smappy.kymograph.merged]
 ---
 
@@ -172,7 +172,9 @@ and the movie is read there -- the image itself is never resampled.  Both
 colours are read whatever colour the track was found in, so the partner
 the fit missed shows too.  *two colours* shows them *merged*, the first
 half green and the second magenta, each scaled to its own brightness
-(where both are bright the kymograph is white), or *side by side*.  A
+(where both are bright the kymograph is white), or *each and merged*:
+each colour's kymograph in grey and the merged one beside them, the three
+touching on one time axis, so a ridge is followed across them by eye.  A
 table not yet overlaid has each half in its own coordinates, and the
 kymograph shows the track's own half only.  In the other panels each
 colour's localizations are drawn in its colour.
@@ -188,7 +190,7 @@ in the other panels each colour's localizations are at their own times.
 
 ```figure A motor carrying a dye of each colour, the two lasers alternating frame by frame on one camera: the merged kymograph is one white streak, each colour's rows from its own frames; the localizations of the two colours interleave along the track.
 movie2, spots2 = walkers(True)
-fig.set_size_inches(10.0, 3.0)
+fig.set_size_inches(13.0, 3.2)
 draw_track(fig, **view(movie2, spots2, TrackViewSettings(), 7))
 ```
 
@@ -273,7 +275,8 @@ Off to look at one colour's track alone, when its partner in the other
 colour is a chance neighbour rather than the same molecule.
 
 ### colours
-*side by side* when one colour is much dimmer, to look at it alone.
+*merged* alone for a narrower figure, when both colours are about as
+bright; *each and merged* shows a much dimmer colour on its own scale too.
 
 ### marks
 Shows which frames the fit found the spot in: gaps in the ticks where the
@@ -294,7 +297,8 @@ halves anyway.
 
 ## Output
 
-The figure: the kymograph (one per colour with *side by side*), the
+The figure: the kymographs (with two colours each one's and the merged
+one, touching), the
 localizations along against across the track, and the position along the track against time with the line fit and its
 speed.  The ROI image shows the curve the kymograph was read along.
 

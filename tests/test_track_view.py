@@ -246,6 +246,26 @@ def test_the_figure_draws_with_marks_and_a_path(two_colour):
         plt.close(figure)
 
 
+def test_two_colours_kymographs_touch_beside_the_merged_one(two_colour):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    project, roi = longest_track_roi(two_colour, 0)
+    cls = plugins.get(PLUGIN)
+    r = cls().run(project.region_context(roi), cls.Settings())
+    assert r.plot.panels == 5                          # two colours, merged, path, position
+    figure = plt.figure(figsize=r.plot.size)
+    r.plot.draw(figure)
+    kymos = figure.axes[:3]
+    assert [ax.get_title() for ax in kymos][-1] == "merged"
+    boxes = [ax.get_position() for ax in kymos]
+    for left, right in zip(boxes, boxes[1:]):
+        assert right.x0 == pytest.approx(left.x1, abs=1e-6)     # touching
+    assert kymos[0].get_ylabel() and not kymos[1].get_ylabel()
+    assert kymos[1].get_ylim() == kymos[0].get_ylim()
+    plt.close(figure)
+
+
 def test_a_molecules_tracks_of_both_colours_are_shown_together():
     from smappy.plugins.track_view import molecule_rows
     track = np.array([1, 1, 1, 2, 2, 3, 3, -1])

@@ -28,6 +28,9 @@ its molecule (*Classify tracks*' ``pair_id``, `molecule_rows`), so both
 colours are drawn in the path and position panels and the line is fitted to
 both -- an ROI of a pair, as the *Kinesin tracking* chain makes, would
 otherwise show its longest track alone (2026-11-30).
+Two colours are drawn by default as each colour's kymograph and the merged
+one beside them, touching on one time axis, so a ridge is followed across
+all three by eye (2026-11-30).
 
 **Own frames.**  Under alternating excitation a colour's frames are every
 other one, and a two-channel fit still finds a few spots in the off frames.
@@ -54,7 +57,7 @@ from . import Context, FormState, Plot, Plugin, Result, param, register
 from .raw_offset import TIFF_FILTER, TRANSFORM_FILTER
 
 CURVES = (("line", "fitted line"), ("path", "path"))
-COLOURS = (("merged", "merged"), ("side by side", "side by side"))
+COLOURS = (("merged", "merged"), ("side by side", "each and merged"))
 EXCITATION = (("auto", "auto"), ("every frame", "every frame"),
               ("alternating", "alternating"))
 #: the kymograph is sampled every half pixel along the curve
@@ -91,8 +94,9 @@ class TrackViewSettings:
     molecule: bool = param(True, label="whole molecule",
                            help="with Classify tracks' pair_id: the tracks of both colours "
                                 "that make the track's molecule, not the track alone")
-    colours: str = param("merged", label="two colours", choices=COLOURS,
-                         help="one green and magenta kymograph, or one per colour")
+    colours: str = param("side by side", label="two colours", choices=COLOURS,
+                         help="one green and magenta kymograph, or each colour's beside "
+                              "the merged one")
     marks: bool = param(False, label="mark fits",
                         help="draw the localizations over the kymograph")
     excitation: str = param("auto", label="excitation", choices=EXCITATION, advanced=True,
@@ -120,7 +124,7 @@ class TrackView(Plugin):
     per_region = True
     # 2: a two-colour molecule (pair_id) shown whole, both colours; the
     # margin 300 nm, not 800: the kymograph tight round the track
-    version = "2"
+    version = "3"
 
     def describe(self, ctx: Context | None, settings: TrackViewSettings) -> FormState:
         state = FormState(active={"smooth": settings.curve == "path"})
@@ -205,12 +209,12 @@ class TrackView(Plugin):
             draw_track(figure, kymo, s, settings, x, y, t, along, colour, seen, names,
                        speed, intercept, unit, across=across)
 
-        n = 2 + (0 if kymo is None else len(kymo["images"]) if settings.colours == "side by side"
-                 else 1)
+        k = kymograph_panels(kymo, settings.colours)
+        n = 2 + k
         curve = points[:: max(1, len(points) // 200)]
         overlays = [{"kind": "line", "points": curve.tolist(), "label": "kymograph"}]
         return Result(text="\n".join(lines), values=values,
-                      plot=Plot(draw, panels=n, size=(3.6 * n, 3.4)),
+                      plot=Plot(draw, panels=n, size=(2.6 * k + 7.2, 3.4)),
                       settings=settings, title="track view", overlays=overlays)
 
     def _kymograph(self, ctx, settings, locs, points, normals, frame, colour, halves,
@@ -388,32 +392,61 @@ def channel_colour(c: int, names: dict) -> str:
     return CHANNEL_COLOURS[min(int(c), 1)] if names.get(c) else "0.25"
 
 
+def kymograph_panels(kymo, colours: str) -> int:
+    """How many kymographs are drawn: none without a movie, one of a single
+    colour or merged, else each colour's and the merged one beside them."""
+    if kymo is None:
+        return 0
+    k = len(kymo["images"])
+    return k + 1 if colours == "side by side" and k > 1 else 1
+
+
 def draw_track(figure, kymo, s, settings, x, y, t, along, colour, seen, names, speed,
                intercept, unit, across=None) -> None:
-    """The kymograph (merged or one per colour), the track in its own frame
+    """The kymographs (merged, or each colour's touching the merged one on a
+    shared time axis), the track in its own frame
     -- along it upwards, across it sideways, so a walk is upright whatever
     its direction on the chip (x against y where ``across`` is not given) --
     and the position along the track against time, on one figure."""
     from .. import kymograph as K
-    n_kymo = 0 if kymo is None else (len(kymo["images"]) if settings.colours == "side by side"
-                                     else 1)
-    # room between panels for the y labels where no layout engine makes it
-    axs = np.atleast_1d(figure.subplots(1, n_kymo + 2, gridspec_kw={"wspace": 0.45}))
+    n_kymo = kymograph_panels(kymo, settings.colours)
+    # the kymographs touch, sharing their time axis, which only the first
+    # labels; the path and the position keep room for their own labels
+    if n_kymo:
+        # wspace is a share of the mean column, (n_kymo + 2) / 2 panels: about
+        # 0.6 of a panel, room for the next panel's y label
+        outer = figure.add_gridspec(1, 2, width_ratios=[n_kymo, 2],
+                                    wspace=1.2 / (n_kymo + 2))
+        first = figure.add_subplot(outer[0].subgridspec(1, n_kymo, wspace=0)[0])
+        kymo_axs = [first] + [figure.add_subplot(g, sharey=first)
+                              for g in list(outer[0].subgridspec(1, n_kymo, wspace=0))[1:]]
+        rest = outer[1].subgridspec(1, 2, wspace=0.45)
+        axs = kymo_axs + [figure.add_subplot(rest[0]), figure.add_subplot(rest[1])]
+    else:
+        axs = list(np.atleast_1d(figure.subplots(1, 2, gridspec_kw={"wspace": 0.45})))
     um = 1e-3
     extent = None
     if kymo is not None:
         extent = (s[0] * um, s[-1] * um, kymo["t1"], kymo["t0"])
-        if settings.colours == "side by side" or len(kymo["images"]) == 1:
+        two = len(kymo["images"]) > 1
+        pictures = []
+        if n_kymo > 1 or not two:
             pictures = [(np.repeat(K.contrast(im)[..., None], 3, axis=2), c)
                         for im, c in zip(kymo["images"], kymo["read"])]
-        else:
-            pictures = [(K.merged(kymo["images"]), None)]
-        for ax, (picture, c) in zip(axs[:n_kymo], pictures):
+        if two:
+            pictures.append((K.merged(kymo["images"]), None))
+        for i, (ax, (picture, c)) in enumerate(zip(axs[:n_kymo], pictures)):
             ax.imshow(picture, aspect="auto", extent=extent, interpolation="nearest")
-            ax.set_xlabel("along the track (µm)")
-            ax.set_ylabel(f"time ({unit})")
-            ax.set_title("kymograph" + (f", channel {c}" if c is not None and
-                                        len(kymo["images"]) > 1 else ""), fontsize=8)
+            ax.set_xlabel("along (µm)" if n_kymo > 1 else "along the track (µm)")
+            if i == 0:
+                ax.set_ylabel(f"time ({unit})")
+            else:
+                ax.tick_params(labelleft=False)
+            if c is not None and two:
+                title = names.get(c) or f"channel {c}"
+            else:
+                title = "merged" if two else "kymograph"
+            ax.set_title(title, fontsize=8)
             if settings.marks:
                 for v in seen:
                     if c is not None and v != c:
