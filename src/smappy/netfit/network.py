@@ -66,7 +66,8 @@ chances it was alive in the frame before and in the frame after (sigmoid); with 
 of its motion state (`motion`: still, walking, diffusing); with ``lag2``, offsets to t - 2 and t + 2 and their
 sigmas, as the first; with ``anchor``, the offset to the track's mean position over the window and its two
 sigmas -- defined where the molecule is dark or merged with another, so it holds a track together (step 5).
-One slot only.  The loss reads them as more
+With K slots each output is there K times, slot-major within its block (slot k's offsets at ``trk + 4 k``),
+so that two molecules a cell holds can move apart (step 6).  The loss reads them as more
 factors of the same mixture component (`loss.terms`).
 
 x is along the columns, y along the rows, as everywhere in SMAPpy.
@@ -443,8 +444,6 @@ class TwoStageUNet(nn.Module):
         unknown = set(tr) - {"offsets", "presence", "state", "reach_px", "lag2", "anchor"}
         if unknown:
             raise ValueError(f"track: unknown {sorted(unknown)}")
-        if tr and k > 1:
-            raise ValueError("track outputs with one slot only")
         self.track_reach = float(tr.get("reach_px", 4.0))
         self.layout = Layout(slots=k, photons=self.photons, backgrounds=self.channels, reported=self.sigma_rep,
                              share=self.photon_share, phase=self.phase, track_off=bool(tr.get("offsets")),
@@ -453,18 +452,18 @@ class TwoStageUNet(nn.Module):
         if self.sigma_rep:
             self.heads["sigma_rep"] = Head(features, 3, act)
         if self.layout.track_off:
-            self.heads["trk_off"] = Head(features, 4, act)
-            self.heads["trk_sig"] = Head(features, 4, act)
+            self.heads["trk_off"] = Head(features, 4 * k, act)
+            self.heads["trk_sig"] = Head(features, 4 * k, act)
         if self.layout.track_pres:
-            self.heads["trk_pres"] = Head(features, 2, act)
+            self.heads["trk_pres"] = Head(features, 2 * k, act)
         if self.layout.track_state:
-            self.heads["trk_state"] = Head(features, self.layout.track_state, act)
+            self.heads["trk_state"] = Head(features, self.layout.track_state * k, act)
         if self.layout.track_lag2:
-            self.heads["trk_off2"] = Head(features, 4, act)
-            self.heads["trk_sig2"] = Head(features, 4, act)
+            self.heads["trk_off2"] = Head(features, 4 * k, act)
+            self.heads["trk_sig2"] = Head(features, 4 * k, act)
         if self.layout.track_anchor:
-            self.heads["trk_anc"] = Head(features, 2, act)
-            self.heads["trk_anc_sig"] = Head(features, 2, act)
+            self.heads["trk_anc"] = Head(features, 2 * k, act)
+            self.heads["trk_anc_sig"] = Head(features, 2 * k, act)
         self.fold = 2 ** max(depth_frame, depth_union)        # frames must be a multiple of this
         if init == "kaiming":
             for m in self.modules():
@@ -688,26 +687,26 @@ class Layout:
     @property
     def trk_pres(self) -> int:
         """The chances alive at t - 1 and t + 1."""
-        return self.trk + 8 * self.track_off
+        return self.trk + 8 * self.slots * self.track_off
 
     @property
     def trk_state(self) -> int:
         """The first motion-state logit."""
-        return self.trk_pres + 2 * self.track_pres
+        return self.trk_pres + 2 * self.slots * self.track_pres
 
     @property
     def trk_lag2(self) -> int:
         """The offsets to t - 2 and t + 2, then their sigmas."""
-        return self.trk_state + self.track_state
+        return self.trk_state + self.slots * self.track_state
 
     @property
     def trk_anchor(self) -> int:
         """The offset to the window's mean position, then its two sigmas."""
-        return self.trk_lag2 + 8 * self.track_lag2
+        return self.trk_lag2 + 8 * self.slots * self.track_lag2
 
     @property
     def channels(self) -> int:
-        return self.trk_anchor + 4 * self.track_anchor
+        return self.trk_anchor + 4 * self.slots * self.track_anchor
 
     @classmethod
     def of(cls, out, layout: Layout | None = None) -> Layout:

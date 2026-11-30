@@ -145,14 +145,18 @@ def track_targets(batch):
 
 
 def _track_maps(out, lay, b):
-    """Per component (b, hw, ...) the track outputs present: offsets and sigmas (4 each), presence (2),
-    the state's log-probabilities (S); None for those the network lacks."""
-    flat = lambda a, c: out[:, a:a + c].reshape(b, c, -1).transpose(1, 2)
-    off = (flat(lay.trk, 4), flat(lay.trk + 4, 4)) if lay.track_off else None
+    """Per component (b, K hw, ...), in the mixture's order (slot-major, `_slot_maps`), the track outputs
+    present: offsets and sigmas (4 each), presence (2), the state's log-probabilities (S); None for those
+    the network lacks."""
+    K = lay.slots
+
+    def flat(a, c):
+        return out[:, a:a + c * K].reshape(b, K, c, -1).permute(0, 1, 3, 2).reshape(b, -1, c)
+    off = (flat(lay.trk, 4), flat(lay.trk + 4 * K, 4)) if lay.track_off else None
     pres = flat(lay.trk_pres, 2).clamp(1e-6, 1 - 1e-6) if lay.track_pres else None
     state = torch.log_softmax(flat(lay.trk_state, lay.track_state), -1) if lay.track_state else None
-    off2 = (flat(lay.trk_lag2, 4), flat(lay.trk_lag2 + 4, 4)) if lay.track_lag2 else None
-    anchor = (flat(lay.trk_anchor, 2), flat(lay.trk_anchor + 2, 2)) if lay.track_anchor else None
+    off2 = (flat(lay.trk_lag2, 4), flat(lay.trk_lag2 + 4 * K, 4)) if lay.track_lag2 else None
+    anchor = (flat(lay.trk_anchor, 2), flat(lay.trk_anchor + 2 * K, 2)) if lay.track_anchor else None
     return off, pres, state, off2, anchor
 
 

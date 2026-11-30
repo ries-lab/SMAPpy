@@ -162,8 +162,9 @@ def slot_peak(y, threshold: float, lay, summed_over: str = "plus") -> dict:
     nothing at 0.5 on either slot's map alone, 2026-11-30): detections are found on the slots' summed map,
     as `detections` finds them on one; each slot's position is the peak of its own mixture there
     (`mixture_peak`); and a detection is two molecules where two slots' positions lie further apart than
-    `SLOT_MERGE_PX` or `SLOT_MERGE_NM` and each slot holds at least `SLOT_SECOND_P` of the probability
-    summed around the cell, else one at the more probable slot's position.  ``y`` physical (`physical`)."""
+    `SLOT_MERGE_PX` or `SLOT_MERGE_NM` -- or, with track outputs, their offsets to a neighbouring frame by
+    more than `SLOT_MERGE_PX` -- and each slot holds at least `SLOT_SECOND_P` of the probability summed
+    around the cell, else one at the more probable slot's position.  ``y`` physical (`physical`)."""
     K = lay.slots
     total = sum(y[:, lay.p(k)] for k in range(K))
     b, i, j, prob = detections(total, threshold, summed_over=summed_over)
@@ -180,6 +181,12 @@ def slot_peak(y, threshold: float, lay, summed_over: str = "plus") -> dict:
     p1, p2 = pos[r, first], pos[r, second]
     apart = (torch.hypot(p1[:, 0] - p2[:, 0], p1[:, 1] - p2[:, 1]) > SLOT_MERGE_PX) | \
             ((p1[:, 2] - p2[:, 2]).abs() > SLOT_MERGE_NM)
+    if lay.track_off and K > 1 and len(b):
+        # two molecules at one place that move differently -- a walker over a stuck one -- are two: their
+        # slots' offsets to t - 1 or t + 1 differ by more than SLOT_MERGE_PX (`network`'s ``track``)
+        off = torch.stack([y[b, lay.trk + 4 * k:lay.trk + 4 * k + 4, i, j] for k in range(K)], 1)   # (m, K, 4)
+        d = (off[r, first] - off[r, second]).view(-1, 2, 2)
+        apart = apart | (torch.linalg.vector_norm(d, dim=-1).amax(-1) > SLOT_MERGE_PX)
     two = apart & (share[r, second] >= SLOT_SECOND_P) if K > 1 else torch.zeros_like(apart)
     idx = torch.cat([r, r[two]])
     slot = torch.cat([first, second[two]])

@@ -38,10 +38,14 @@ def run(test, job, model="model_6M.safetensors", device="cuda"):
     n = lambda v: v.detach().cpu().numpy().astype(float)
     FF = n(e["frame"]).astype(int); FX = np.c_[n(e["x"]), n(e["y"]), n(e["z_nm"])]; PR = n(e["prob"])
     OFF = None
+    slot = e.get("slot", torch.zeros_like(e["frame"]))
+
+    def per_slot(start, c):          # each detection's c track channels of its own slot (slot-major blocks)
+        ch = start + slot[:, None] * c + torch.arange(c, device=slot.device)[None]
+        return out[e["frame"][:, None], ch, e["row"][:, None], e["column"][:, None]]
     if lay.track_off:
-        OFF = n(out[e["frame"], lay.trk:lay.trk + 4, e["row"], e["column"]])          # (m, 4): to t-1, t+1
-    STATE = n(torch.softmax(out[e["frame"], lay.trk_state:lay.trk_state + lay.track_state, e["row"], e["column"]], 1)) \
-        if lay.track_state else None
+        OFF = n(per_slot(lay.trk, 4))                                                  # (m, 4): to t-1, t+1
+    STATE = n(torch.softmax(per_slot(lay.trk_state, lay.track_state), 1)) if lay.track_state else None
     m = batch.motion
     mask = n(batch.mask).astype(bool)
     T = m["xy"].shape[2]; mid = T // 2
