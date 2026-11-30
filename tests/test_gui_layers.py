@@ -280,7 +280,7 @@ def test_the_quick_filter_buttons_are_words_and_all_eight_fit_the_column(app):
     assert buttons == {"xy_err_nm": "precision", "logl_rel": "fit quality",
                        "frame": "frame", "z_nm": "z", "photons": "photons",
                        "sigma_nm": "PSF", "channel": "channel", "filenumber": "file"}
-    assert tab.filter.quick["logl_rel"].toolTip() == "logl_rel"
+    assert tab.filter.quick["logl_rel"].toolTip().startswith("logl_rel;")
     assert tab.filter.minimumSizeHint().width() <= CONTROL_WIDTH
 
 
@@ -351,7 +351,7 @@ def test_a_bounded_field_without_a_quick_button_gets_one_until_the_bound_goes(ap
     tab.filter._select(name)
     tab.filter._apply(0.2, None)
     button = tab.filter.quick[name]
-    assert button.toolTip() == name and button.isChecked()
+    assert button.toolTip().startswith(f"{name};") and button.isChecked()
     assert tab.filter.minimumSizeHint().width() <= CONTROL_WIDTH
     tab.filter._on_bound_link(f"remove:{name}")
     assert name not in tab.filter.quick
@@ -463,3 +463,31 @@ def test_the_attribute_menu_offers_the_bound_to_every_layer_only_with_another_la
 
     tab.filter._select("filenumber")
     assert offered()[0] == ["Show this layer's files in every layer"]
+
+
+def test_a_quick_buttons_right_click_offers_its_own_bound_to_every_layer(app, monkeypatch):
+    """The right-click of *channel* or *precision* is the menu of that
+    attribute, whichever the drop-down shows."""
+    from PySide6.QtCore import QPoint
+    from PySide6.QtWidgets import QMenu
+
+    from smappy.gui import attribute_menu
+    from smappy.gui.render_tab import RenderTab
+    session = two_files_together()
+    session.add_layer(like=0)
+    tab = RenderTab(session)
+    tab.filter._select("photons")
+    session.layers[0].set_bound("xy_err_nm", None, 15.0)
+    session.layers[1].remove_bound("xy_err_nm")
+    offered = []
+
+    def fake(session, column, parent, at, before=None):
+        menu = QMenu()
+        before(menu)
+        offered.append((column, [a.text() for a in menu.actions()]))
+        menu.actions()[0].trigger()
+
+    monkeypatch.setattr(attribute_menu, "show_menu", fake)
+    tab.filter.quick["xy_err_nm"].customContextMenuRequested.emit(QPoint(1, 1))
+    assert offered == [("xy_err_nm", ["Copy the bound on xy_err_nm to every layer"])]
+    assert session.layers[1].ranges["xy_err_nm"] == (None, 15.0)

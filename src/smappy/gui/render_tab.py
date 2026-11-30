@@ -361,8 +361,13 @@ class FilterWidget(QWidget):
 
     def _add_quick(self, name: str, label: str) -> QToolButton:
         b = QToolButton(text=label, checkable=True, autoExclusive=True)
-        b.setToolTip(name)
+        b.setToolTip(f"{name}; right-click to copy its bound to every layer")
         b.clicked.connect(lambda _=False, n=name: self._select(n))
+        # the drop-down's menu for this button's attribute, *to every layer*
+        # first: a quick bound is the one most often wanted on all layers
+        b.setContextMenuPolicy(Qt.CustomContextMenu)
+        b.customContextMenuRequested.connect(
+            lambda at, n=name, w=b: self._attribute_menu(n, w, at))
         self.quick_flow.addWidget(b)
         self.quick[name] = b
         return b
@@ -395,10 +400,15 @@ class FilterWidget(QWidget):
         self._show_field()
 
     def _field_menu(self, at) -> None:
+        self._attribute_menu(self.current_field(), self.field, at)
+
+    def _attribute_menu(self, name: str, widget: QWidget, at) -> None:
+        """The right-click of an attribute -- the drop-down's or a quick
+        button's: *to every layer*, then rename and remove."""
         if self.session is not None:
             from .attribute_menu import show_menu
-            show_menu(self.session, self.current_field(), self.field, at,
-                      before=self._add_every_layer_action)
+            show_menu(self.session, name, widget, at,
+                      before=lambda menu: self._add_every_layer_action(menu, name))
 
     def _other_layers(self) -> List[Layer]:
         """The layers of localizations besides this one: what *every layer*
@@ -408,11 +418,11 @@ class FilterWidget(QWidget):
         return [other for other in self.session.layers
                 if other is not self.layer and not other.is_image]
 
-    def _add_every_layer_action(self, menu: QMenu) -> None:
+    def _add_every_layer_action(self, menu: QMenu, name: Optional[str] = None) -> None:
         """*Copy the bound on x to every layer* -- this layer's files for the
         file column, its removal when it has none -- in one go, not a link
-        (`Session.bound_to_every_layer`)."""
-        name = self.current_field()
+        (`Session.bound_to_every_layer`).  ``name``: the drop-down's if None."""
+        name = name or self.current_field()
         others = self._other_layers()
         if not name or not others:
             return
