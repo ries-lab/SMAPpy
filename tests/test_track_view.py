@@ -244,3 +244,29 @@ def test_the_figure_draws_with_marks_and_a_path(two_colour):
         r.plot.draw(figure)
         assert len(figure.axes) >= r.plot.panels
         plt.close(figure)
+
+
+def test_a_molecules_tracks_of_both_colours_are_shown_together():
+    from smappy.plugins.track_view import molecule_rows
+    track = np.array([1, 1, 1, 2, 2, 3, 3, -1])
+    pair = np.array([5, 5, 5, 5, 5, 6, 6, -1])
+    rows, molecule = molecule_rows(track, pair, np.array([0, 1, 2]))
+    assert molecule == 5 and rows.tolist() == [0, 1, 2, 3, 4]
+    # a track in no molecule stays alone
+    rows, molecule = molecule_rows(track, np.full(8, -1), np.array([5, 6]))
+    assert molecule is None and rows.tolist() == [5, 6]
+
+
+def test_across_is_the_signed_distance_from_the_track_line():
+    from smappy.plugins.track_view import across_track, track_curve
+    t = np.arange(20.0)
+    # a track walking along the diagonal, every other point 30 nm to its left
+    along = t * 50.0
+    side = np.where(t % 2 == 0, 30.0, -30.0)
+    u, n = np.array([1, 1]) / np.sqrt(2), np.array([-1, 1]) / np.sqrt(2)
+    xy = along[:, None] * u + side[:, None] * n + 1000.0
+    points, s, normals, a = track_curve(xy[:, 0], xy[:, 1], t, "line", 300.0, 100.0)
+    across = across_track(xy[:, 0], xy[:, 1], points, normals)
+    # the fitted line tilts a little with the zigzag: 30 nm on average
+    assert np.mean(np.abs(across)) == pytest.approx(30.0, abs=1.0)
+    assert np.all(np.sign(across[::2]) == -np.sign(across[1::2]))

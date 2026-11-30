@@ -1,6 +1,6 @@
 ---
-version: "1"
-covers: [smappy.plugins.track_view.TrackView.run, smappy.plugins.track_view.track_curve, smappy.plugins.track_view.kymograph_images, smappy.plugins.track_view.draw_track, smappy.plugins.track_view.pick_track, smappy.kymograph.line_points, smappy.kymograph.path_points, smappy.kymograph.sample, smappy.kymograph.own_frames, smappy.kymograph.held, smappy.kymograph.merged]
+version: "2"
+covers: [smappy.plugins.track_view.TrackView.run, smappy.plugins.track_view.track_curve, smappy.plugins.track_view.kymograph_images, smappy.plugins.track_view.draw_track, smappy.plugins.track_view.pick_track, smappy.plugins.track_view.molecule_rows, smappy.plugins.track_view.across_track, smappy.kymograph.line_points, smappy.kymograph.path_points, smappy.kymograph.sample, smappy.kymograph.own_frames, smappy.kymograph.held, smappy.kymograph.merged]
 ---
 
 ## What it does
@@ -8,8 +8,9 @@ covers: [smappy.plugins.track_view.TrackView.run, smappy.plugins.track_view.trac
 Shows one [track](plugin:Panels/Glossary) -- a motor walking along a
 microtubule, say -- in three panels: a
 [kymograph](plugin:Panels/Glossary) of the raw movie along the track, the
-track's localizations in x and y coloured by time, and their position
-along the track against time.  Walking is a slope, a pause a flat stretch,
+track's localizations in its own frame -- along it upwards, across it
+sideways, coloured by time -- and their position along the track against
+time.  Walking is a slope, a pause a flat stretch,
 a backstep a step down; the slope of the dashed line fitted through the
 positions is the track's mean speed.
 
@@ -28,7 +29,11 @@ of localizations (`n_locs`), its `duration` in seconds, its
 `displacement_nm` from first to last localization, its `length_nm` along
 its axis and its `speed_nm_s` from the line fit.  On the view it shows the
 longest track in the selection, or the one *track* names.  It reads the
-localizations, whatever the layer shows.
+localizations, whatever the layer shows.  A track is one colour's; when
+[Classify tracks](plugin:Analysis/Tracking/Classify tracks) has joined the
+colours into molecules (`pair_id`), *whole molecule* shows every track of
+the molecule, both colours -- an ROI of a pair, as the *Kinesin tracking*
+chain makes, shows the pair, not its longest track.
 
 Tracks come from [Link tracks](plugin:Analysis/Tracking/Link tracks), or
 from *Fit moving spots*.
@@ -37,7 +42,8 @@ from *Fit moving spots*.
 
 ```figure-setup
 from smappy import kymograph as K
-from smappy.plugins.track_view import draw_track, kymograph_images, track_curve, TrackViewSettings
+from smappy.plugins.track_view import (across_track, draw_track, kymograph_images, track_curve,
+                                      TrackViewSettings)
 from smappy.simulate import ground_truth
 from smappy.simulate.camera import camera_truth, render
 from smappy.simulate.settings import (AcquisitionSettings, CameraOutputSettings,
@@ -88,6 +94,7 @@ def view(movie, spots, settings, tid):
     speed, intercept = K.line_speed(t, along)
     return dict(kymo={"images": images, "read": read, "t0": 0.0, "t1": window[-1] * 0.05},
                 s=s, settings=settings, x=x, y=y, t=t, along=along, colour=colour, seen=read,
+                across=across_track(x, y, points, normals),
                 names={c: f"channel {c}" if len(read) > 1 else "" for c in read},
                 speed=speed, intercept=intercept, unit="s")
 
@@ -115,7 +122,12 @@ fitted, so the spot itself stays visible.
 
 **3. Along the track.**  Each localization's position along the curve --
 on the line its projection onto it, on the path the length of path up to
-its nearest point -- against time.  A straight line through these by least
+its nearest point -- and across it, its distance from the nearest point of
+the curve, on one side or the other.  The middle panel draws the track in
+these two, along upwards: every track stands upright whatever its
+direction on the camera, and a wobble or a step sideways -- a motor
+changing protofilament, another microtubule -- reads directly.  The right
+panel draws the position along against time.  A straight line through these by least
 squares gives the speed; on a track with pauses this is the mean speed,
 pauses included, below the walking speed.
 
@@ -243,8 +255,9 @@ Larger values make a smoother path on noisy localizations, but cut
 corners on tight bends; 5 suits tracks of tens of localizations.
 
 ### margin_nm
-Long enough to see a motor land and leave and what moves beside it on the
-same microtubule; 0.5 to 1 µm is typical.
+About a spot width either side keeps the kymograph to the track itself
+and shows where it landed and left; 0.5 to 1 µm shows what moves beside it
+on the same microtubule too, at the cost of a busier picture.
 
 ### pad_s
 A second shows whether the spot was there before the track began -- a
@@ -254,6 +267,10 @@ motor not yet fitted, or stuck before it walked.
 1 (three pixels across) suits a spot of about two pixels; 0 reads the
 centre line only, sharper but noisier, and 2 or 3 keeps a spot that
 wanders off a straight line.
+
+### molecule
+Off to look at one colour's track alone, when its partner in the other
+colour is a chance neighbour rather than the same molecule.
 
 ### colours
 *side by side* when one colour is much dimmer, to look at it alone.
@@ -277,11 +294,13 @@ halves anyway.
 
 ## Output
 
-The figure: the kymograph (one per colour with *side by side*), x against
-y, and the position along the track against time with the line fit and its
+The figure: the kymograph (one per colour with *side by side*), the
+localizations along against across the track, and the position along the track against time with the line fit and its
 speed.  The ROI image shows the curve the kymograph was read along.
 
-The region table, per track: `track` (its id), `n_locs`, `duration` (s),
+The region table, per track: `track` (its id), `pair` (its molecule's
+`pair_id` with *whole molecule*, -1 otherwise; `n_locs` and the rest are
+then of the molecule's tracks together), `n_locs`, `duration` (s),
 `displacement_nm` (first to last localization, straight), `length_nm` (the
 spread of positions along the curve) and `speed_nm_s` (the line fit's
 slope; `speed_nm_frame` when the frame time is not known).  A

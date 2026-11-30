@@ -237,7 +237,7 @@ class TrackSummary(Plugin):
         aspect = gh / max(gw, 1)
         header, rows = number_rows(data, colours)
         plots = {"table": Plot(lambda ax: draw_numbers(ax, header, rows),
-                               size=(6.5, 0.3 * (len(rows) + 1))),
+                               size=(6.5, ROW_INCHES * (len(rows) + 1) + 0.2)),
                  "numbers": Plot(lambda figure: draw_summary(figure, data, colours),
                                  panels=3, size=(11, 3.4))}
         return Result(text="\n".join(lines), data=data, settings=settings,
@@ -399,12 +399,14 @@ def summary_lines(data: dict, colours, alternating: bool) -> list:
             f"{COLOUR_NAMES[c] if len(colours) > 1 else 'tracks'}: cell {p['area_um2']:.0f} um^2, "
             f"background {p['background_photons']:.1f} photons/px; {p['tracks']} tracks, "
             f"{p['walkers']} walk ({p['walker_per_um2_min']:.3g} per um^2 and min), "
-            f"{p['dual_walkers']} dual; speed {speed:.0f}, run {p['run_length_nm_median']:.0f} nm "
+            + (f"{p['dual_share']:.0%} of them co-moving; "
+               if len(colours) > 1 and np.isfinite(p["dual_share"]) else "")
+            + f"speed {speed:.0f}, run {p['run_length_nm_median']:.0f} nm "
             "(medians)"
             + (f"; {p['stuck']} stuck" if "stuck" in p else ""))
     pairs = data.get("pairs")
     if pairs:
-        lines.append(f"pairs: {pairs.get('together', 0):.0f} together, "
+        lines.append(f"molecules in both colours: {pairs.get('together', 0):.0f}, "
                      f"{pairs.get('comoving', 0):.0f} co-moving; by chance (one colour shifted) "
                      f"{pairs.get('chance_together', float('nan')):.0f} and "
                      f"{pairs.get('chance_comoving', float('nan')):.0f}")
@@ -434,8 +436,11 @@ def number_rows(data: dict, colours) -> tuple[list, list]:
     rows = [["walking tracks", *[fmt(p["walkers"]) for p in parts]],
             ["  per µm² and min", *[fmt(p.get("walker_per_um2_min")) for p in parts]]]
     if len(colours) > 1:
-        rows += [["co-moving walkers", *[fmt(p["dual_walkers"]) for p in parts]],
-                 ["  share of walkers", *[fmt(p["dual_share"], 2) for p in parts]]]
+        # a share per colour, never a count: a colour counts its own walking
+        # tracks in co-moving molecules, and the two counts differ (a partner
+        # track not called a walker, a molecule's track broken in two) though
+        # the molecules are the same -- they are counted once, below
+        rows += [["  co-moving, share", *[fmt(p["dual_share"], 2) for p in parts]]]
     if any("stuck" in p for p in parts):
         rows += [["stuck tracks", *[fmt(p.get("stuck")) for p in parts]],
                  ["  per µm² and min", *[fmt(p.get("stuck_per_um2_min")) for p in parts]]]
@@ -445,7 +450,8 @@ def number_rows(data: dict, colours) -> tuple[list, list]:
              ["cell area (µm²)", *[fmt(p["area_um2"], 4) for p in parts]]]
     pairs = data.get("pairs")
     if pairs and len(colours) > 1:
-        for key, label in (("together", "pairs together"), ("comoving", "pairs co-moving")):
+        for key, label in (("together", "molecules in both colours"),
+                           ("comoving", "  co-moving")):
             if key in pairs:
                 chance = pairs.get(f"chance_{key}")
                 rows.append([label, fmt(int(pairs[key]))
@@ -454,17 +460,29 @@ def number_rows(data: dict, colours) -> tuple[list, list]:
     return ["", *names], rows
 
 
+#: a row of the numbers table, in inches: 9 pt text and a little air
+ROW_INCHES = 0.2
+
+
 def draw_numbers(ax, header: list, rows: list) -> None:
-    """The numbers as a table on an empty axis."""
+    """The numbers as a table on an empty axis, from its top.
+
+    Each row is `ROW_INCHES` high whatever the axis: a table stretched over
+    the whole axis spread its rows apart in a tall result window."""
     ax.set_axis_off()
     first = 0.5
     rest = (1.0 - first) / max(len(header) - 1, 1)
+    height_in = ax.bbox.height / ax.figure.dpi if ax.bbox.height > 0 else 0.0
+    share = (min(1.0, ROW_INCHES * (len(rows) + 1) / height_in) if height_in > 0 else 1.0)
     table = ax.table(cellText=rows, colLabels=header, cellLoc="right", colLoc="right",
-                     colWidths=[first] + [rest] * (len(header) - 1), bbox=[0, 0, 1, 1])
+                     colWidths=[first] + [rest] * (len(header) - 1),
+                     bbox=[0, 1 - share, 1, share])
     table.auto_set_font_size(False)
     table.set_fontsize(9)
     for (row, col), cell in table.get_celld().items():
         cell.set_linewidth(0.3)
+        # lines between the rows only: a grid of boxes reads as a form
+        cell.visible_edges = "B"
         if col == 0:
             cell.set_text_props(ha="left")
             cell._loc = "left"

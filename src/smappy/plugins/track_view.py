@@ -23,6 +23,11 @@ places in the sample through the inverse of that map -- the points mapped,
 mirror included, never the image resampled (`raw_offset.chip_map`, which also
 takes a ``_2ct.h5`` when the table records none).  Before an overlay each half
 is its own coordinate system and a track's kymograph is of its own half only.
+A track is one colour's; with *whole molecule* the view takes every track of
+its molecule (*Classify tracks*' ``pair_id``, `molecule_rows`), so both
+colours are drawn in the path and position panels and the line is fitted to
+both -- an ROI of a pair, as the *Kinesin tracking* chain makes, would
+otherwise show its longest track alone (2026-11-30).
 
 **Own frames.**  Under alternating excitation a colour's frames are every
 other one, and a two-channel fit still finds a few spots in the off frames.
@@ -77,12 +82,15 @@ class TrackViewSettings:
     smooth: int = param(5, label="path smoothing", unit="localizations", min=1,
                         under="curve",
                         help="the running mean over the positions that makes the path")
-    margin_nm: float = param(800.0, label="margin", unit="nm", min=0.0,
+    margin_nm: float = param(300.0, label="margin", unit="nm", min=0.0,
                              help="how far the kymograph reaches beyond the track's ends")
     pad_s: float = param(1.0, label="time around", unit="s", min=0.0,
                          help="how long before and after the track the kymograph shows")
     width_px: int = param(1, label="width", unit="px", min=0, max=5,
                           help="averaged over 2 width + 1 pixels across the track")
+    molecule: bool = param(True, label="whole molecule",
+                           help="with Classify tracks' pair_id: the tracks of both colours "
+                                "that make the track's molecule, not the track alone")
     colours: str = param("merged", label="two colours", choices=COLOURS,
                          help="one green and magenta kymograph, or one per colour")
     marks: bool = param(False, label="mark fits",
@@ -103,14 +111,16 @@ class TrackViewSettings:
 @register("Analysis/Tracking/Track view")
 class TrackView(Plugin):
     """One track: a kymograph of the raw movie along it, its localizations
-    in x and y, and its position along its axis against time; two colours
-    overlaid."""
+    along and across it, and its position along its axis against time; two
+    colours overlaid."""
 
     Settings = TrackViewSettings
     changes_locs = False
     grouping = "ungrouped"
     per_region = True
-    version = "1"
+    # 2: a two-colour molecule (pair_id) shown whole, both colours; the
+    # margin 300 nm, not 800: the kymograph tight round the track
+    version = "2"
 
     def describe(self, ctx: Context | None, settings: TrackViewSettings) -> FormState:
         state = FormState(active={"smooth": settings.curve == "path"})
@@ -118,6 +128,7 @@ class TrackView(Plugin):
             from ..tracking.columns import track_column_choices
             state.choices["id_column"] = track_column_choices(ctx.locs)
             state.active["colours"] = "camera_channel" in ctx.locs
+            state.active["molecule"] = "pair_id" in ctx.locs
             state.active["track"] = not ctx.per_region
         return state
 
@@ -139,6 +150,10 @@ class TrackView(Plugin):
                 return Result(values={"n_locs": 0}, settings=settings)
             raise ValueError(f"no track of {column} in the selection"
                              + (f" with id {settings.track}" if settings.track >= 0 else ""))
+        pair = None
+        if settings.molecule and "pair_id" in locs and column != "pair_id":
+            rows, pair = molecule_rows(np.asarray(locs[column], np.int64),
+                                       np.asarray(locs["pair_id"], np.int64), rows)
         frame = np.asarray(locs["frame"], np.int64)[rows]
         order = np.argsort(frame, kind="stable")
         rows, frame = rows[order], frame[order]
@@ -159,12 +174,17 @@ class TrackView(Plugin):
         points, s, normals, along = track_curve(x, y, t, settings.curve, settings.margin_nm,
                                                 px, settings.smooth)
         speed, intercept = K.line_speed(t, along)
+        across = across_track(x, y, points, normals)
         values = {"track": float(tid), "n_locs": float(len(rows)),
+                  "pair": float(pair if pair is not None else -1),
                   "duration": float(t[-1] - t[0]),
                   "displacement_nm": float(np.hypot(x[-1] - x[0], y[-1] - y[0])),
                   "length_nm": float(np.ptp(along))}
         values["speed_nm_s" if ft else "speed_nm_frame"] = speed
-        lines = [(f"{column} {tid}: {len(rows)} localizations over {values['duration']:.3g} "
+        tracks = np.unique(np.asarray(locs[column], np.int64)[rows])
+        who = (f"{column} {tid}" if len(tracks) < 2 else
+               f"pair_id {pair} ({column} {', '.join(str(int(k)) for k in tracks)})")
+        lines = [(f"{who}: {len(rows)} localizations over {values['duration']:.3g} "
                   f"{unit}, {values['displacement_nm']:.0f} nm end to end, "
                   f"{speed:.0f} nm/{'s' if ft else 'frame'} by a line fit")]
 
@@ -183,7 +203,7 @@ class TrackView(Plugin):
 
         def draw(figure):
             draw_track(figure, kymo, s, settings, x, y, t, along, colour, seen, names,
-                       speed, intercept, unit)
+                       speed, intercept, unit, across=across)
 
         n = 2 + (0 if kymo is None else len(kymo["images"]) if settings.colours == "side by side"
                  else 1)
@@ -293,6 +313,17 @@ def track_curve(x, y, t, curve: str, margin_nm: float, pixel_nm: float, smooth: 
     return points, s, normals, (np.c_[x, y] - centre) @ direction
 
 
+def across_track(x, y, points: np.ndarray, normals: np.ndarray) -> np.ndarray:
+    """Each localization's signed distance across the curve, in nm: from its
+    nearest curve point along that point's normal -- on the line the exact
+    perpendicular offset, on the path to the step.  With ``along`` it is the
+    track in its own frame, the long axis one coordinate."""
+    from scipy.spatial import cKDTree
+    xy = np.c_[x, y]
+    _, i = cKDTree(points).query(xy)
+    return np.einsum("ij,ij->i", xy - points[i], normals[i])
+
+
 def kymograph_images(stack, window, points, normals, width_nm: float, pixel_nm: float,
                      readers: dict, own: dict) -> list:
     """One kymograph per colour: ``stack`` (the movie frames ``window``)
@@ -326,6 +357,24 @@ def pick_track(ids: np.ndarray, mask: np.ndarray, wanted: int | None):
     return np.flatnonzero(use & (ids == tid)), tid
 
 
+def molecule_rows(ids: np.ndarray, pair_id: np.ndarray, rows: np.ndarray):
+    """``(rows, pair)``: the rows of every track of the molecule ``rows``'
+    track belongs to -- *Classify tracks*' ``pair_id``, which joins a track
+    with those of the other colour it was found together with, as MINFLUX
+    dual colour's does -- and that molecule's id; ``rows`` and None for a
+    track in no molecule.  The whole table is searched, not the selection:
+    an ROI of one track would otherwise show its partner only if it were
+    drawn round both."""
+    from ..ids import assigned
+    mine = pair_id[rows]
+    mine = mine[assigned(mine)]
+    if not len(mine):
+        return rows, None
+    values, counts = np.unique(mine, return_counts=True)
+    pair = int(values[np.argmax(counts)])
+    return np.flatnonzero((pair_id == pair) & assigned(ids)), pair
+
+
 def colour_names(locs, key: str | None, seen: list[int]) -> dict:
     """What the legend calls each colour value."""
     if key is None:
@@ -340,9 +389,11 @@ def channel_colour(c: int, names: dict) -> str:
 
 
 def draw_track(figure, kymo, s, settings, x, y, t, along, colour, seen, names, speed,
-               intercept, unit) -> None:
-    """The kymograph (merged or one per colour), x against y, and the position
-    along the track against time, on one figure."""
+               intercept, unit, across=None) -> None:
+    """The kymograph (merged or one per colour), the track in its own frame
+    -- along it upwards, across it sideways, so a walk is upright whatever
+    its direction on the chip (x against y where ``across`` is not given) --
+    and the position along the track against time, on one figure."""
     from .. import kymograph as K
     n_kymo = 0 if kymo is None else (len(kymo["images"]) if settings.colours == "side by side"
                                      else 1)
@@ -375,9 +426,11 @@ def draw_track(figure, kymo, s, settings, x, y, t, along, colour, seen, names, s
             ax.set_xlim(extent[0], extent[1])
             ax.set_ylim(extent[2], extent[3])
     ax = axs[n_kymo]
+    turned = across is not None
+    h, v_ = (np.asarray(across), np.asarray(along)) if turned else (x, y)
     if len(seen) == 1:
-        ax.plot(x * um, y * um, "-", lw=0.5, color="0.7", zorder=1)
-        sc = ax.scatter(x * um, y * um, c=t, s=6, cmap="viridis", zorder=2)
+        ax.plot(h * um, v_ * um, "-", lw=0.5, color="0.7", zorder=1)
+        sc = ax.scatter(h * um, v_ * um, c=t, s=6, cmap="viridis", zorder=2)
         # a small bar inside the panel: one beside it would crowd the next
         # panel in a figure without a layout engine
         inset = ax.inset_axes([0.55, 0.92, 0.4, 0.035])
@@ -387,13 +440,17 @@ def draw_track(figure, kymo, s, settings, x, y, t, along, colour, seen, names, s
     else:
         for v in seen:
             m = colour == v
-            ax.plot(x[m] * um, y[m] * um, ".-", ms=3, lw=0.4, color=channel_colour(v, names),
+            ax.plot(h[m] * um, v_[m] * um, ".-", ms=3, lw=0.4, color=channel_colour(v, names),
                     label=names[v])
         ax.legend(fontsize=6, frameon=False)
     ax.set_aspect("equal", adjustable="datalim")
-    ax.invert_yaxis()                       # y down, as the image is shown
-    ax.set_xlabel("x (µm)")
-    ax.set_ylabel("y (µm)")
+    if turned:
+        ax.set_xlabel("across (µm)")
+        ax.set_ylabel("along the track (µm)")
+    else:
+        ax.invert_yaxis()                   # y down, as the image is shown
+        ax.set_xlabel("x (µm)")
+        ax.set_ylabel("y (µm)")
     ax = axs[n_kymo + 1]
     for v in seen:
         m = colour == v

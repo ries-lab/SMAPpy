@@ -303,11 +303,13 @@ def test_the_numbers_table_has_walkers_co_moving_stuck_and_background_per_colour
     table = {r[0].strip(): r[1:] for r in rows}
     assert header == ["", "colour 1", "colour 2"]
     assert table["walking tracks"] == ["38", "17"]
-    assert table["co-moving walkers"] == ["6", "6"]
-    assert table["share of walkers"] == ["0.16", "0.35"]
+    # a share per colour, the co-moving molecules counted once
+    assert table["co-moving, share"] == ["0.16", "0.35"]
+    assert "co-moving walkers" not in table
     assert table["stuck tracks"] == ["120", "120"]
     assert table["background in the cell (photons/px)"] == ["12.4", "-"]
-    assert table["pairs co-moving"][0] == "6 (chance 0)"
+    assert table["molecules in both colours"] == ["20 (chance 2)", ""]
+    assert table["co-moving"] == ["6 (chance 0)", ""]
     # one colour: no co-moving rows, no pairs
     header, rows = number_rows({"colour1": p1}, [0])
     assert header == ["", "tracks"]
@@ -332,3 +334,18 @@ def test_a_co_moving_pair_is_one_box_on_the_mean_of_both_colours():
     # without the pairing every walker is its own box, as before
     box, out = S.pair_boxes(ids, kinds, None)
     assert out == kinds and (box == ids).all()
+
+
+def test_the_numbers_table_keeps_its_rows_close_in_a_tall_window():
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from smappy.plugins.track_summary import ROW_INCHES, draw_numbers
+    rows = [["walking tracks", "38", "17"], ["  per µm² and min", "0.4", "0.2"]]
+    fig, ax = plt.subplots(figsize=(6.5, 6))
+    draw_numbers(ax, ["", "colour 1", "colour 2"], rows)
+    fig.canvas.draw()                  # the bbox places the cells when drawn
+    cells = ax.tables[0].get_celld()
+    row_in = cells[1, 0].get_height() * ax.bbox.height / fig.dpi
+    assert row_in == pytest.approx(ROW_INCHES)
+    plt.close(fig)
