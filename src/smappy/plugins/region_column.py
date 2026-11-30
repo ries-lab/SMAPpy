@@ -270,7 +270,7 @@ class WriteResults(Plugin):
 #: (`id_attributes`), so a name is chosen rather than typed
 COMMON_IDS = ("cluster_id", "track_id", "tid")
 #: what an empty *attribute* resolves to, the first the table has: a
-#: two-colour MINFLUX molecule (MINFLUX dual colour's pair_id), else a
+#: two-colour molecule (MINFLUX dual colour's or Classify tracks' pair_id), else a
 #: MINFLUX trace, a linked track, a cluster
 AUTO_COLUMNS = ("pair_id", "tid", "track_id", "cluster_id")
 

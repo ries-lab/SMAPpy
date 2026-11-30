@@ -194,29 +194,44 @@ def classify(tid, own, x, y, err, own_frame_s: float, exposure_s: float,
 
 @dataclass
 class Pairs:
-    """`pair_tracks`' answer.  ``pair_id`` per row (-1: the row's track has no partner in the
-    other colour); per pair (``ids``, 1, 2, ...) the columns of ``values``; ``track_pair`` maps
-    each paired track to its pair."""
+    """`pair_tracks`' answer: the tracks joined into molecules, as MINFLUX dual colour's
+    ``pair_id`` (`dual_colour.link_traces`).  ``pair_id`` per row -- every track a molecule,
+    one seen in both colours one id for both, -1 for a row of no track; per molecule
+    (``ids``, 1, 2, ... in time order) the columns of ``values``, ``both`` 1 for those seen in
+    both colours (the pairs, *together*); ``track_pair`` maps each track to its molecule."""
     pair_id: np.ndarray
     ids: np.ndarray
     values: Dict[str, np.ndarray]
     track_pair: Dict[int, int] = field(default_factory=dict)
 
     @property
+    def both(self) -> np.ndarray:
+        """Per molecule: seen in both colours -- a pair."""
+        return self.values["both"] > 0 if len(self.ids) else np.zeros(0, bool)
+
+    @property
     def comoving(self) -> np.ndarray:
         return self.values["comoving"] > 0 if len(self.ids) else np.zeros(0, bool)
 
+    @property
+    def n_pairs(self) -> int:
+        return int(self.both.sum())
 
-PAIR_VALUES = ("n_0", "n_1", "n_traces", "n_matched", "within", "separation_nm", "dx_nm",
-               "dy_nm", "comoving_share", "windows", "angle_deg", "speed_ratio",
-               "line_distance_nm", "comoving", "track_0", "track_1")
+    @property
+    def n_comoving(self) -> int:
+        return int(self.comoving.sum())
+
+
+PAIR_VALUES = ("both", "n_0", "n_1", "n_traces", "n_matched", "within", "separation_nm",
+               "dx_nm", "dy_nm", "comoving_share", "windows", "angle_deg", "speed_ratio",
+               "line_distance_nm", "together", "comoving", "track_0", "track_1")
 
 
 def pair_tracks(tid, colour, t, x, y, options: Optional[PairOptions] = None) -> Pairs:
-    """The tracks of colour 0 and colour 1 joined into molecules (the module docstring): those in
-    both colours are pairs, numbered from 1 in time order; each pair judged for co-movement.
-    ``t`` is in seconds (the movie's frame times: the colours' frames apart), positions in nm,
-    colour 1 already put onto colour 0."""
+    """The tracks of colour 0 and colour 1 joined into molecules (the module docstring), as
+    MINFLUX dual colour joins its traces: every track a molecule, those found together in both
+    colours one; each of those judged for co-movement.  ``t`` is in seconds (the movie's frame
+    times: the colours' frames apart), positions in nm, colour 1 already put onto colour 0."""
     from .dual_colour import co_movement, link_traces
     o = options or PairOptions()
     tid = np.asarray(tid, np.int64)
@@ -224,41 +239,45 @@ def pair_tracks(tid, colour, t, x, y, options: Optional[PairOptions] = None) -> 
     t, x, y = (np.asarray(v, np.float64) for v in (t, x, y))
     links = link_traces(tid, colour, t, x, y, max_dt=o.max_dt_s, max_distance=o.max_distance_nm,
                         min_matched=o.min_matched, min_fraction=o.min_fraction)
-    both = np.flatnonzero(links.both)
-    pair_id = np.full(len(tid), -1, np.int64)
-    values = {k: np.full(len(both), np.nan) for k in PAIR_VALUES}
+    pair_id = np.asarray(links.pair_id, np.int64)
+    n = len(links.ids)
+    values = {k: np.full(n, np.nan) for k in PAIR_VALUES}
     track_pair: Dict[int, int] = {}
-    if not len(both):
+    if not n:
         return Pairs(pair_id, np.zeros(0, np.int64), values, track_pair)
-    key = np.where(links.pair_id >= 0, links.pair_id, np.iinfo(np.int64).max)
+    both = links.both
+    v = values
+    v["both"][:] = both
+    v["together"][:] = both
+    v["comoving"][:] = 0.0
+    v["n_0"][:], v["n_1"][:] = links.n0, links.n1
+    v["n_traces"][:], v["n_matched"][:] = links.n_traces, links.n_matched
+    v["within"][:], v["separation_nm"][:] = links.within, links.separation_nm
+    v["dx_nm"][:], v["dy_nm"][:] = links.dx, links.dy
+    key = np.where(pair_id >= 0, pair_id, np.iinfo(np.int64).max)
     order = np.argsort(key, kind="stable")
     sorted_pid = key[order]
-    v = values
-    for n, k in enumerate(both):
-        pid = links.ids[k]
+    for k, pid in enumerate(links.ids):
         lo, hi = np.searchsorted(sorted_pid, [pid, pid + 1])
         rows = order[lo:hi]
-        pair_id[rows] = n + 1
-        cm = co_movement(t[rows], x[rows], y[rows], colour[rows], window=o.window_s,
-                         min_speed=o.min_speed_nm_s, max_angle=o.max_angle_deg,
-                         max_ratio=o.max_ratio, max_distance=o.comove_distance_nm,
-                         min_travel=o.min_travel_nm, min_points=o.min_points)
-        v["n_0"][n], v["n_1"][n] = links.n0[k], links.n1[k]
-        v["n_traces"][n], v["n_matched"][n] = links.n_traces[k], links.n_matched[k]
-        v["within"][n], v["separation_nm"][n] = links.within[k], links.separation_nm[k]
-        v["dx_nm"][n], v["dy_nm"][n] = links.dx[k], links.dy[k]
-        v["comoving_share"][n], v["windows"][n] = cm.share, cm.windows
-        v["angle_deg"][n], v["speed_ratio"][n] = cm.angle_deg, cm.speed_ratio
-        v["line_distance_nm"][n] = cm.distance_nm
-        v["comoving"][n] = float(cm.windows > 0 and cm.share >= o.comoving_share)
         for c in (0, 1):
             mine = rows[colour[rows] == c]
             ts, counts = np.unique(tid[mine], return_counts=True)
             if len(ts):
-                v[f"track_{c}"][n] = ts[np.argmax(counts)]      # the colour's longest track
+                v[f"track_{c}"][k] = ts[np.argmax(counts)]      # the colour's longest track
             for tk in ts:
-                track_pair[int(tk)] = n + 1
-    return Pairs(pair_id, np.arange(1, len(both) + 1), values, track_pair)
+                track_pair[int(tk)] = int(pid)
+        if not both[k]:
+            continue
+        cm = co_movement(t[rows], x[rows], y[rows], colour[rows], window=o.window_s,
+                         min_speed=o.min_speed_nm_s, max_angle=o.max_angle_deg,
+                         max_ratio=o.max_ratio, max_distance=o.comove_distance_nm,
+                         min_travel=o.min_travel_nm, min_points=o.min_points)
+        v["comoving_share"][k], v["windows"][k] = cm.share, cm.windows
+        v["angle_deg"][k], v["speed_ratio"][k] = cm.angle_deg, cm.speed_ratio
+        v["line_distance_nm"][k] = cm.distance_nm
+        v["comoving"][k] = float(cm.windows > 0 and cm.share >= o.comoving_share)
+    return Pairs(pair_id, np.asarray(links.ids, np.int64), values, track_pair)
 
 
 def chance_pairs(tid, colour, t, x, y, options: Optional[PairOptions] = None) -> Pairs:

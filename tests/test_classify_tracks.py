@@ -98,14 +98,16 @@ def test_the_two_colours_of_one_walking_molecule_pair_and_move_together_and_chan
     rng = np.random.default_rng(3)
     tid, colour, t, x, y = _pair(rng)
     pairs = TC.pair_tracks(tid, colour, t, x, y)
-    assert len(pairs.ids) == 1
+    # every track a molecule, as MINFLUX dual colour's pair_id: the pair one, track 3 its own
+    assert pairs.ids.tolist() == [1, 2] and pairs.both.tolist() == [True, False]
+    assert pairs.n_pairs == 1 and pairs.n_comoving == 1
     assert pairs.pair_id[tid == 1].tolist() == pairs.pair_id[tid == 2].tolist() == [1] * 60
-    assert (pairs.pair_id[tid == 3] == -1).all()
-    assert pairs.track_pair == {1: 1, 2: 1}
-    assert pairs.values["comoving"][0] == 1 and pairs.values["windows"][0] >= 3
+    assert (pairs.pair_id[tid == 3] == 2).all()
+    assert pairs.track_pair == {1: 1, 2: 1, 3: 2}
+    assert pairs.values["comoving"].tolist() == [1, 0] and pairs.values["windows"][0] >= 3
     assert pairs.values["separation_nm"][0] == pytest.approx(50, abs=25)
     assert (pairs.values["track_0"][0], pairs.values["track_1"][0]) == (1, 2)
-    assert len(TC.chance_pairs(tid, colour, t, x, y).ids) == 0
+    assert TC.chance_pairs(tid, colour, t, x, y).n_pairs == 0
 
 
 def test_a_pair_together_but_moving_apart_is_not_co_moving():
@@ -120,7 +122,7 @@ def test_a_pair_together_but_moving_apart_is_not_co_moving():
     y[second] = 3000 + 100.0 * t[second] + rng.normal(0, 20, second.sum())
     o = TC.PairOptions(min_fraction=0.1, min_speed_nm_s=50.0, min_travel_nm=50.0)
     pairs = TC.pair_tracks(tid, colour, t, x, y, o)
-    assert len(pairs.ids) == 1
+    assert pairs.n_pairs == 1 and pairs.both[0]
     assert pairs.values["windows"][0] >= 3
     assert pairs.values["comoving"][0] == 0
     assert pairs.values["angle_deg"][0] == pytest.approx(90, abs=25)
@@ -154,9 +156,14 @@ def test_the_plugin_writes_classes_and_pairs_and_counts_per_lit_area():
     result = ClassifyTracks().run(Context(locs=locs), ClassifyTracksSettings())
     out = result.locs
     assert set(np.unique(np.asarray(out["track_class"])[tid == 1])) == {TC.WALKER}
-    assert np.asarray(out["pair_id"])[tid == 3].tolist() == [-1] * 60
+    assert np.asarray(out["pair_id"])[tid == 3].tolist() == [2] * 60   # a molecule of one colour
     v = result.data["region_values"]
     assert v["comoving"].tolist() == [1.0, 1.0, 0.0] and v["dual"].tolist() == v["comoving"].tolist()
+    assert v["pair"].tolist() == [1, 1, 2]
+    # per molecule: in both colours, co-moving, walking when any of its tracks walks
+    mol = result.data["pair_values"]
+    assert mol["together"].tolist() == [1, 0] and mol["comoving"].tolist() == [1, 0]
+    assert mol["walker"][0] == 1
     assert result.data["pairs"] == {"together": 1, "comoving": 1, "chance_together": 0,
                                     "chance_comoving": 0}
     assert out.metadata["track_pairs"] == {**result.data["pairs"], "chance_shift_nm": 3000.0}

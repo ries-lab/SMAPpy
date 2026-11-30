@@ -1,5 +1,5 @@
 ---
-version: "1"
+version: "2"
 covers: [smappy.plugins.classify_tracks.ClassifyTracks.run, smappy.plugins.classify_tracks.own_frames_of, smappy.plugins.classify_tracks.colours_of, smappy.plugins.classify_tracks.draw_classes, smappy.track_classes.track_sigma, smappy.track_classes.classify, smappy.track_classes.pair_tracks, smappy.track_classes.chance_pairs, smappy.track_classes.classes_in_time, smappy.track_classes.own_index, smappy.tracking.processive.segment_tracks, smappy.dual_colour.link_traces, smappy.dual_colour.co_movement]
 ---
 
@@ -199,9 +199,12 @@ from* 2 s drops the ones seen once or twice.
 **Pairing** in detail is `dual_colour.link_traces`: candidate pairs of
 tracks overlapping in time, the more close matches first, joined greedily
 so that a molecule never holds two tracks of one colour at once -- a
-molecule can hold several tracks of a colour one after another.  The pair's
-tracks are numbered `pair_id` 1, 2, ... in time order; a track of one
-colour with no partner has -1.  The time is the movie's frame times the
+molecule can hold several tracks of a colour one after another.  Every
+moving track belongs to a molecule, numbered `pair_id` 1, 2, ... in time
+order: a pair's tracks share one, a track with no partner in the other
+colour is a molecule of its own -- as [MINFLUX dual colour](plugin:Analysis/MINFLUX/MINFLUX dual colour)
+numbers its molecules, so that an ROI of `pair_id` is one molecule, in one
+colour or both.  The static layer's tracks have -1.  The time is the movie's frame times the
 frame time, so the alternating colours stay 50 ms apart.
 
 **Co-movement** is `dual_colour.co_movement`: in each window a straight
@@ -304,9 +307,11 @@ The **localization table** gains:
   are kept in the table (`track_classes` in its metadata).  A filter on it
   in the Render tab shows one class.
 * `pair_id` -- two colours: the molecule the track belongs to, the same id
-  for both colours' tracks; -1 for a track with no partner.  A track ROI
-  over a `pair_id` shows both colours in
-  [Track view](plugin:Analysis/Tracking/Track view).
+  for both colours' tracks of a pair, an id of its own for a track with no
+  partner; -1 for the static layer's tracks.  An ROI of a `pair_id` is one
+  molecule: [Kinesin tracking](plugin:Analysis/Tracking/Workflow/Kinesin tracking)
+  makes one per walking molecule, and a track ROI over a `pair_id` shows
+  both colours in [Track view](plugin:Analysis/Tracking/Track view).
 
 With two colours the table also keeps the pair counts beside their chance
 control, `track_pairs` in its metadata (together, co-moving, and the same by
@@ -319,17 +324,22 @@ A **region table of the tracks**, *per track_id: Classify tracks*: `class`
 precision), `walking_score`, `longest_walk_nm`, `walk_speed_nm_s` (the
 longest walk's speed), `walking_share`, `paused_share`, `diffusing_share`,
 `static` (1 for a static layer's track), `lit` (its first localization
-lit), and for two colours `channel`, `pair` (its `pair_id`, -1 none),
-`together`, `comoving` and `dual` (the same as `comoving`).
+lit), and for two colours `channel`, `pair` (its `pair_id`),
+`together` (its molecule is seen in both colours), `comoving` and `dual`
+(the same as `comoving`).
 [Filter regions](plugin:Analysis/Regions/Filter regions) on `class` = 1
 keeps the walkers' localizations.
 
-A **region table of the pairs**, *per pair_id: Classify tracks*: `n_0`,
+A **region table of the molecules**, *per pair_id: Classify tracks*:
+`both` and `together` (1 for a pair, seen in both colours), `walker` (1
+when any of its tracks is a walker: *keep* `walker == 1` makes an ROI of
+each walking molecule), `dual` (as `comoving`), `n_0`,
 `n_1` (localizations per colour), `n_traces`, `n_matched`, `within`,
 `separation_nm` (their median distance), `dx_nm`, `dy_nm`,
 `comoving_share`, `windows` (windows judged), `angle_deg`, `speed_ratio`,
 `line_distance_nm`, `comoving`, `track_0`, `track_1` (each colour's longest
-track) and `class_0`, `class_1` (their classes).
+track) and `class_0`, `class_1` (their classes); the co-movement's values
+are NaN, and `comoving` 0, for a molecule of one colour.
 
 The **text** gives each colour's class counts, walkers and stuck molecules
 per 100 µm² of the lit area or the ROI, and the pairs together and

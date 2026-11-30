@@ -69,11 +69,16 @@ tracks that move together, against a chance control with one colour
 shifted.
 
 **4. Walkers as ROIs.**  [Segment regions](plugin:Analysis/Regions/Segment regions)
-with *from an id attribute* makes an ROI of every track Classify tracks
-called a walker (*keep* `walker == 1`), drawn as its track and turned along
-its long axis.  With two colours each is annotated in the keyword list
-*colours*: *dual* when it moves with its partner in the other colour,
-*apart* when it is only near one, *single* when it has none.  The ROI
+with *from an id attribute* makes an ROI of every walking molecule (*keep*
+`walker == 1`), drawn as its track and turned along its long axis.  With
+one colour a molecule is a track (`track_id`).  With two it is Classify
+tracks' `pair_id` -- a track of one colour, or both colours' tracks found
+together, one ROI for both, as
+[MINFLUX dual colour](plugin:Analysis/MINFLUX/MINFLUX dual colour)'s
+molecules are -- and it walks when either of its tracks does.  Each is
+annotated in the keyword list *colours*: *dual* when its two colours move
+together, *apart* when they are only near each other, *single* when it is
+seen in one colour.  The ROI
 manager then filters and sorts the walkers by it, and the per-region
 steps -- [Track view](plugin:Analysis/Tracking/Track view)'s kymograph,
 say -- run on each.
@@ -100,8 +105,8 @@ chain has succeeded.
 * **The table** figure of the summary: the walking tracks per colour,
   those co-moving and their share, the stuck tracks, the background in the
   cell, and the pairs with their chance counts.
-* **The ROIs**: one per walking track, with its *colours* keyword.
+* **The ROIs**: one per walking molecule, with its *colours* keyword.
 * **Per track**: Fit moving spots' and Classify tracks' region tables of
-  `track_id`, and of `pair_id` for the pairs.
+  `track_id`, and of `pair_id` for the molecules.
 * **In a batch**: each step's numbers in `summary.csv`, one row per movie.
 * **The log**: one entry for the chain, with every step's settings.

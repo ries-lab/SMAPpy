@@ -376,7 +376,8 @@ drift.  *keep* then decides, as for the circle template.
 
 **The regions.**  The localizations are sorted by their id; each id above
 0 with enough localizations is one region.  *attribute* on *auto* takes the
-first the table has of `pair_id` (a two-colour MINFLUX molecule), `tid`
+first the table has of `pair_id` (a two-colour molecule, of MINFLUX dual
+colour or Classify tracks), `tid`
 (a MINFLUX trace), `track_id` and `cluster_id`.  Membership is the attribute alone:
 the layers' filters do not decide which localizations a cluster has.
 

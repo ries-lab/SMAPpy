@@ -59,13 +59,21 @@ def test_the_chain_takes_a_movie_to_its_walkers_classes_and_pairs(movie):  # noq
     assert sum(k["walker"] for k in counts.values()) >= 10
     pairs = summary["pairs"]
     assert pairs["comoving"] >= pairs["chance_comoving"]
-    # an ROI per walking track, its colours keyword from Classify tracks' pairing
+    # an ROI per walking molecule -- a track, or both colours' tracks of a pair -- of
+    # Classify tracks' pair_id, as MINFLUX dual colour's; its colours keyword from the pairing
     made = result.data["results"]["walkers"].rois
-    walkers = {int(t) for t in np.unique(np.asarray(result.locs["track_id"])[
-        np.asarray(result.locs["track_class"]) == 1])}
-    assert len(made) == len(walkers) >= 6
-    assert {r.ids["track_id"] for r in made} == walkers
-    assert {r.annotations["colours"] for r in made} <= {"single", "dual", "apart"}
+    tid = np.asarray(result.locs["track_id"])
+    pid = np.asarray(result.locs["pair_id"])
+    walking = np.asarray(result.locs["track_class"]) == 1
+    molecules = {int(p) for p in np.unique(pid[walking]) if p >= 0}
+    assert len(made) == len(molecules) >= 6
+    assert {r.ids["pair_id"] for r in made} == molecules
+    words = {r.ids["pair_id"]: r.annotations["colours"] for r in made}
+    assert set(words.values()) <= {"single", "dual", "apart"}
+    for p, word in words.items():
+        colours = np.unique(np.asarray(result.locs["channel"])[pid == p])
+        assert (len(colours) == 2) == (word != "single")
+        assert (len(np.unique(tid[pid == p])) == 1) == (word == "single")
     assert result.roi_project is not None
     # the region tables of the tracks went on with the result
     assert "Classify tracks" in result.id_regions["track_id"]

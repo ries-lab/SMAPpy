@@ -181,7 +181,7 @@ class ClassifyTracks(Plugin):
     Settings = ClassifyTracksSettings
     changes_locs = True
     grouping = "ungrouped"
-    version = "1"
+    version = "2"
 
     def describe(self, ctx: Optional[Context], settings: ClassifyTracksSettings) -> FormState:
         state = FormState()
@@ -284,29 +284,41 @@ class ClassifyTracks(Plugin):
             pairs = TC.pair_tracks(moving, colour, t, x, y, popts)
             ctx.report("chance pairs")
             chance = TC.chance_pairs(moving, colour, t, x, y, popts)
+            # every moving track a molecule, as MINFLUX dual colour's pair_id: those
+            # together in both colours one, so an ROI of pair_id is a molecule
             out_cols["pair_id"] = pairs.pair_id
             pid = np.array([pairs.track_pair.get(int(i), -1) for i in ids], np.float64)
-            comoving = pairs.comoving
+            both, comoving = pairs.both, pairs.comoving
+
+            def of_molecule(flags):
+                return np.array([float(flags[int(p) - 1]) if p > 0 else 0.0 for p in pid])
             values["pair"] = pid
-            values["together"] = (pid > 0).astype(np.float64)
-            values["comoving"] = np.array([float(comoving[int(p) - 1]) if p > 0 else 0.0
-                                           for p in pid])
+            values["together"] = of_molecule(both)
+            values["comoving"] = of_molecule(comoving)
             values["dual"] = values["comoving"]
             pv = dict(pairs.values)
             cls_of = dict(zip(ids.tolist(), cls.tolist()))
             for c in (0, 1):
                 pv[f"class_{c}"] = np.array([cls_of.get(int(k), -1) if np.isfinite(k) else -1
                                              for k in pv[f"track_{c}"]], np.float64)
+            # a molecule walks when any of its tracks does: Segment regions'
+            # *keep* takes the walking molecules as ``walker == 1``
+            walking = np.zeros(len(pairs.ids))
+            for track, molecule in pairs.track_pair.items():
+                if cls_of.get(track) == TC.WALKER:
+                    walking[molecule - 1] = 1.0
+            pv["walker"] = walking
+            pv["dual"] = pv["comoving"]
             pair_table = pv
         out = Localizations(out_cols, dict(locs.metadata))
         out.metadata[CLASS_NAMES] = list(TC.CLASSES)
         if pairs is not None:
             # kept with the table, so a later step or a saved file has the chance beside the
             # pairs (the tracking summary's dual share)
-            out.metadata[PAIRS] = {"together": len(pairs.ids),
-                                   "comoving": int(pairs.comoving.sum()),
-                                   "chance_together": len(chance.ids),
-                                   "chance_comoving": int(chance.comoving.sum()),
+            out.metadata[PAIRS] = {"together": pairs.n_pairs,
+                                   "comoving": pairs.n_comoving,
+                                   "chance_together": chance.n_pairs,
+                                   "chance_comoving": chance.n_comoving,
                                    "chance_shift_nm": float(popts.chance_shift_nm)}
         else:
             out.metadata.pop(PAIRS, None)
@@ -346,13 +358,10 @@ class ClassifyTracks(Plugin):
             lines.append("no area: draw an ROI, or fit with Fit moving spots' static layer on, "
                          "for densities")
         if pairs is not None:
-            n_t, n_c = len(pairs.ids), int(pairs.comoving.sum())
-            c_t, c_c = len(chance.ids), int(chance.comoving.sum())
-            walk = set(ids[cls == TC.WALKER].tolist())
-            n_w = sum(1 for k in range(len(pairs.ids))
-                      if any(int(v) in walk for v in (pairs.values["track_0"][k],
-                                                      pairs.values["track_1"][k]) if np.isfinite(v)))
-            lines.append(f"pairs: {n_t} together, {n_c} co-moving (dual); by chance (colour 2 "
+            n_t, n_c = pairs.n_pairs, pairs.n_comoving
+            c_t, c_c = chance.n_pairs, chance.n_comoving
+            n_w = int(np.sum(pairs.both & (pair_table["walker"] > 0)))
+            lines.append(f"molecules: {len(pairs.ids)}, {n_t} in both colours together, {n_c} co-moving (dual); by chance (colour 2 "
                          f"shifted {popts.chance_shift_nm:g} nm) {c_t} together, {c_c} co-moving; "
                          f"{n_w} pairs hold a walker")
         lines.append(f"{CLASS_COLUMN} written ({', '.join(f'{k} {n}' for k, n in enumerate(TC.CLASSES))})"
