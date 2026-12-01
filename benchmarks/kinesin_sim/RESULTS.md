@@ -259,3 +259,117 @@ and, for two colours, **co-movement with the other colour** (Jonas, 2026-12-01: 
 together vouches for both one's joins); and planted crossings in the simulator, where identity at an encounter can be
 scored directly, as in the toy.  At today's densities the gain is in the far-red half and slow walkers, small in
 numbers called.
+
+## 9. Walker tracks that start or end with a stop (`end_stops.py`, 2026-12-01)
+
+Jonas sees many walker tracks that stand still at their start or end and doubts it is biology.  Arm A of §8 --
+the dynamic layer's usual fits, *Link tracks*' linker (300 nm, memory 3 own frames), walkers called by *Classify
+tracks* (`track_classes.classify`) -- and each walker's segments as `segment_tracks` cut them for the call.  A
+walker *has a stop* when its first or last segment is a pause.  Per stop: its length, `progress` (its own slope
+along the neighbouring walk over that walk's speed: 1 a walk misread, 0 standing), `evidence` (chi^2 of walk and
+stop joined into one walk less apart, in the track's precision), photons and PSF width against the walk's.  In the
+simulations each fit is the nearest true spot within 200 nm (`score_baseline`): a track is a *right* walker when most
+of its fits are one molecule and most of those walk; a stop is the walker's own *pause* (its fits, state stuck),
+*noise* (its fits while it walks on), *another molecule* or *unmatched*.  The shipped *Fit moving spots* differs in
+what the benchmark leaves out: dim fits admitted near motion paths and moving fits near a static spot dropped.
+
+**How often.**  Walker tracks with a stop at either end (start / end), and what straight walks on the same own frames
+with the same noise make of it (`--null`: each track's frames and precision, positions a line at its speed):
+
+| | movie 6 | base1 | base2 | slow1 |
+| --- | --- | --- | --- | --- |
+| GFP: with a stop | **68 / 189 = 0.36** (46 / 27) | 118 / 263 = 0.45 | 119 / 260 = 0.46 | 111 / 183 = 0.61 |
+| straight walks | 0.12 | 0.14 | 0.10 | 0.14 |
+| far-red: with a stop | **24 / 47 = 0.51** (15 / 13) | 22 / 51 = 0.43 | 17 / 49 = 0.35 | 10 / 23 = 0.43 |
+| straight walks | 0.13 | 0.08 | 0.10 | 0.22 |
+
+The stops are short -- a median of 4 localizations over 5 own frames (0.5 s), on walker tracks of a median 14 -- and
+stand still: on movie 6 `progress` -0.01 | 0.09, evidence 32 | 32, photons 0.95 | 1.03 and PSF width 1.01 | 1.06
+of the walk's.  The simulations have as many as movie 6, so what makes them is in the simulation too.
+
+**What they are, from the truth.**  GFP, the three simulations pooled (far-red alike, a fifth the numbers):
+
+| | tracks | with a stop | the stops |
+| --- | --- | --- | --- |
+| right walkers | 293 | 99 (0.34) | 111: **noise 43**, **another molecule 34**, the walker's own **pause 33**, unmatched 1 |
+| false walkers | 413 | 249 (0.60) | 299: the molecule's own (a tube diffuser, standing) 173, another molecule 124, pause 2 |
+
+* **Most tracks with a stop are not walkers** (249 of 348): tube diffusers whose short, fast stretch (~510 nm at
+  730 - 810 nm/s) passes as a walk and whose wandering in place passes as a stop.  Their track precision gives them
+  away -- 51 nm against 29 - 33 for right walkers, walking score 10 against 20.  On movie 6 the walkers with a stop
+  have a GFP precision of 40 (start) and 48 (end) nm against 27 for those without; far-red 47 against 53, no
+  difference.
+* **Noise** (39 % of a right walker's stops): the walker walks on (true progress 0.99) while its last or first 3 - 5
+  fits happen to lie close together.  Their rate is the straight walks' (10 - 14 % of tracks).
+* **Another molecule** (31 %): the linker carries the track onto a neighbouring fit within 300 nm; the walker itself
+  is absent in half those frames -- it landed or left there, and the track goes on onto a diffuser or a stuck
+  molecule.  §8's stuck-on count is part of this.
+* **The walker's own pause** (30 %): the simulator's (pauses at 0.3 /s for ~1 s, and a walker that detaches while
+  paused ends with one -- many of these are followed by detachment).
+
+**The candidate causes.**
+
+* **The segmentation: an end pause costs a quarter of an inner one.**  `segment_tracks` charges a first segment
+  (parameters + 1) u and a walk or pause after a walk or pause 2 u less (continuity), u = `PENALTY` log n.  One walk
+  costs 5 u; pause - walk and walk - pause 6 u; walk - pause - walk 9 u.  So a stop at an end needs a chi^2 gain of
+  1 u -- 5.3 at movie 6's 14 localizations -- where a stop inside needs 4 u, 21: straight walks get an end stop in
+  10 - 14 % of tracks and an inner one in 1 %.  Held to the inner cost (evidence >= 4 u, post hoc), GFP
+  straight walks keep 4 - 5 %, the simulations' right walkers 15 of 43 noise stops, 28 of 33 pauses and 26 of 34
+  other molecules; on movie 6 72 | 64 % of the stops pass and 0.28 | 0.32 of the walkers keep one.
+  `MAX_TURN_DEG` hardly matters (180 deg: movie 6 0.33 | 0.48 with a stop); without continuity stops fall to 0.22 | 0.22 but walkers to 146 | 32.
+* **The linker gathering fits near a walker's first or last place**: yes, in the form above (another molecule,
+  31 % of a right walker's stops); a residual of the dynamic layer hardly ever (1 unmatched stop of ~400).
+  Tightening the linker does not change the share on movie 6 -- memory 1 or 200 nm: 0.33 - 0.37 | 0.46 - 0.51 with a
+  stop -- and loses walkers (189 -> 130 GFP at memory 1, 200 nm).
+* **The running median (+-40 own frames)**: no.  Of the walkers' own pauses that make a stop, 1 in 40 was longer than
+  40 own frames (base1 far-red, 48); the rest end before the median could absorb them.  In the raw movie
+  (`--raw`: the spot at the stop's place over own frames 4 - 40 beyond the track, less the same place on the track's
+  other side in time, over the walker's own amplitude), a molecule staying on where the track stopped would read
+  ~1: movie 6's stops read 0.02 | -0.04 (median), ends without a stop -0.003 | -0.004; above 0.3, start stops
+  0.10 | 0.08 against 0.11 | 0.04, end stops 3 of 22 | 1 of 11 against 0.04 | 0.10.  At most 2 - 3 of movie 6's
+  GFP end stops hide a molecule that stayed.
+* **Focus**: no, in the simulation.  At a stop the walker's |z| is its |z| on the walk (GFP: pause 144 / 117 nm,
+  noise 159 / 156, another molecule 112 / 128), beyond 300 nm in 7 - 15 %.  The preset's filaments lie flat (tilt 3
+  deg), so a walker seldom leaves focus along its filament; on movie 6 the stops' photons and PSF width equal the
+  walk's, which a walker leaving focus would not give.  A steeper cell is not ruled out.
+
+**Not explained**: movie 6's GFP stops are at the start twice as often as at the end (46 / 27; with a 5-point pause
+25 / 13), the simulations' not (pooled 197 / 213).  The raw movie shows nothing sitting at a start stop's place
+before the track begins.  Landing and standing before walking, or a false-walker population the simulation lacks, are
+open; the kymographs of the start stops (as `blind_kymo.py`) would tell.
+
+**What changes it.**  A pause needing 5 localizations (`segment_tracks(min_pause=5)`, *Classify tracks*' call), per
+molecule as `score_baseline` scores (in-focus recall, precision):
+
+| | base1 GFP \| far-red | base2 | slow1 | movie 6 walkers /100 um^2 (shuffled) |
+| --- | --- | --- | --- | --- |
+| today (3) | 0.26 (0.45) \| 0.16 (0.67) | 0.23 (0.48) \| 0.12 (0.55) | 0.27 (0.30) \| 0.09 (0.43) | 29.2 (2.3) \| 9.3 (0.4) |
+| min_pause 5 | 0.25 (0.50) \| 0.16 (0.71) | 0.23 (0.53) \| 0.13 (0.58) | 0.26 (0.34) \| 0.09 (0.43) | 25.5 (1.7) \| 8.3 (0.2) |
+| min_pause 6 | 0.25 (0.51) \| 0.16 (0.69) | 0.22 (0.56) \| 0.12 (0.57) | 0.24 (0.35) \| 0.08 (0.43) | 24.7 (1.5) \| 7.9 (0.2) |
+| min_pause 5, track sigma <= 40 nm | 0.21 (0.82) \| 0.16 (0.82) | -- | 0.21 (0.74) \| 0.07 (0.60) | 16.7 (0.5) \| 3.0 (0.0) |
+
+With a 5-point pause the walkers with a stop fall to 0.24 | 0.17, 0.30 | 0.12, 0.39 | 0.22 (base1, base2, slow1) and
+on movie 6 to **0.23 | 0.24**; right walkers lose 1 - 3 of 100 - 160, false walkers a fifth; the right walkers'
+noise stops fall from 43 to 15, their own pauses kept as stops from 33 to 21 (those of 3 - 4 localizations).  With
+the 40 nm bound as well, 0.16 | 0.10, 0.18 | 0.07, 0.30 | 0.20 in the simulations, where what is left is mostly the
+walkers' own pauses (18 of 59 GFP stops), other molecules (17), noise (12) and diffusers (12), and on movie 6
+**0.13 | 0.27** -- 14 of 108 GFP walkers, 12 of them start stops.
+
+**Proposed fix** (not made; shipped code unchanged):
+
+1. **`min_pause` 5 in *Classify tracks*' segmentation** -- a field of `ClassOptions`, passed to `segment_tracks`.
+   Takes movie 6's stops from 0.36 | 0.51 to 0.23 | 0.24 and raises GFP precision 0.04 - 0.05 at a recall cost of
+   0.01; pauses under 0.5 s are
+   no longer told apart, which the walker's own statistics (*Find steps*, dwell times) do not need from *Classify*.
+2. **An end pause paying what an inner one pays** in `segment_tracks`: 3 u more for a pause that is a track's first
+   or last segment (the walk it would interrupt), so continuity no longer makes ends the cheapest place for a stop.
+   Measured here only post hoc (it removes the segmentation's own stops, 12 -> 4 % of straight walks, and keeps 28
+   of 33 true pauses); after 1, test it in the search before shipping.
+3. **Walkers' precision.**  The larger part of the stops is false walkers, and a bound on the track's own precision
+   separates them in the simulation (0.45 -> 0.82 precision at 40 nm with 1).  A fixed bound does not transfer: movie
+   6's far-red tracks are 47 - 53 nm, the bound keeps a third of its walkers.  A bound relative to each half's
+   precision for its photons, or the walking score scaled by it, is the next test -- with Jonas's blind calls (§7) as
+   the check on the real halves.
+4. **Stops at a track's ends kept apart in what is reported**: a third of a right walker's end stops are another
+   molecule, so they should not count as the walker's pauses (dwell times, paused share) unless the other colour moves
+   with it (co-movement) or its brightness matches.
