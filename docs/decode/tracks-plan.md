@@ -422,9 +422,11 @@ trains them worse.
 
 **Seeds**: Bg_s1 reproduces Bg_s0 -- Jaccard B7g / M7g 0.861 / 0.905 (0.862 / 0.904), walkers 26.0 nm (25.5),
 close moving pairs 49 / 71 / 81 % (48 / 70 / 81 %), association 0.936 / 0.905 (0.935 / 0.905), movie links
-identical to the third decimal.  The spread between seeds is far below the effects reported here.
+identical to the third decimal.  Dd2g_s1 reproduces Dd2g_s0 -- M7g Jaccard 0.903 (0.905), association moving /
+pairs 0.974 / 0.952 (0.973 / 0.950), state 0.942 (0.941), movie sigma-gated links 0.969 / 0.935 (0.968 / 0.935).
+The spread between seeds is far below the effects reported here.
 
-## Conclusions of the night (2026-12-01, 05:30; seeds pending)
+## Conclusions of the night (2026-12-01, 05:30; Bg and Dd2g on two seeds each)
 
 1. **Moving molecules in the training data are the large, cheap gain.**  The same network trained on
    simulations with walkers and diffusers (arm B / Bg) localizes moving molecules far better -- walkers 88 ->
