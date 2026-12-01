@@ -381,7 +381,8 @@ walkers' own pauses (18 of 59 GFP stops), other molecules (17), noise (12) and d
 leave the track sitting on the spot while it walks on (an end stop), or be picked up as it leaves (a start stop).  On
 the kinesin workflow's own fits of movie 6 (`..._6_kinesinworkflow_locs.hdf5` beside the movie: *Fit moving spots*
 at its defaults; `_relaxed`: memory 5, 400 nm, motion threshold 3, speeds to 1.5 um/s), *Classify tracks* at its
-defaults, each walker's first and last segment as its segmentation cut them.  A stop is an end segment that is a
+defaults (version 3: a pause needs 5 localizations, §9; version 2 called more stops, GFP 98 against 67, and gave the
+same answer), each walker's first and last segment as its segmentation cut them.  A stop is an end segment that is a
 pause next to a walk.  Two signs of a walk-through:
 
 * **brightness** -- the stop's photons and PSF width over the walk's (medians);
@@ -396,16 +397,16 @@ Default workflow (relaxed in brackets where it differs):
 
 | | GFP stops | GFP walking ends | far-red stops | far-red walking ends |
 | --- | --- | --- | --- | --- |
-| tracks' ends | 98 (94) | 287 (264) | 50 (58) | 111 (145) |
-| continuation | 0.16 (0.13) | 0.10 | 0.07 | 0.05 |
-| line turned 90 deg | 0.10 | 0.08 | 0.05 | 0.04 |
-| same line +-40 frames | 0.16 (0.14) | 0.11 (0.10) | 0.06 (0.07) | 0.04 (0.06) |
-| strong (>= 0.3, 0.2 above both controls) | 0.09 (0.07) | 0.07 (0.06) | 0.04 (0.03) | 0.03 (0.04) |
-| stop / walk photons, median [quartiles] | start 0.93 [0.70 - 1.33], end 1.04 [0.70 - 1.88] | | start 0.80, end 1.00 | |
-| stop / walk PSF width | 0.99 - 1.04 | | 0.94 - 0.95 | |
+| tracks' ends | 67 (74) | 260 (250) | 42 (47) | 101 (135) |
+| continuation | 0.14 (0.13) | 0.10 | 0.07 (0.06) | 0.05 |
+| line turned 90 deg | 0.10 | 0.07 (0.06) | 0.04 (0.06) | 0.04 |
+| same line +-40 frames | 0.14 (0.12) | 0.10 (0.09) | 0.07 (0.06) | 0.04 (0.06) |
+| strong (>= 0.3, 0.2 above both controls) | 0.07 (0.08) | 0.07 | 0.05 (0.04) | 0.02 (0.04) |
+| stop / walk photons, median [quartiles] | start 0.99 [0.73 - 1.40], end 0.94 [0.75 - 1.63] | | start 0.80, end 1.20 | |
+| stop / walk PSF width | 0.94 - 1.01 | | 0.97 - 1.01 | |
 
-Positive control: continuation 0.61 | 0.58 (GFP | far-red), strong in 93 | 91 % of cut walks (relaxed 0.43 | 0.54,
-65 | 71 %).
+Positive control (track ends): continuation 0.61 | 0.58 (GFP | far-red), >= 0.3 in 92 | 91 % of cut walks (relaxed
+0.43 | 0.57, 65 | 77 %).
 
 **Starts and ends apart** -- a start stop is searched reversed in time: the frames before it, on its far side, where a
 walker that passed the spot would have come from; the positive control reversed too (the cut walk's second half kept,
@@ -413,24 +414,24 @@ the search back into the first).  Default workflow; path | turned 90 deg | same 
 
 | | stops | tracks starting / ending walking | positive control |
 | --- | --- | --- | --- |
-| GFP start | 57: 0.16 \| 0.10 \| 0.15, 0.09 | 138: 0.10 \| 0.08 \| 0.09, 0.07 | 0.57, strong 0.86 |
-| GFP end | 41: 0.16 \| 0.10 \| 0.17, 0.10 | 149: 0.10 \| 0.07 \| 0.12, 0.07 | 0.61, 0.93 |
-| far-red start | 23: 0.09 \| 0.05 \| 0.07, 0.04 | 56: 0.07 \| 0.06 \| 0.03, 0.05 | 0.64, 1.00 |
-| far-red end | 27: 0.06 \| 0.05 \| 0.06, 0.04 | 55: 0.04 \| 0.03 \| 0.05, 0.00 | 0.58, 0.91 |
+| GFP start | 40: 0.13 \| 0.09 \| 0.12, 0.07 | 126: 0.10 \| 0.08 \| 0.08, 0.08 | 0.57, strong 0.85 |
+| GFP end | 27: 0.16 \| 0.11 \| 0.17, 0.07 | 134: 0.09 \| 0.07 \| 0.13, 0.06 | 0.61, 0.92 |
+| far-red start | 19: 0.10 \| 0.04 \| 0.06, 0.05 | 51: 0.06 \| 0.06 \| 0.03, 0.04 | 0.64, 1.00 |
+| far-red end | 23: 0.05 \| 0.04 \| 0.07, 0.04 | 50: 0.04 \| 0.03 \| 0.05, 0.00 | 0.58, 0.91 |
 
-Relaxed: GFP start stops strong 6 of 52 (0.12) against 0.07 of tracks starting walking, end stops 1 of 42; far-red 1
+Relaxed: GFP start stops strong 5 of 42 (0.12) against 0.07 of tracks starting walking, end stops 1 of 32; far-red 1
 each.  Start stops are no more walk-throughs than end stops; the relaxed GFP starts' few extra are within the counts'
-noise (6 against an expected ~4).  Brightness: start stops 0.93 | 0.80 of the walk (14 | 13 % above 1.5), end stops
-1.04 | 1.00 (32 | 11 %).
+noise (5 against an expected ~3).  Brightness: start stops 0.99 | 0.80 of the walk (17 | 16 % above 1.5), end stops
+0.94 | 1.20 (30 | 22 %).
 
 * **The stops are not walk-throughs, as a population.**  A walker going on beyond the stop would show as the cut
-  walks do (0.6, nine in ten strong); the stops show 0.16 | 0.07, what the same line carries at other times, and are
-  strong no more often than tracks that end walking (9 against 7 % in GFP).  The excess over the turned line is the
-  filament, not the walker.
-* **Brightness does not mark them either.**  Stops are as bright as their walks (median 0.8 - 1.04) and as wide.  A
-  quarter to a third of GFP end stops are 1.5 times brighter or more (32 %, relaxed 21 %), but those are the ones
-  *without* continuation: 1 of 21 bright GFP stops is strong, 15 of 77 others.
-* **By eye** (`--figure 8`, kymographs of the raw movie along the walk's line for the 8 stops with most
+  walks do (0.6, nine in ten above 0.3); the stops show 0.14 | 0.07, what the same line carries at other times, and
+  are strong no more often than tracks that end walking (7 against 7 % in GFP).  The excess over the turned line is
+  the filament, not the walker.
+* **Brightness does not mark them either.**  Stops are as bright as their walks (median 0.8 - 1.2) and as wide.  A
+  fifth to a third of stops are 1.5 times brighter or more, but those are the ones *without* continuation: none of
+  the 15 bright GFP stops is strong (relaxed 1 of 16), 5 of 52 others.
+* **By eye** (`--figure 8`, under version 2, kymographs of the raw movie along the walk's line for the 8 stops with most
   continuation): two or three are one walker split into two tracks -- the kymograph's line is continuous, the
   track begins or ends at a slow stretch or a pause and the walker's other part is another track (2047: walking
   before the track starts; 245: walking on after the end stop; 1553 maybe); the rest are another spot standing
