@@ -4,6 +4,7 @@
     python benchmarks/kinesin_sim/density_compare.py simulate NAME FACTOR [SEED]   the preset, densities x FACTOR
     python benchmarks/kinesin_sim/density_compare.py baseline NAME                 Fit moving spots, scored
     python benchmarks/kinesin_sim/density_compare.py netfit NAME MODEL0 MODEL1     netfit per half, scored
+    python benchmarks/kinesin_sim/density_compare.py real MOVIE [MODEL0 MODEL1]    movie 6 counted, netfit or FMS
 
 FACTOR scales the walkers', the stuck and the diffusing molecules' densities (components 0 - 2); the haze and the
 aggregates stay.  Everything goes to ``$KINESIN_SIM_OUT/density`` as ``NAME.*``.
@@ -95,20 +96,64 @@ def baseline(name):
 def netfit(name, model0, model1, device="cuda"):
     """Each half through its model in its own frames; offsets link (gated by their sigmas) when the model has them."""
     from smappy.io.formats import save
+    t = time.time()
+    locs = netfit_locs(recipe_of(name), model0, model1, device)
+    tag = "netfit_" + Path(model0).parent.name
+    save(locs, str(OUT / f"{name}.{tag}.hdf5"))
+    print(f"{name}: netfit in {time.time() - t:.0f} s, {len(locs)} localizations")
+    has_tracks = (np.asarray(locs["track_id"]) >= 0).any()
+    return _score_both(name, locs, np.asarray(locs["track_id"]) if has_tracks else None, NETFIT_FILTER, tag)
+
+
+def real(movie, model0=None, model1=None, device="cuda"):
+    """Movie 6 counted as RESULTS.md counts it (`compare.real_stats`: walkers per 100 um^2 in the lit discs, and
+    the same with the frames shuffled): netfit's localizations with its filter, or Fit moving spots' without
+    models."""
+    from smappy.io.formats import save
+    if model0 is None:
+        from smappy.plugins import Context
+        from smappy.plugins.fit_tracks import FitTracks
+        s = FitTracks.Settings()
+        s.source.path = str(movie)
+        s.channels.split = "two channels"
+        s.channels.layout, s.channels.main_channel = "right-left mirrored", "left"
+        s.excitation.mode = "auto"
+        s.beads.source = "none"
+        s.output.save = False
+        locs, tag, filt = FitTracks().run(Context(), s).locs, "fms", compare.FILTER
+    else:
+        locs = netfit_locs(movie, model0, model1, device, origin=compare.ROI)
+        tag, filt = "netfit_" + Path(model0).parent.name, NETFIT_FILTER
+    save(locs, str(OUT / f"real.{tag}.hdf5"))
+    old = dict(compare.FILTER)
+    compare.FILTER.clear(); compare.FILTER.update(filt)
+    try:
+        stats = compare.real_stats(locs)
+    finally:
+        compare.FILTER.clear(); compare.FILTER.update(old)
+    with open(OUT / f"real.{tag}.json", "w") as fh:
+        json.dump(stats, fh, indent=1, default=float)
+    for ch, st in stats.items():
+        print(f"real {tag} half {ch}: walkers {st['walkers_per_100um2']:.1f} per 100 um2, shuffled "
+              f"{st['walkers_shuffled_per_100um2']:.1f}; {st['locs_per_frame_um2']:.3f} locs/frame/um2")
+    return stats
+
+
+def netfit_locs(path, model0, model1, device="cuda", origin=(0, 0)):
+    """Both halves' localizations, chip coordinates (``origin``: the camera ROI's corner, pixels)."""
     from smappy.io.tiff import open_stack
     from smappy.dynamic_layer import brightness, own_frames
     from smappy.locs import Localizations
     from smappy.netfit.predict import Predictor
-    src = open_stack(str(recipe_of(name)))
+    src = open_stack(str(path))
     movie = np.concatenate([b for _, b in src.frames(chunk=100)]).astype(np.float32)
     photons = (movie - 100.0) * 0.24
     W = photons.shape[2] // 2
     halves = [photons[:, :, :W], photons[:, :, W:]]
     own, _ = own_frames(brightness(halves))
     cols = {k: [] for k in ("x_nm", "y_nm", "frame", "xy_err_nm", "logl_rel", "sigma_nm", "camera_channel",
-                            "photons", "prob", "track_id")}
+                            "photons", "background", "prob", "track_id")}
     next_id = 0
-    t = time.time()
     for ch, model in enumerate((model0, model1)):
         p = Predictor(model, device)
         frames = own[ch]
@@ -124,24 +169,20 @@ def netfit(name, model0, model1, device="cuda"):
         sigma = z + (rec["sigma_ref_nm"] if rec else 0.0)
         err = np.hypot(np.asarray(out["x_err"]), np.asarray(out["y_err"])) / np.sqrt(2) * compare.PX
         tid = _offset_tracks(p, halves[ch][frames], out, f_own) if p.model.layout.track_off else None
-        cols["x_nm"].append((x_px + (W if ch == 1 else 0)) * compare.PX)
-        cols["y_nm"].append(y_px * compare.PX)
+        cols["x_nm"].append((x_px + (W if ch == 1 else 0) + origin[0]) * compare.PX)
+        cols["y_nm"].append((y_px + origin[1]) * compare.PX)
         cols["frame"].append(np.asarray(frames)[f_own])
         cols["xy_err_nm"].append(err)
         cols["logl_rel"].append(np.zeros(len(x_px)))
         cols["sigma_nm"].append(sigma)
         cols["camera_channel"].append(np.full(len(x_px), ch))
         cols["photons"].append(np.asarray(out["photons"], float))
+        cols["background"].append(np.asarray(out["background"], float))
         cols["prob"].append(np.asarray(out["prob"], float))
         if tid is not None:
             tid = np.where(tid >= 0, tid + next_id, -1); next_id = int(tid.max()) + 1 if (tid >= 0).any() else next_id
         cols["track_id"].append(tid if tid is not None else np.full(len(x_px), -1))
-    locs = Localizations({k: np.concatenate(v) for k, v in cols.items()})
-    tag = "netfit_" + Path(model0).parent.name
-    save(locs, str(OUT / f"{name}.{tag}.hdf5"))
-    print(f"{name}: netfit in {time.time() - t:.0f} s, {len(locs)} localizations")
-    has_tracks = (np.asarray(locs["track_id"]) >= 0).any()
-    return _score_both(name, locs, np.asarray(locs["track_id"]) if has_tracks else None, NETFIT_FILTER, tag)
+    return Localizations({k: np.concatenate(v) for k, v in cols.items()})
 
 
 def _offset_tracks(p, frames, out, f_own, gate=3.0):
@@ -196,3 +237,5 @@ if __name__ == "__main__":
         baseline(sys.argv[2])
     elif cmd == "netfit":
         netfit(sys.argv[2], sys.argv[3], sys.argv[4])
+    elif cmd == "real":
+        real(sys.argv[2], *(sys.argv[3:5] if len(sys.argv) > 4 else ()))

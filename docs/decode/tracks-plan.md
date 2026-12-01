@@ -462,3 +462,27 @@ moving spots*; (b) a tracker from the outputs over whole movies (offsets plus th
 `track_id` from the DECODE fitter; (c) motion and close pairs as options of the training window, the pairs on
 by default if a second seed and real data agree; (d) why the 3D offsets are worse, and longer windows for
 the motion model; (e) *alive* for dark molecules, not built yet.
+
+## Against Fit moving spots (2026-12-01, started 09:00)
+
+Jonas: today's kinesin workflow (*Fit moving spots*, `plugins/fit_tracks.py`) is the baseline -- on simulations,
+when and by how much does netfit beat it as the data get denser?  And netfit trained for the real movies.
+
+* **Simulations**: the kinesin preset (`Kinesin tracking (two colours)`) with the walkers', stuck and diffusing
+  molecules' densities x1, x2, x4 (`benchmarks/kinesin_sim/density_compare.py simulate`), seed 1.
+* **Baseline**: Fit moving spots on each, two channels right-left mirrored, alternating excitation, beads none
+  (each half where the chip has it).
+* **netfit**: one model per half, trained for that half's colour in its own frames
+  (`benchmarks/decode/tracks/kinesin/make_kin.py`): the Fusion BT's 0.24 e-/ADU, offset 100, read noise 5.6 e-,
+  no EM; 105.6 nm pixels; a Gaussian PSF of 100 - 230 nm (half 0) / 105 - 240 nm (half 1), the defocused
+  preset's; photons 200 - 8000 on 250 - 800 a pixel (half 0) and 30 - 600 on 5 - 30 (half 1), checked against
+  movie 6's own frames inside the lit discs; the motion per own frame (100 ms) -- walkers 0.15 - 1.2 px, pauses
+  0.03 / 0.1, diffusers 0.3 - 1.5 px, the exposure half the interval (`motion`'s ``exposure`` 0.5); 25 tracked and
+  10 blinking molecules per 40 x 40 px.  KB (moving data) and KD (+ track outputs, detached, floor) per half.
+* **Scored** by `score_baseline.score` per half in its own frames inside its lit disc: each method's own tracks
+  (Fit moving spots' linker; netfit's offsets, gated by their sigmas), and both through the scorer's filter,
+  `compare.walkers`' linker and walking test (the localizer alone).  On movie 6, `compare.real_stats`: walkers
+  per 100 um^2 against the same with the frames shuffled.
+
+**Fit moving spots at x1** (shared linking): GFP in-focus walker recall 0.32, precision 0.40; far-red 0.24, 0.49
+-- as `RESULTS.md` found on its simulations.
