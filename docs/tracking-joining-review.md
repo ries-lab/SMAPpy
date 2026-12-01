@@ -373,7 +373,9 @@ A day's work for A - C on existing simulations; D and E a day more each.
 cuts identity switches 5 - 8 times; on the kinesin simulations it keeps more of each walker in one track (most
 for far-red and slow walkers) but changes the walkers called little, and on movie 6 it does not beat today's
 linker against the shuffled-frame control.  Detection and the walking test, not the linker, still decide the
-counts at these densities.
+counts at these densities.  Follow-ups in §8: stuck molecules are not a main cause of broken walkers (the truth, and
+movie 6's track ends against stuck spots found in the static layer); judged by *Classify tracks*, regluing gains a
+few far-red walkers and costs GFP precision; brightness in the cost helps a little.
 
 ## References
 

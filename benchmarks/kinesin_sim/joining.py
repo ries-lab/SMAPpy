@@ -76,6 +76,12 @@ MIN_PIECE = _env("MIN_PIECE", 3)              # shorter tracklets carry no direc
 FILL_CHI2 = _env("FILL_CHI2", 0.0)            # a short piece's point taken into a join's gap (0: never)
 MIN_LENGTH = 5
 LAP_LIMIT = 1500
+#: brightness in the join cost: the pieces' median log photons may differ by their spread per
+#: localization over the pieces' lengths plus `Q_PH` (focus, bleaching); 0 switches it off
+PHOTONS = _env("PHOTONS", 0)
+Q_PH = _env("Q_PH", 0.3) ** 2
+_PH = None          # photons of the points being linked, set by `by_group` / `real_walkers`
+_VAR_LOG = None     # one localization's variance of log photons, set by `reglue`
 
 
 # ------------------------------------------------------------------ tracklets
@@ -152,9 +158,13 @@ def ends_of(tid, x, y, f, s2):
         rows = o[s:s + c]
         tl, tf = f[rows[-1]], f[rows[0]]
         last, first = rows[-K:], rows[:K]
-        E.append({"id": int(i), "t_end": int(tl), "t_start": int(tf),
-                  "end": _side(f[last].astype(float), x[last], y[last], tl, s2),
-                  "start": _side(f[first].astype(float), x[first], y[first], tf, s2)})
+        e = {"id": int(i), "t_end": int(tl), "t_start": int(tf),
+             "end": _side(f[last].astype(float), x[last], y[last], tl, s2),
+             "start": _side(f[first].astype(float), x[first], y[first], tf, s2)}
+        if _PH is not None:
+            e["end"]["log_ph"] = float(np.median(np.log(np.maximum(_PH[last], 1.0))))
+            e["start"]["log_ph"] = float(np.median(np.log(np.maximum(_PH[first], 1.0))))
+        E.append(e)
     return E
 
 
@@ -177,6 +187,11 @@ def join_cost(e, s, g, s2):
         r = s["start"]["pos"] - (e["end"]["pos"] + v * g)
         var = e["end"]["var_pos"] + s["start"]["var_pos"] + g * g * var_v + Q_WALK * g
         best = min(best, (r @ r) / var + chi_v)
+    if PHOTONS and _VAR_LOG is not None and "log_ph" in e["end"]:
+        d = e["end"]["log_ph"] - s["start"]["log_ph"]
+        # the median's variance ~ pi/2 the mean's
+        var = 1.57 * _VAR_LOG * (1 / e["end"]["n"] + 1 / s["start"]["n"]) + Q_PH
+        best += max(d * d / var - 1.0, 0.0)
     return best + GAP_COST * (g - 1)
 
 
@@ -292,8 +307,22 @@ def fill(joined, joins, tid, x, y, f, s2):
     return out
 
 
+def log_photon_variance(tid, f):
+    """One localization's variance of log photons within a tracklet: consecutive points'
+    differences, robust, halved."""
+    o = np.lexsort((f, tid))
+    same = (tid[o][1:] == tid[o][:-1]) & (tid[o][1:] >= 0)
+    lp = np.log(np.maximum(_PH[o], 1.0))
+    d = np.diff(lp)[same]
+    if len(d) < 20:
+        return None
+    return float((1.4826 * np.median(np.abs(d - np.median(d)))) ** 2 / 2)
+
+
 def reglue(tid, x, y, f):
+    global _VAR_LOG
     s2 = sigma_of(tid, x, y, f) ** 2
+    _VAR_LOG = log_photon_variance(tid, f) if (PHOTONS and _PH is not None) else None
     for _ in range(PASSES):
         tid = reglue_once(tid, x, y, f, s2)
     return tid
@@ -306,6 +335,15 @@ def _filled(tid, x, y, f):
         return reglue(tid, x, y, f)
     finally:
         FILL_CHI2 = old
+
+
+def _with_photons(tid, x, y, f):
+    global PHOTONS
+    old, PHOTONS = PHOTONS, 1
+    try:
+        return reglue(tid, x, y, f)
+    finally:
+        PHOTONS = old
 
 
 def final_ids(tid):
@@ -325,8 +363,10 @@ def by_group(g, fn):
     tid = np.full(len(g["x_nm"]), -1)
     group = g["camera_channel"] * 2 + g["frame"] % 2
     offset = 0
+    global _PH
     for gr in np.unique(group):
         m = np.flatnonzero(group == gr)
+        _PH = g["photons"][m].astype(float)
         t = fn(g["x_nm"][m].astype(float), g["y_nm"][m].astype(float),
                (g["frame"][m] // 2).astype(np.int64))
         tid[m] = np.where(t >= 0, t + offset, -1)
@@ -345,6 +385,7 @@ ARMS = {
     "B": lambda x, y, f: final_ids(strict_tracklets(x, y, f)),
     "C": lambda x, y, f: final_ids(reglue(strict_tracklets(x, y, f), x, y, f)),
     "A+reglue": lambda x, y, f: final_ids(reglue(today(x, y, f), x, y, f)),
+    "C+photons": lambda x, y, f: final_ids(_with_photons(strict_tracklets(x, y, f), x, y, f)),
     "C+fill": lambda x, y, f: final_ids(_filled(strict_tracklets(x, y, f), x, y, f)),
 }
 
@@ -372,8 +413,13 @@ def real_walkers(g, fn, shuffle=False):
         if shuffle:
             f = np.random.default_rng(0).permutation(int(f.max()) + 1)[f]
         x, y = g["x_nm"][rows].astype(float), g["y_nm"][rows].astype(float)
+        global _PH
+        _PH = g["photons"][rows].astype(float)
         tid = fn(x, y, f)
-        _, walk = S.walking_of(tid, x, y, f)
+        if S.WALK_TEST == "classify":
+            _, walk = S.classified_walkers(tid, x, y, f, g["xy_err_nm"][rows])
+        else:
+            _, walk = S.walking_of(tid, x, y, f)
         out[ch] = 100 * len(walk) / (np.pi * (r * S.PX / 1000) ** 2)
     return out
 

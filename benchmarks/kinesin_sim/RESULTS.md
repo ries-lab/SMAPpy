@@ -231,6 +231,28 @@ than inner fits.  So neither the simulation nor movie 6 shows stuck molecules as
 bridging across them has little to win at these densities.  Not tested: a stuck spot dimmer than the search's
 threshold, and end stops that are true pauses (a pause longer than +-40 own frames is in the static layer itself).
 
+**Judged by *Classify tracks*, with brightness** (`KINESIN_WALK_TEST=classify`: a walker is a track `track_classes.classify`
+calls one -- walks and pauses by `segment_tracks`, so a joined walk with pauses is not refused as the walking test
+refuses it).  C with memory 3, margin 50, pieces 2; *C + photons* adds the pieces' median log photons to the join cost
+(their spread per localization from consecutive points, plus 0.3 in log for focus and bleaching).  In-focus recall
+(precision), GFP | far-red:
+
+| | base1 | base2 | slow1 | movie 6, walkers /100 um^2 (shuffled) |
+| --- | --- | --- | --- | --- |
+| A | 0.26 (0.45) \| 0.16 (0.67) | 0.23 (0.48) \| 0.12 (0.55) | 0.27 (0.30) \| 0.09 (0.43) | 29.2 (2.3) \| 9.3 (0.4) |
+| A + reglue | 0.26 (0.40) \| 0.18 (0.64) | 0.22 (0.43) \| 0.12 (0.52) | 0.28 (0.25) \| 0.14 (0.52) | 33.5 (7.6) \| 12.3 (2.4) |
+| C | 0.26 (0.40) \| 0.18 (0.64) | 0.23 (0.44) \| 0.12 (0.52) | 0.29 (0.25) \| 0.14 (0.53) | 33.1 (7.9) \| 12.7 (2.0) |
+| C + photons | 0.26 (0.41) \| 0.18 (0.64) | 0.24 (0.46) \| 0.13 (0.56) | 0.29 (0.26) \| 0.13 (0.52) | 32.6 (8.2) \| 11.9 (2.2) |
+
+*Classify tracks* is far stricter about chance than the walking test (movie 6 shuffled 2.3 against 21.5 for A).
+With it the picture holds: regluing gains far-red walkers (slow1 0.09 -> 0.14 at higher precision; movie 6 8.9 ->
+10.7 above chance) and costs GFP precision (-0.04 to -0.05; movie 6 26.9 -> 25.2 above chance, the chance count
+three times higher).  Brightness takes a few wrong joins out in GFP (switches base1 291 -> 284, slow1 288 -> 277;
+precision +0.01 - 0.02), little in far-red, whose dim fits' photons scatter as much as they differ.  **The joiner is
+not worth more work at these densities**: the walkers it could win back are few beside those never detected, and in
+the dense GFP half its wrong joins make chance walkers.  It would matter for denser labelling, faster motors, or
+once detection finds more of the out-of-focus frames.
+
 **Next, if this goes on**: score the arms with *Classify tracks* instead of the walking test; restrict joins to
 walk-to-walk and walk-to-pause at one place (the still model now joins diffusers too); add the network's motion state
 and, for two colours, **co-movement with the other colour** (Jonas, 2026-12-01: a track of each colour moving

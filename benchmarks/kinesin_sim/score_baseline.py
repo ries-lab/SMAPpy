@@ -127,6 +127,23 @@ def walking_of(tid, x, y, k):
     return r, walk
 
 
+#: how tracks made elsewhere are called walkers: "walking" -- `compare.walkers`' test, steady
+#: progress and an elongated cloud, which refuses pauses -- or "classify" -- *Classify tracks*
+#: (`track_classes.classify`, walks, pauses and diffusion by `segment_tracks`), class walker
+WALK_TEST = os.environ.get("KINESIN_WALK_TEST", "walking")
+
+
+def classified_walkers(tid, x, y, k, err):
+    """The runs of ``tid`` and the indices of those *Classify tracks* calls walkers (own frames
+    100 ms apart, 50 ms exposure, the kinesin preset's)."""
+    from smappy import traces as T
+    from smappy.track_classes import CLASSES, classify
+    r = T.runs(tid, k)
+    rows = classify(tid, k, x, y, err, own_frame_s=0.1, exposure_s=0.05)
+    walkers = set(np.asarray(rows["id"])[np.asarray(rows["class"]) == CLASSES.index("walker")].tolist())
+    return r, [j for j in range(len(r.n)) if int(r.ids[j]) in walkers]
+
+
 def score_half(locs, truth, ch, parity, centre, radius_px, h, track_ids=None, filt=None):
     """``track_ids``, one per row of ``locs`` (-1: in none), scores tracks
     made elsewhere instead of linking the passing fits; ``filt`` replaces
@@ -143,7 +160,10 @@ def score_half(locs, truth, ch, parity, centre, radius_px, h, track_ids=None, fi
     if track_ids is None:
         _, r, walk = compare.walkers(x, y, k)
     else:
-        r, walk = walking_of(np.asarray(track_ids)[keep], x, y, k)
+        if WALK_TEST == "classify":
+            r, walk = classified_walkers(np.asarray(track_ids)[keep], x, y, k, g["xy_err_nm"][keep])
+        else:
+            r, walk = walking_of(np.asarray(track_ids)[keep], x, y, k)
 
     # each passing fit's true spot
     # the truth is on the main half's chip: its disc there
