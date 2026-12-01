@@ -530,3 +530,27 @@ the frames shuffled, far-red 19.2 against 3.8.
   um^2), so its chance count rises too; the excess is the measure.
 * Where netfit's walkers are lost (x1, GFP): most in-focus walkers it misses are localized and linked but not
   called walkers -- the linking and the walking test, not the localization, are now the limit.
+
+**netfit KD (+ track outputs, detached, floor) -- its own tracks, linked by the predicted offsets** (each own
+frame's detections to the previous own frame's, one to one within 3 of the offsets' sigmas, `density_compare.
+_offset_tracks`), and through the shared linking:
+
+| in-focus recall / precision | x1 GFP | x1 far-red | x2 GFP | x2 far-red | x4 GFP | x4 far-red |
+|---|---|---|---|---|---|---|
+| Fit moving spots, own tracks | 0.35 / 0.40 | 0.35 / 0.47 | 0.20 / 0.32 | 0.23 / 0.41 | 0.07 / 0.20 | 0.11 / 0.29 |
+| netfit KB, shared linking | 0.46 / 0.39 | 0.31 / 0.51 | 0.31 / 0.36 | 0.22 / 0.46 | 0.14 / 0.25 | 0.11 / 0.33 |
+| netfit KD, shared linking | 0.49 / 0.42 | 0.34 / 0.52 | 0.32 / 0.37 | 0.26 / 0.50 | 0.14 / 0.27 | 0.14 / 0.39 |
+| **netfit KD, own tracks** | **0.61 / 0.40** | **0.58 / 0.42** | **0.46 / 0.35** | **0.44 / 0.36** | **0.24 / 0.30** | **0.28 / 0.29** |
+
+* **Linked by its own offsets, netfit finds 1.7 - 3.4 times as many in-focus walkers as Fit moving spots** in both
+  halves at every density, at the same precision in GFP and 0.05 lower in far-red at x1 - x2 (equal at x4).  The
+  far-red gap that KB left (dim walkers lost at the linking) closes: 0.58 against 0.35 at x1.
+* The offsets matter more here than on netfit's own simulations: in these dim, crowded movies a walker's
+  neighbours are within the nearest-neighbour gate in many frames, and its dim frames are kept by the sigma
+  gate rather than lost.  Through the shared linker KD and KB are about the same (KD a little better).
+* **Movie 6** is counted by `compare.real_stats`, which links with the shared linker: KD 126.6 (50.8) GFP, 23.2
+  (2.2) far-red -- the same as KB.  A count with KD's own tracks needs its own control (the movie's frames shuffled
+  before the network, so the offsets link chance); not done yet.
+* Caveats: one seed per model; own-track scoring counts every localization of a track (no quality filter), so
+  the two methods' own-track numbers each carry their own pipeline's choices; the walking test is
+  `score_baseline`'s for both.
