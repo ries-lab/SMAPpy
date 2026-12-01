@@ -230,7 +230,17 @@ def positive_control(variant, min_walk_rows=16):
         t_a = float(own[half[-1]])
         frames = np.arange(int(t_a) + 1, int(t_a) + AFTER + 1)
         share, _ = continuation(P, u, v, t_a, frames, cand_k, cand_xy, 1)
-        out.append({"colour": c, "continuation": share})
+        out.append({"colour": c, "end": "end", "continuation": share})
+        # reversed in time: the second half kept, the search back into the first
+        second = walk_rows[len(walk_rows) // 2:]
+        kept = set(rows_w[own[rows_w] >= own[second[0]]].tolist())
+        cand = np.array([r for r in np.flatnonzero((colour == c) & (layer == 0)) if r not in kept])
+        cand_k, cand_xy = own[cand], np.c_[x[cand], y[cand]]
+        P = np.array([x[second[0]], y[second[0]]])
+        t_a = float(own[second[0]])
+        frames = np.arange(max(int(t_a) - AFTER, 0), int(t_a))
+        share, _ = continuation(P, u, v, t_a, frames, cand_k, cand_xy, -1)
+        out.append({"colour": c, "end": "start", "continuation": share})
     return out
 
 
@@ -334,10 +344,11 @@ if __name__ == "__main__":
     print(summary(recs))
     pos = positive_control(variant)
     for c, name in ((0, "GFP"), (1, "far-red")):
-        v = np.array([r["continuation"] for r in pos if r["colour"] == c])
-        if len(v):
-            print(f"  positive control, {name}: {len(v)} walks cut in the middle, continuation "
-                  f"{v.mean():.2f}, >= 0.3 in {np.mean(v >= 0.3):.2f}")
+        for end in ("start", "end"):
+            v = np.array([r["continuation"] for r in pos if r["colour"] == c and r["end"] == end])
+            if len(v):
+                print(f"  positive control, {name} {end}: {len(v)} walks cut in the middle, "
+                      f"continuation {v.mean():.2f}, >= 0.3 in {np.mean(v >= 0.3):.2f}")
     if "--figure" in sys.argv:
         n = int(sys.argv[sys.argv.index("--figure") + 1])
         figure(locs, recs, n, OUT / f"walk_through_{variant}.png")

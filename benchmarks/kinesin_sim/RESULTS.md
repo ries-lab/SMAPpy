@@ -407,6 +407,22 @@ Default workflow (relaxed in brackets where it differs):
 Positive control: continuation 0.61 | 0.58 (GFP | far-red), strong in 93 | 91 % of cut walks (relaxed 0.43 | 0.54,
 65 | 71 %).
 
+**Starts and ends apart** -- a start stop is searched reversed in time: the frames before it, on its far side, where a
+walker that passed the spot would have come from; the positive control reversed too (the cut walk's second half kept,
+the search back into the first).  Default workflow; path | turned 90 deg | same line +-40 frames, strong share:
+
+| | stops | tracks starting / ending walking | positive control |
+| --- | --- | --- | --- |
+| GFP start | 57: 0.16 \| 0.10 \| 0.15, 0.09 | 138: 0.10 \| 0.08 \| 0.09, 0.07 | 0.57, strong 0.86 |
+| GFP end | 41: 0.16 \| 0.10 \| 0.17, 0.10 | 149: 0.10 \| 0.07 \| 0.12, 0.07 | 0.61, 0.93 |
+| far-red start | 23: 0.09 \| 0.05 \| 0.07, 0.04 | 56: 0.07 \| 0.06 \| 0.03, 0.05 | 0.64, 1.00 |
+| far-red end | 27: 0.06 \| 0.05 \| 0.06, 0.04 | 55: 0.04 \| 0.03 \| 0.05, 0.00 | 0.58, 0.91 |
+
+Relaxed: GFP start stops strong 6 of 52 (0.12) against 0.07 of tracks starting walking, end stops 1 of 42; far-red 1
+each.  Start stops are no more walk-throughs than end stops; the relaxed GFP starts' few extra are within the counts'
+noise (6 against an expected ~4).  Brightness: start stops 0.93 | 0.80 of the walk (14 | 13 % above 1.5), end stops
+1.04 | 1.00 (32 | 11 %).
+
 * **The stops are not walk-throughs, as a population.**  A walker going on beyond the stop would show as the cut
   walks do (0.6, nine in ten strong); the stops show 0.16 | 0.07, what the same line carries at other times, and are
   strong no more often than tracks that end walking (9 against 7 % in GFP).  The excess over the turned line is the
