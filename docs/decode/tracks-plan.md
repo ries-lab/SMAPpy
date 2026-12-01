@@ -501,3 +501,32 @@ when and by how much does netfit beat it as the data get denser?  And netfit tra
 It falls off steeply: the GFP half's in-focus recall 0.35 -> 0.20 -> 0.07 and precision 0.40 -> 0.32 -> 0.20 from
 x1 to x4.  On movie 6 (`compare.real_stats` on its localizations): GFP 58.1 walkers per 100 um^2 against 23.5 with
 the frames shuffled, far-red 19.2 against 3.8.
+
+**netfit KB (moving data, no track outputs) against Fit moving spots** -- both halves' models
+(`KB0_s0`, `KB1_s0`), 6 M samples:
+
+| density | method | how | GFP true / 100 um2 | GFP recall / precision / called | far-red true / 100 um2 | far-red recall / precision / called |
+|---|---|---|---|---|---|---|
+| x1 | fms | own tracks | 154 | 0.35 / 0.40 / 402 | 96 | 0.35 / 0.47 / 178 |
+| x1 | fms | shared linking | 154 | 0.32 / 0.40 / 377 | 96 | 0.24 / 0.49 / 110 |
+| x1 | netfit_KB0_s0 | shared linking | 154 | 0.46 / 0.39 / 574 | 96 | 0.31 / 0.51 / 142 |
+| x2 | fms | own tracks | 311 | 0.20 / 0.32 / 583 | 203 | 0.23 / 0.41 / 265 |
+| x2 | fms | shared linking | 311 | 0.20 / 0.33 / 556 | 203 | 0.17 / 0.44 / 183 |
+| x2 | netfit_KB0_s0 | shared linking | 311 | 0.31 / 0.36 / 825 | 203 | 0.22 / 0.46 / 236 |
+| x4 | fms | own tracks | 629 | 0.07 / 0.20 / 678 | 398 | 0.11 / 0.29 / 341 |
+| x4 | fms | shared linking | 629 | 0.07 / 0.21 / 619 | 398 | 0.10 / 0.33 / 255 |
+| x4 | netfit_KB0_s0 | shared linking | 629 | 0.14 / 0.25 / 1005 | 398 | 0.11 / 0.33 / 303 |
+
+* **GFP half: netfit wins at every density, more as it gets denser.**  Through the same linking and walking
+  test, in-focus recall 0.46 / 0.31 / 0.14 against 0.32 / 0.20 / 0.07 (x1 / x2 / x4) at equal or better precision;
+  against Fit moving spots' own pipeline (0.35 / 0.20 / 0.07) +30 %, +55 %, x2.
+* **Far-red half (~120 photons): level with Fit moving spots' own pipeline.**  netfit with the shared linker
+  beats Fit moving spots' localizations through the same linker (0.31 / 0.22 / 0.11 against 0.24 / 0.17 / 0.10),
+  but Fit moving spots' own motion filter and admission bring its end-to-end recall to 0.35 / 0.23 / 0.11.  The
+  dim walkers are lost at linking, which netfit's offsets (KD, queued) or a motion-aware joiner should address.
+* **Movie 6** (`compare.real_stats`, walkers per 100 um^2, frames shuffled in brackets): Fit moving spots GFP 58.1
+  (23.5), far-red 19.2 (3.8); netfit GFP 126.4 (50.2), far-red 23.6 (3.2).  Above chance: GFP ~76 against ~35,
+  far-red ~20 against ~15.  netfit returns 2.5 times the localizations in GFP (1.08 against 0.42 per frame and
+  um^2), so its chance count rises too; the excess is the measure.
+* Where netfit's walkers are lost (x1, GFP): most in-focus walkers it misses are localized and linked but not
+  called walkers -- the linking and the walking test, not the localization, are now the limit.
