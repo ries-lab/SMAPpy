@@ -6,7 +6,7 @@ whether a localization lies in its segment.  Counted on every localization,
 the answer depends on everything but the labelling: imprecise localizations
 spill into empty neighbours and open them, more blinks give more of them, and
 a filter on precision loses the corners whose only blinks were dim.  The study
-in ``studies/npc_le`` measured both on simulations: plain counting is off by
+in ``benchmarks/studies/npc_le`` measured both on simulations: plain counting is off by
 up to 10 points at 5000 photons per blink and fails at 500.
 
 What is fitted instead, over all pores together, is the joint distribution of

@@ -16,7 +16,7 @@ the beads' drift curve** at their times (`start_positions`, with the curve
 of `mbm.choose`): its offset about the drift, which is its place at the
 start with the noise of every point averaged.  The bead records are one
 position per bead and time point, not MINFLUX traces, so the creep of a
-trace's first localizations (NOTES.md) does not arise in them.  Exact for
+trace's first localizations (docs/NOTES.md) does not arise in them.  Exact for
 localizations corrected by *MBM drift correction*.
 
 **Which bead is which.**  Not by name: Imspector's names and slots (``gri``)

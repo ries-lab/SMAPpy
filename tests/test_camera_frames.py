@@ -75,7 +75,7 @@ def test_a_calibration_from_the_beads_fits_the_astigmatic_frames_in_z(tmp_path):
     against true, the slope was -0.96).  Both simulations use one PSF, so the
     fit must give z back with the right sign, no offset and no change of
     scale -- on the isolated spots: over all of them the slope was 0.93, from
-    the quarter with a neighbour in their ROI (NOTES.md, "Crowding
+    the quarter with a neighbour in their ROI (docs/NOTES.md, "Crowding
     compresses z").
     """
     tifffile = pytest.importorskip("tifffile")

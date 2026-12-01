@@ -497,7 +497,7 @@ presets NPC, CME and Circles; the helpers in `smappy/segmentation.py`.
   candidates from a new `Index.pairs` with x shifted per frame; *simple*
   (nearest first, one C++ pass; the default) and *global assignment*
   (Crocker-Grier by `linear_sum_assignment`, trackpy's links exactly).
-  Benchmarked with trackpy (`studies/tracking/bench.py`; NOTES.md,
+  Benchmarked with trackpy (`benchmarks/studies/tracking/bench.py`; docs/NOTES.md,
   "Tracking"): the same links below a jump of 0.1 of the spacing, global
   0.3-3% better from 0.1 to 0.4, simple 2-10x faster.  In the Analysis tab
   of the shipped GUI.  The simulation is also *File/Simulate/Tracks*, a
@@ -712,7 +712,7 @@ presets NPC, CME and Circles; the helpers in `smappy/segmentation.py`.
   ring's window is `max(1.5 R, R + 3 w)`; a disc's centre is its mean
   position and its radius `sqrt(2 (<d^2> - <sigma^2>))`, clipped twice;
   `touching` is against candidates that pass *keep*.  With these the *NPC*
-  preset finds on `studies/npc_le`'s simulations what the ring template
+  preset finds on `benchmarks/studies/npc_le`'s simulations what the ring template
   found (ELE within 0.017; README, finding 14).  The preset cannot add
   `psf_nm <= 150` by itself (it cannot see the table): the page says to.
   Helpers in `smappy/segmentation.py`.  **6.2** -- *beads*: an ROI on each

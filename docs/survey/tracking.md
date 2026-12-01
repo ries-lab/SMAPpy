@@ -28,7 +28,7 @@ These are the parts the comparisons below refer to.
   * *Candidates*: one C++ cell index (`Index.pairs`), queried once per lag 1..memory+1, with one maximum jump R for every lag.
   * *simple*: visits the candidates ordered by (frame, d², lag) and takes a link when both ends are free (`greedy_links`).
   * *global*: per frame, a `linear_sum_assignment` on each connected group of competing candidates. The gain is R² − d², so leaving a point unlinked costs R².
-  * The NOTES.md benchmark ("Tracking"): the two linkers agree to 0.3% below a jump/spacing ratio of 0.1. *global* gives exactly trackpy's links.
+  * The docs/NOTES.md benchmark ("Tracking"): the two linkers agree to 0.3% below a jump/spacing ratio of 0.1. *global* gives exactly trackpy's links.
 * **Tracking analysis** (`tracking/analysis.py`).
   * *MSD*: Michalet's optimal number of lags, computed exactly from the MSD covariance (`msd_covariance`, Isserlis' theorem). The offset comes from `xy_err_nm`. Alpha is a log-log slope.
   * *Jump fit* (`fit_jumps`): an EM fit of 1–3 states to the squared jumps at **one** lag. Each jump uses its own error variance σa² + σb². The jumps are treated as independent, so no errors are given.
@@ -118,7 +118,7 @@ vbSPT (Persson 2013) is the variational-Bayes HMM with model selection over the 
 
 BNP-Step instead samples the number of steps, their heights and the noise by Gibbs sampling. It ships a BIC comparison (`bic_tools.py`).
 
-**What SMAPpy has instead.** Nothing. NOTES.md ("Which column names the tracks") and `wave4_design.md:47` list "step finding to come". SMAP's StepsMINFLUX, the most maintained of SMAP's MINFLUX plugins, uses AutoStepFinder (`wave4_research.md:55-67`).
+**What SMAPpy has instead.** Nothing. docs/NOTES.md ("Which column names the tracks") and `wave4_design.md:47` list "step finding to come". SMAP's StepsMINFLUX, the most maintained of SMAP's MINFLUX plugins, uses AutoStepFinder (`wave4_research.md:55-67`).
 
 **How it would fit SMAPpy.**
 * A `per_region` plugin `Analysis/Tracking/Find steps`, with a *track id* field through `tracking.columns.track_column` and a projection on the track's main axis (PCA) or a chosen axis.
@@ -139,11 +139,11 @@ TrackMate adds a feature penalty to d²: cost = d²·(1 + Σ 1.5·w·|f₁−f�
 
 **What SMAPpy has instead.** One R for every lag (`link.py` docstring: "the same maximum jump holds for a gap as for one frame"). There is no gap penalty: a 3-frame gap and a 1-frame link cost the same d². The precision-scaled cost was "left out" (NOTES).
 
-**Why it is (moderately) worth it.** In the mixed-mobility sptPALM case, one R tuned for the fast state lets a slow track's gap closures reach R far away, into its neighbours. Tuned for the slow state, R cuts the fast tracks. A cost of −log p(jump | D_track, σa, σb, gap) = d²/(2(2·D·k·Δt + σa² + σb²)) + log terms, with D from the track so far (or two passes: link, estimate D per track, link again), handles both. It gives a natural gap penalty and would use the precisions SMAPpy already has. The benchmark harness (`studies/tracking/bench.py`) can measure the gain at once: simulate 2 states with D a factor of 50 apart.
+**Why it is (moderately) worth it.** In the mixed-mobility sptPALM case, one R tuned for the fast state lets a slow track's gap closures reach R far away, into its neighbours. Tuned for the slow state, R cuts the fast tracks. A cost of −log p(jump | D_track, σa, σb, gap) = d²/(2(2·D·k·Δt + σa² + σb²)) + log terms, with D from the track so far (or two passes: link, estimate D per track, link again), handles both. It gives a natural gap penalty and would use the precisions SMAPpy already has. The benchmark harness (`benchmarks/studies/tracking/bench.py`) can measure the gain at once: simulate 2 states with D a factor of 50 apart.
 
 **How it would fit SMAPpy.** Optional per-candidate weights in `link_global`'s `gain`. Candidates are generated at R_max as now, and a candidate is accepted only when d² ≤ (radius of its end)². Size S for the per-track radius, M for the likelihood cost.
 
-**Measured, 2026-11: not worth it now** (`studies/tracking/two_states.py`, `two_states.csv`).  0.02 and 1 um^2/s at 50/50, 10 ms frames, 20 nm precision, blinking, R for the fast state as the page says; with and without switching at 2.5 /s.
+**Measured, 2026-11: not worth it now** (`benchmarks/studies/tracking/two_states.py`, `two_states.csv`).  0.02 and 1 um^2/s at 50/50, 10 ms frames, 20 nm precision, blinking, R for the fast state as the page says; with and without switching at 2.5 /s.
 * Wrong links: 0.2% at 0.05 /um^2 (fast rms jump / spacing 0.09), 1% at 0.1--0.2 (0.13--0.18), 3.5% at 0.5 (0.28), 6.5% at 1 (0.4).  Only 25--40% of them start in the slow state; the rest are fast particles swapping, which no radius per track can tell apart.
 * The jump fit is untouched at every density (D within 5%, fractions within 0.02 of the true ids').  The spectrum loses up to 0.09 of its slow fraction and grows a spurious peak from 0.5 /um^2.
 * The HMM is what suffers: without switching, spurious rates of 0.15 /s at 0.05 /um^2, 0.3 /s at 0.1--0.2, 1.3 /s at 0.5 and 2.7 /s at 1; with 2.5 /s true, +15% at 0.2, +60% at 0.5, +100% at 1.
@@ -191,9 +191,9 @@ These are the ground truths items 2, 3 and 7 need beyond pure Brownian motion. S
   * *Stage 2* (`:369-457`, `:549-604`) solves **one global LAP over all segment ends and starts** across the whole movie (`min_weight_full_bipartite_matching`, `_optimization.py`), optionally with splitting and merging.
 * **SMAPpy's *global*** decides gap links frame by frame, in the same assignment as the 1-frame links into that frame (`link_global`). A gap closure therefore competes with links of other tracks into the same frame, but cannot be revised by what happens later.
 * **Where LAP is better.** Stage 2 sees every end and start at once. Two particles that both blink in the same window can be untangled. And no 1-frame link is ever chosen over a better gap closure merely because it was decided first: frame-to-frame links are made without knowledge of gaps either, but the gap stage cannot then be stolen by a greedy earlier choice.
-* **Where SMAPpy is equal or better.** On sparse data the problem is bridging dark frames, and SMAPpy's benchmark shows 98.6–99.6% of true links below a jump/spacing ratio of 0.1, with *global* finding 0.3–3% more links up to 0.4 (NOTES.md "Tracking"). That regime is exactly where the two-stage LAP and the per-frame assignment give the same answer. The LAP's percentile alternative cost is arguably *worse* for SPT: it is data-dependent and shrinks when most jumps are short, which cuts fast molecules.
+* **Where SMAPpy is equal or better.** On sparse data the problem is bridging dark frames, and SMAPpy's benchmark shows 98.6–99.6% of true links below a jump/spacing ratio of 0.1, with *global* finding 0.3–3% more links up to 0.4 (docs/NOTES.md "Tracking"). That regime is exactly where the two-stage LAP and the per-frame assignment give the same answer. The LAP's percentile alternative cost is arguably *worse* for SPT: it is data-dependent and shrinks when most jumps are short, which cuts fast molecules.
 * **What would actually improve linking** is the cost, not the solver (item 5): a lag- and D-dependent radius or likelihood, which u-track has and both SMAPpy and laptrack lack (laptrack's default `gap_closing_cutoff` is the same squared distance as for one frame, `_tracking.py:132`).
-* **A LAP gap-closing pass would be an S-size addition if wanted.** Run *simple*/*global* with memory 0, then one `linear_sum_assignment` over segment ends→starts within memory+1 frames on the same `Candidates`. Benchmark it in `studies/tracking/bench.py`; laptrack (BSD) is a reference to compare against. Expect no gain below a ratio of 0.1.
+* **A LAP gap-closing pass would be an S-size addition if wanted.** Run *simple*/*global* with memory 0, then one `linear_sum_assignment` over segment ends→starts within memory+1 frames on the same `Candidates`. Benchmark it in `benchmarks/studies/tracking/bench.py`; laptrack (BSD) is a reference to compare against. Expect no gain below a ratio of 0.1.
 * **Merging and splitting** (u-track, laptrack, TrackMate) do not apply to single fluorophores and are not worth it.
 
 **Jump-distance analysis.** SMAPpy's MLE on the raw jumps with per-jump σ² is better than Spot-On's least-squares histogram fit with one LocError. Its weaknesses are the single lag, the missing focus correction, the independence assumption and no per-track output (items 1–3).

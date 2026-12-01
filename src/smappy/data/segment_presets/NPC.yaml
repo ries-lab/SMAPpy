@@ -2,7 +2,7 @@
 # 55 nm -- and, as keep, the checks that a candidate looks like a pore: enough
 # localizations on the ring, a fitted radius near the pore's, and few
 # localizations far from that ring for their precision (`plugins/npc.py`,
-# `studies/npc_le` for why the values are these).  Where the table has
+# `benchmarks/studies/npc_le` for why the values are these).  Where the table has
 # sigma_nm, add "and psf_nm <= 150" for SMAP's in-focus check.  A preset is
 # any of Segment regions' settings, by name; a lab adds its own structure as a
 # file like this one under the config directory's segment_presets.

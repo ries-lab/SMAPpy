@@ -1570,7 +1570,7 @@ a moving one.
   group of competing candidates.  The same R for a gap as for one frame, as
   theirs.  The design's optional cost scaled by the precisions was left out:
   where the linkers differ at all, both are already unreliable.
-* **The benchmark** (`studies/tracking/bench.py`; tracks from
+* **The benchmark** (`benchmarks/studies/tracking/bench.py`; tracks from
   `simulate.simulate_tracks`, 10% dark frames of 1.5 on average, 20 nm
   precision, memory 3, R three times the measured rms jump; 0.02 to 1
   particles per um^2, jumps 50 to 400 nm).  Below a jump of 0.1 of the

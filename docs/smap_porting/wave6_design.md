@@ -151,7 +151,7 @@ fits these helpers and is left for later.
 
 The ring segmenter may find slightly different pores from now on: Jonas
 agreed that the numbers can move.  `version` goes to 2.  Re-run
-`studies/npc_le`'s selection check (`studies/npc_le/selection.py`) once
+`benchmarks/studies/npc_le`'s selection check (`benchmarks/studies/npc_le/selection.py`) once
 and note the result in its README if it moved materially.  The NPC page
 and *NPC labelling efficiency*'s page are re-read for what they say about
 the segmentation.

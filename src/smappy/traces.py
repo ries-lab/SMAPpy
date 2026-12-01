@@ -25,7 +25,7 @@ scatter: 0 for a straight track, the wander of a curved one (the MFX
 scripts' ``trace_trend_yrot_nm``).
 
 **The start of a trace** -- a still molecule's first localizations creep
-into place, 5 to 30 of them in 10-30 % of traces (NOTES.md) -- is labelled
+into place, 5 to 30 of them in 10-30 % of traces (docs/NOTES.md) -- is labelled
 by one of two rules (`tails`):
 
 * *still*: the trace's settled position is the median of its localizations

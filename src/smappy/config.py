@@ -1,7 +1,7 @@
 """User configuration: a small YAML file, and where it lives.
 
 Kept out of Qt on purpose -- the plugin scanner reads the extra plugin roots
-from here and `smappy.plugins` must stay importable in a script (see GUI.md).
+from here and `smappy.plugins` must stay importable in a script (see docs/GUI.md).
 The GUI's tabs and values are not here: they live in GUI files the user saves
 and loads (`smappy.workspace`), and this file only names the last one.
 """

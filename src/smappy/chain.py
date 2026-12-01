@@ -44,7 +44,7 @@ the ones that shape this module:
   it asks is these.  Nothing is lost -- every step's settings are still
   there, saved and run, and unfolding *steps* shows them.
 
-* **Linear.**  SMAP's workflows were graphs; `NOTES.md` ("No module chain")
+* **Linear.**  SMAP's workflows were graphs; `docs/NOTES.md` ("No module chain")
   records why the fitting pipeline is not, and the same reasons hold here --
   a chain does what a person clicking through the tabs would do, in order.
 

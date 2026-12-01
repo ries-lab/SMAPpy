@@ -12,7 +12,7 @@ A list to make choices from, not a plan.  Compiled 2026-10-11 from `jries/SMAP`
 smappy at `origin/main` (`eeae43b`).
 
 **Status:** ✅ in smappy · ◐ partly, or done another way · ✗ missing ·
-⊘ left out on purpose (NOTES.md says why)
+⊘ left out on purpose (docs/NOTES.md says why)
 **Suggestion:** **P1** port soon · **P2** worth porting · **P3** only if someone
 asks · **skip** project-specific, superseded or dead
 **Effort:** S = a day or less · M = a few days · L = a week or more (with page and tests)
@@ -55,7 +55,7 @@ retired October 2026: `git show 0164d42:src/smappy/uipsf/runner.py`) instead of 
 ## 1. Localization (fitting workflow)
 
 SMAP's `WorkflowModules` are replaced by `pipeline.py` + `plugins/fit.py`; the
-module chain itself is ⊘ (NOTES.md, "No module chain").
+module chain itself is ⊘ (docs/NOTES.md, "No module chain").
 
 | SMAP | does | smappy | suggestion |
 |---|---|---|---|

@@ -25,7 +25,7 @@ objects, so none can run without SMAP open; BatchAnalysis has its per-plugin
 into a MATLAB struct and never into a table (CSV output was a TODO).
 
 Kept: a chain is plugins with their settings, figures are saved per file and
-plugin, and a fit can be the first step.  Not kept: the graph (`NOTES.md`,
+plugin, and a fit can be the first step.  Not kept: the graph (`docs/NOTES.md`,
 "No module chain" -- a chain is linear, every step works on the session's
 table as a person clicking through would), the dependence on a running GUI,
 and the two-file workflow format.

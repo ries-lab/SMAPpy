@@ -21,7 +21,7 @@ has to cope with, and the frames are the fitter's test, not the simulator's;
 the truth table says for each spot how far its nearest neighbour in the same
 frame was (``neighbour_nm``), so a test of precision can take the isolated
 ones and a test of crowding all of them.  (Crowding pulls astigmatic z towards
-focus: see NOTES.md, "Crowding compresses z".)
+focus: see docs/NOTES.md, "Crowding compresses z".)
 
 Frames are drawn a block at a time and their noise is seeded per frame, so
 `render` gives the same frame however the stack is cut -- which is what lets

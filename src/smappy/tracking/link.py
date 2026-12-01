@@ -8,7 +8,7 @@ doubt; what a linker has to get right is the frames where the fluorophore
 was dark, dim or badly fitted -- a track must survive them.  That is why
 u-track (Jaqaman et al. 2008), with its motion models and a second, global
 gap-closing pass, was never used in the end, and why the default here is
-the simple linker (the benchmark in NOTES.md, "Tracking", and on the page).
+the simple linker (the benchmark in docs/NOTES.md, "Tracking", and on the page).
 
 **Candidates** (`candidates`): every pair of localizations at most
 ``memory + 1`` frames apart (``memory`` dark frames bridged) and at most

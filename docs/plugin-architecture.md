@@ -1,7 +1,7 @@
 # The plugin architecture
 
 Where plugins come from, how they reach the GUI, and what a plugin has to
-declare.  Decisions taken 2026-09-12; this extends `GUI.md`, which fixed the
+declare.  Decisions taken 2026-09-12; this extends `docs/GUI.md`, which fixed the
 toolkit and the "a plugin is a settings dataclass plus a `run`" contract.  The
 goal is that SMAPpy ships with many plugins and that a user adds one by copying
 a file into a folder.

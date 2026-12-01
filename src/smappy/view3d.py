@@ -1022,7 +1022,7 @@ def render_tracks_3d(locs: Localizations, select: np.ndarray, projection: Projec
     # the width is in pixels of the full picture: a drag's grid is coarser
     width = settings.line_width * projection.zoom / fov.pixelsize
     rendered = render_segments(xa, ya, xb, yb, fov, width, weights, colors, n_threads)
-    drawn = np.zeros(len(locs), bool)          # not union1d: 0.8 s at 1 M (NOTES.md)
+    drawn = np.zeros(len(locs), bool)          # not union1d: 0.8 s at 1 M (docs/NOTES.md)
     drawn[a] = drawn[b] = True
     rendered.n_locs = int(drawn.sum())
     return display.apply(rendered, white_background=False), rendered

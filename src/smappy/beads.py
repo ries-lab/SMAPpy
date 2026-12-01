@@ -5,7 +5,7 @@ the coverslip, so where it appears to move, the sample moved; and a bead
 that moves on its own -- it came loose, it was lost and found again in the
 wrong place, it is dim and noisy -- moves the correction with it.
 Imspector's MBM correction is the plain mean of its beads' displacements
-(NOTES.md, "MINFLUX beam-line monitoring beads"): one bead among four that
+(docs/NOTES.md, "MINFLUX beam-line monitoring beads"): one bead among four that
 wanders by 20 nm moves every localization by 5.
 
 **The fit** (`fit_offsets_and_spline`) is the fiducial fit's

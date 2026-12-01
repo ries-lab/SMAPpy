@@ -66,7 +66,7 @@ here they came out low from slow to fast and high back.
 neighbour, which then goes on as that particle, is in the data a fast
 particle that slowed down: a switch, which no model of the track can tell
 from a real one.  So the rates grow with the density.  Two states 50
-times apart in D (`studies/tracking/two_states.py`, the survey's item 5)
+times apart in D (`benchmarks/studies/tracking/two_states.py`, the survey's item 5)
 came out 10--20% high where the fast state's rms jump in a frame was
 0.13--0.18 of the mean distance between particles, 60% high at 0.28 and
 twice as high at 0.4; with no switching at all, rates of 0.3, 1.3 and

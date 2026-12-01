@@ -262,7 +262,7 @@ merging.  The column vocabulary:
 | `group_use` | made by the user (usually by Math Parser), rarely there: where it is, a localization with 0 takes no part in grouping -- in no group, not in the grouped table, kept in the localizations (`group.USE`); e.g. `trace_index > 20` merges MINFLUX traces without their creeping start |
 | `cluster_id`, `n_in_cluster` | which cluster, 1-based, -1 for none, and the localizations in it -- written by `Analysis/Regions/Find clusters` (`plugins/clusters.py`) |
 | `region_filter` | 1 for a localization in a region the region filter keeps, 0 for one it drops -- written by `Session.refresh_region_filter` from the conditions in the table's metadata; never read by a region's measurement (`region_runs.unmeasured`) |
-| `tid`, `trace_index` | MINFLUX: the trace a localization belongs to, and its number in it, 1, 2, 3, ... by time (`io.minflux.trace_index`) -- a filter `trace_index > 20` leaves out the start of each trace, where a still emitter creeps into place (NOTES.md); on merged traces the smallest.  A file added to a table whose `tid`s overlap its own has them moved past the table's (`file_ids.keep_apart`, as *Combine files* numbers on); its own numbers -- Imspector's, to find a trace again -- are `tid_file`, and the shift is the file's `id_offsets`.  Any other id a file brings (`track_id`, `cluster_id`) likewise, into `<name>_file` |
+| `tid`, `trace_index` | MINFLUX: the trace a localization belongs to, and its number in it, 1, 2, 3, ... by time (`io.minflux.trace_index`) -- a filter `trace_index > 20` leaves out the start of each trace, where a still emitter creeps into place (docs/NOTES.md); on merged traces the smallest.  A file added to a table whose `tid`s overlap its own has them moved past the table's (`file_ids.keep_apart`, as *Combine files* numbers on); its own numbers -- Imspector's, to find a trace again -- are `tid_file`, and the shift is the file's `id_offsets`.  Any other id a file brings (`track_id`, `cluster_id`) likewise, into `<name>_file` |
 | `track_id`, `track_length` | which track, 1-based, -1 for none (and for a track below the minimum length), and the localizations in it -- written by `Analysis/Tracking/Link tracks` (`plugins/link_tracks.py`, or into its *output column*); a simulation's truth is `track_id_true`, MINFLUX's traces `tid`.  Nothing that reads tracks names one: each has a *track id*, on *auto* the first of `track_id`, `tid`, `track_id_true` the table has (`tracking.columns.track_column`).  Whole numbers when blinks merge -- a blink's largest id and length (`group.id_columns`), whether linked here or read from a file |
 | `admitted`, `motion_score`, `vx_nm_s`, `vy_nm_s` | *Fit moving spots* (`plugins/fit_tracks.py`): 1 for a dim fit kept because the motion filter's walking path passed within reach in its frame, 0 for one that passed the usual cutoff and filter; the nearest path point's score and its path's velocity, NaN away from paths (`motion_filter.admit`).  It also writes `track_id` / `track_length`, each colour linked in its own frames |
 | `layer`, `lit` | *Fit moving spots*: 0 a fit of the dynamic layer, 1 a spot of the static layer (a stuck molecule's, fitted where the running median is exact and linked apart); 1 when the fit lies in its half's lit part (`track_fit.lit_mask`), whose area the table's `metadata["track_fit"]` keeps |
@@ -388,7 +388,7 @@ What that means for a plugin:
   units, zero meaning plain binning.  The localization precision only blurs an
   axis that is a position (`render.render_sigmas` has the rule).
 
-NOTES.md under "Any column against any other" records why it is shaped this
+docs/NOTES.md under "Any column against any other" records why it is shaped this
 way and what was left out of SMAP's `VersatileRenderer`.
 
 ## Simulated data
@@ -396,7 +396,7 @@ way and what was left out of SMAP's `VersatileRenderer`.
 `smappy.simulate` is one model with three outputs, and the `File/Simulate/
 Simulate` plugin is its form: a scene of components (`simulate.scene`), each
 structure -> labelling -> blinking (-> diffusion), then localizations, camera
-frames or a split camera.  NOTES.md, "The simulation model", has the
+frames or a split camera.  docs/NOTES.md, "The simulation model", has the
 assumptions; docs/simulation-redesign.md the scene's design.  What a session needs:
 
 * Structures are YAML (the syntax is in `simulate/structure.py`); the

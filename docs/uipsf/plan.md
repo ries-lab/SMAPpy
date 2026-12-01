@@ -651,7 +651,7 @@ called); only the slow test gated on `SMAPPY_UIPSF_PYTHON` would catch it.
    → model → spline → Spline 3D recovers z and photons; the z sign against the bead average on the same
    beads; the normalisation.
 3. SMAPpy, the window: the model choice, the uipsf settings form, the tabs, the table's columns, save.
-4. Docs: the panel page `Bead calibration.md`, NOTES.md; then the M6 checks of §6 on Zenodo.
+4. Docs: the panel page `Bead calibration.md`, docs/NOTES.md; then the M6 checks of §6 on Zenodo.
 
 ### 7.2 How SMAPpy runs uipsf
 
@@ -757,7 +757,7 @@ finish while any copied file still names it.
 **How.** `scripts/uipsf/move_to_smappy/move.py PATH/TO/SMAPpy` makes the move in a SMAPpy working tree and commits
 nothing: the copy, the paths in text and code, the scrub, and SMAPpy's side (the dependency, the conftest,
 the workflow, ruff, `.gitignore`). By hand: SMAPpy's CLAUDE.md (where uipsf is, and its rules file) and a
-NOTES.md entry, both test tiers, the commit and the PR.
+docs/NOTES.md entry, both test tiers, the commit and the PR.
 
 *Dry run (October 2026, uiPSF2 576d095 into SMAPpy 5251952, 4 CPU cores):*
 - 118 files copied; ruff clean on the uipsf paths;

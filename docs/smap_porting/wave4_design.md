@@ -204,7 +204,7 @@ Candidates come from the C++ `Index`.  **Benchmark** both (and trackpy, in
 a study script only, not a dependency) on the simulations: fraction of
 correct links, whole tracks recovered, and speed, over density and jump
 size; the result (and the choice of default) goes on the page and in
-NOTES.md.
+docs/NOTES.md.
 
 ## Step 19b -- The tracks render mode
 

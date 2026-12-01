@@ -230,7 +230,7 @@ variance = temporal variance of a dark movie (>= 100 frames required, warned
 below a larger threshold), streaming moments in chunks; optional gain map from a
 bright series by a photon-transfer fit through the origin; `validate_calibration`
 (`:470`) checks a stored map against a fresh dark movie with a chi-square test;
-maps feed the Huang 2013 likelihood.  SMAPpy (NOTES.md "Scope") deliberately uses
+maps feed the Huang 2013 likelihood.  SMAPpy (docs/NOTES.md "Scope") deliberately uses
 one variance for the chip; the porting plan lists "sCMOS maps (#22)" for later.
 When that is taken up, Picasso's calibration and validation module is the
 template (the fit side is SMAPpy's `pipeline.with_readout` made per-pixel).

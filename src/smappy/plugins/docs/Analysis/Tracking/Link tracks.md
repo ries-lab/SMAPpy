@@ -159,7 +159,7 @@ times the root-mean-square jump $J$ as it is measured, with the precision
 $\sigma$ of both ends.  Over densities of 0.02 to 1 particles per µm² and
 jumps of 50 to 400 nm, compared by the ratio of the jump to the mean
 distance between nearest neighbours, $1/(2\sqrt{\rho})$ at density
-$\rho$ (the study `studies/tracking/bench.py`):
+$\rho$ (the study `benchmarks/studies/tracking/bench.py`):
 
 | jump / spacing | true links found | wrong links | whole tracks |
 | --- | --- | --- | --- |

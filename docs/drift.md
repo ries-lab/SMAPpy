@@ -1,7 +1,7 @@
 # Drift correction: measurements
 
 The investigation log behind `smappy.drift` and `smappy.rcc`, moved out
-of `NOTES.md`, which keeps the design decisions ("Drift correction").
+of `docs/NOTES.md`, which keeps the design decisions ("Drift correction").
 The dataset throughout is the clathrin one unless a section says
 otherwise.
 
@@ -450,7 +450,7 @@ Between them, the same widening with every localization given the median
 precision.  Both are in the kernel (`csrc/drift.hpp`: `z_factor`,
 `variances`).
 
-**On simulations, not the clathrin dataset**: `studies/drift_weights`
+**On simulations, not the clathrin dataset**: `benchmarks/studies/drift_weights`
 (README there): 3D filaments through 600 nm of z, median precision 14 nm
 laterally and 41 nm in z, 90-150 nm of slow drift over 20 000 frames,
 defaults otherwise (merged blinks, 2000-frame knots, target sigma 30 nm).
@@ -523,7 +523,7 @@ axial error and reported 1.4 nm of noise.
 
 COMET on a simulation with no drift returns a curve that wanders by a few
 nm.  Is that the noise of the estimate or a bias of the spline (knots every
-2000 frames, no penalty)?  Noise, on every count (`studies/drift_weights`,
+2000 frames, no penalty)?  Noise, on every count (`benchmarks/studies/drift_weights`,
 `driftless`; rms of the curve about its mean, x / y / z, against the noise
 the error bar reports, three seeds):
 

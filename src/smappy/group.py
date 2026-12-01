@@ -72,7 +72,7 @@ speed one.  30 columns are read from that file and 13 are read by anything
 downstream; the four `bg*` ones are float64.  Opening it peaks at 20 GB, so it
 does not open at all on the 8-16 GB a microscope PC usually has.  Keeping only
 the columns that are used would take that to about 8 GB, the 31 s read to about
-13, and `combine` -- one pass per column -- with it.  See NOTES.md: which
+13, and `combine` -- one pass per column -- with it.  See docs/NOTES.md: which
 columns those are is per format and belongs in a setting, not in a constant.
 """
 
@@ -200,7 +200,7 @@ GROUP_COLUMNS = ("group_id", "n_in_group")
 # table -- and stays in the localizations, for every layer that shows them.
 # Usually absent, and then every row is grouped.  Made by the user, as a
 # recipe (`group_use = trace_index > 20`: a MINFLUX trace merged without its
-# creeping start, NOTES.md), so it follows the table; it means nothing on the
+# creeping start, docs/NOTES.md), so it follows the table; it means nothing on the
 # grouped table and is not kept there.
 USE = "group_use"
 

@@ -200,10 +200,10 @@ where = ["src"]
 # is what proves that rather than assuming it.
 build = "cp312-* cp313-* cp314-*"
 skip = "pp* *-musllinux_*"
-# Importing the modules proves only that they load.  ci/smoke.py fits a frame
+# Importing the modules proves only that they load.  scripts/ci_smoke.py fits a frame
 # with a known emitter in it, so a wheel whose compiler produced subtly wrong
 # code fails here rather than in a lab.
-test-command = "python {project}/ci/smoke.py"
+test-command = "python {project}/scripts/ci_smoke.py"
 
 # PySide6 has no wheel for Python 3.14 on manylinux_2_28: 6.9 stops at 3.13 and
 # 6.10 onwards needs glibc 2.34.  So the cp314 Linux wheel is built (and its

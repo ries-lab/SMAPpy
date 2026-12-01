@@ -33,7 +33,7 @@ or a study whose result Jonas has not seen.
    saying why, ending with the attribution lines.  Files this session did not
    touch stay out; name them to Jonas.
 3. **Up to date.**  `git fetch origin && git rebase origin/main`.  A conflict in
-   a document (`NOTES.md`, the plans under `docs/`) is resolved by keeping both
+   a document (`docs/NOTES.md`, the plans under `docs/`) is resolved by keeping both
    sides' content; a conflict in code that is not mechanical stops the landing:
    say which files and what each side did, and ask.  If `csrc/` moved, build
    again: `python setup.py build_ext --inplace`.

@@ -21,7 +21,7 @@ a chain of them, ``npc_analysis.chain.yaml`` beside this file: a chain runs an
 evaluator over every ROI before its next step (`smappy.chain`).
 
 Why it is not SMAP's corner counting, and why the settings are what they are,
-is measured in ``studies/npc_le`` (its README has the numbers):
+is measured in ``benchmarks/studies/npc_le`` (its README has the numbers):
 
 * Counting a corner from any localization in its segment is biased both ways
   -- imprecise localizations spill into empty neighbours and open them, and a

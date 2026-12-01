@@ -38,7 +38,7 @@ grouped layer, one row per trace, a trace is judged on all its photons --
 where minflux-viewer fits two Gaussians to the per-trace DCR and votes.  Not
 yet checked on two-colour MINFLUX data: Imspector's split includes the
 detectors' crosstalk and background, so whether the binomial noise holds
-there is open (NOTES.md).
+there is open (docs/NOTES.md).
 """
 from __future__ import annotations
 

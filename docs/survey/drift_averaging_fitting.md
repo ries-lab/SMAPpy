@@ -167,7 +167,7 @@ This is Smith et al. 2015's threshold-free detection.
 
 *SMAPpy has* one variance for the chip (NOTES "Read noise"; J #22 "sCMOS maps").
 
-*Why.* NOTES.md measures 0.7-1.4 e- across pixels. Hot pixels of tens of e- pull localizations onto themselves, and a scalar cannot represent that.
+*Why.* docs/NOTES.md measures 0.7-1.4 e- across pixels. Hot pixels of tens of e- pull localizations onto themselves, and a scalar cannot represent that.
 
 *How it would fit.*
 * A `camera_db` entry pointing to a map file.

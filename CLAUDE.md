@@ -2,7 +2,7 @@
 
 SMAPpy (`smappy` in code) is a Python SMLM package: TIFF -> photons -> peak finding -> MLE fit ->
 localization table -> analysis, with a Qt GUI over the same functions.  Read
-`NOTES.md` for the decisions behind the fitting pipeline and
+`docs/NOTES.md` for the decisions behind the fitting pipeline and
 `docs/plugin-architecture.md` for why the plugin system is shaped as it is,
 and `docs/regions.md` for ROIs, clusters and what is measured per region.
 `docs/plugin-reference.md` is the reference: the context, the result, the
@@ -108,7 +108,7 @@ there.  Then the worktree and its branch are removed.
 tests pass: ask "Land this on main?" in the wrap-up, with a button that
 answers `/land`.  Unproposed work is forgotten work; `/land status`
 (`scripts/worktrees.py`) lists every worktree and branch with commits main
-lacks.  Rebase late and often: `NOTES.md` and the plans under `docs/` are
+lacks.  Rebase late and often: `docs/NOTES.md` and the plans under `docs/` are
 where conflicts come from.
 
 ## Remind the user to release
@@ -618,7 +618,7 @@ holds everything else.
   constants from them (5 iterations, the 1.4826, the 20th and 80th
   percentiles), and name them in `covers`.  Where the code departs from the
   textbook method, say what it does and why -- the reason is usually in the
-  module docstring or NOTES.md.  Check a claim about the GUI (a button, a
+  module docstring or docs/NOTES.md.  Check a claim about the GUI (a button, a
   default, what is saved) in the GUI code.  If you are not sure, find out or
   leave it out.
 * **Settings by their GUI label**, in italics (*time windows*), in the
@@ -700,7 +700,7 @@ authoritative map -- `xnm`->`x_nm`, `phot`->`photons`, `locprecnm`->
 here.
 
 Deviating is expected and welcome -- simplify, drop options nobody used, fix
-what was wrong -- but say so in the module docstring, the way `NOTES.md`
+what was wrong -- but say so in the module docstring, the way `docs/NOTES.md`
 records the departures in the fitting pipeline.  Read the MATLAB carefully
 first: the useful part is often a normalisation, an edge case or a constant
 buried in a helper, not the shape of the file.

@@ -2,7 +2,7 @@
 # has to be in it: setuptools ships the .cpp files it was told to build, but not
 # the headers they include, and without these the sdist builds nowhere.
 include csrc/*.hpp
-include ci/*.py
+include scripts/ci_smoke.py
 include src/smappy/data/*.json
 include src/smappy/data/*.gui.yaml
 recursive-include src/smappy/data/icons *.svg *.png

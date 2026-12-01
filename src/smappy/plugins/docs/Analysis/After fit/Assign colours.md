@@ -536,7 +536,7 @@ side).  Here:
   probability of each colour from its own photons and their fitted errors, a
   crosstalk bound, and a test against each dye's ratio.
 * SMAP measures the partner's intensity after a single-channel fit; here both
-  photon numbers come from one global fit of the pair (see NOTES.md, "Two
+  photon numbers come from one global fit of the pair (see docs/NOTES.md, "Two
   colours in 2D").
 
 ## References

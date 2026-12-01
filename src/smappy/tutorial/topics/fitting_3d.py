@@ -115,7 +115,7 @@ def _z_slope(locs, truth) -> float:
     """Fitted z against simulated z, molecule by molecule: 1 is right.
 
     Over the isolated spots: the frames keep every spot, and one with a
-    neighbour in its ROI is pulled towards focus (NOTES.md, "Crowding
+    neighbour in its ROI is pulled towards focus (docs/NOTES.md, "Crowding
     compresses z") -- a property of the data, not of the calibration.
     """
     from scipy.spatial import cKDTree

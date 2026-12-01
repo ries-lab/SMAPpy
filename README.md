@@ -115,9 +115,9 @@ the help page
 [Assistant](https://ries-lab.github.io/SMAPpy/help/panels-assistant.html) has
 the details.
 
-**For developers.** [GUI.md](GUI.md) describes the architecture.
+**For developers.** [docs/GUI.md](docs/GUI.md) describes the architecture.
 [docs/](docs/) holds design notes on the plugin system and individual
-algorithms. [NOTES.md](NOTES.md) records design decisions and measurements.
+algorithms. [docs/NOTES.md](docs/NOTES.md) records design decisions and measurements.
 
 ## License
 

@@ -15,7 +15,7 @@ on:
       - "csrc/**"
       - "setup.py"
       - "pyproject.toml"
-      - "ci/**"
+      - "scripts/ci_smoke.py"
       - ".github/workflows/wheels.yml"
   workflow_dispatch:
 
@@ -85,7 +85,7 @@ jobs:
       - run: python -m build --sdist
       # the sdist has to build on a machine that only has the sdist
       - run: python -m pip install dist/*.tar.gz
-      - run: python ci/smoke.py
+      - run: python scripts/ci_smoke.py
       - uses: actions/upload-artifact@v4
         with:
           name: sdist

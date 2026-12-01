@@ -606,7 +606,7 @@ template reaches -- 100 nm for a pore: a sparse pore found 50 nm off its
 centre, as happens at 500 photons, fails the far test only when the window
 takes in the far side of the pore.  With these rules the *NPC* preset finds
 what the ring template it replaced found: on the simulations of
-`studies/npc_le` with junk, over 18 conditions of labelling, photons and
+`benchmarks/studies/npc_le` with junk, over 18 conditions of labelling, photons and
 blinks, the pores found and the junk kept were within 1 % and 2 % of its,
 and the fitted labelling efficiency within 0.017.  The centre is
 fitted twice with the radius fixed at $R$, the second time on the window
@@ -643,7 +643,7 @@ them, because the ring filter answers a filled disc with a ring of response
 is an arc of the right radius with nothing inside.  On simulations with
 pore-sized clumps among the pores, the far test kept the clumps that reached
 the analysis to 3 to 5 per 300 pores at 5000 photons (16 to 19 with the
-fractions); see `studies/npc_le`.  `n_inside` and `n_outside` are there to
+fractions); see `benchmarks/studies/npc_le`.  `n_inside` and `n_outside` are there to
 look at all the same.
 
 **Why `n_ring >= 4`.**  Every localization in the band counts, precise or
@@ -651,7 +651,7 @@ not.  A pore that shows $k$ corners has at least $k$ of them, so with the
 analysis fitted from 5 corners, any value up to 5 loses no pore the analysis
 uses; 4 removes most of the background.  A higher value removes the sparse
 pores that still show 5 corners: 10 found 27 % of the pores showing 4
-corners in the simulations of `studies/npc_le`, and 14 % with one blink per
+corners in the simulations of `benchmarks/studies/npc_le`, and 14 % with one blink per
 fluorophore at 500 photons.
 
 **A disc's values.**  The window is $1.5 R$.  The centre is the mean

@@ -27,7 +27,7 @@ axis, and the *pull*, the error over the precision the table claims for that
 localization.  A pull of spread 1 says the reported precision is honest; the
 precision plugins test the same claim without a truth.  With z, fitted
 against true z is fitted by a line, whose slope is the scale of the axial
-calibration (1 is right; crowded spots pull it below, NOTES.md "Crowding
+calibration (1 is right; crowded spots pull it below, docs/NOTES.md "Crowding
 compresses z").
 
 The table's layer filter and ROI apply to the localizations, and the ROI to

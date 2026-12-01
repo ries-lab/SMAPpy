@@ -1,7 +1,7 @@
 """MBM: Imspector's beam-line monitoring beads, chosen again.
 
 Imspector corrects a MINFLUX measurement by the plain mean displacement of
-the beads it used (NOTES.md, "MINFLUX beam-line monitoring beads"): a bead
+the beads it used (docs/NOTES.md, "MINFLUX beam-line monitoring beads"): a bead
 that wanders or jumps moves every localization by its share, and the
 beads' scatter -- ~10 nm point to point in 3D -- goes into the correction
 undamped.  Here the beads' tracks (`io.msr.bead_table`) are judged against

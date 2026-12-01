@@ -156,7 +156,7 @@ def test_the_psf_windows_elliptical_method_saves_a_calibration_astigmatic_z_read
 
 def test_simulated_astigmatic_frames_fitted_elliptical_give_their_true_z(tmp_path):
     """The whole path: frames -> Gaussian 2D, elliptical -> Astigmatic z on the simulator's curves.
-    Isolated spots only: a neighbour in the fit box makes a spot rounder, z nearer focus (NOTES.md,
+    Isolated spots only: a neighbour in the fit box makes a spot rounder, z nearer focus (docs/NOTES.md,
     "Crowding compresses z")."""
     tifffile = pytest.importorskip("tifffile")
     from scipy.spatial import cKDTree

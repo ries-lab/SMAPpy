@@ -461,7 +461,7 @@ def trace_index(tid: np.ndarray) -> np.ndarray:
 
     In MINFLUX a still emitter's first localizations of a trace -- a bead's
     too -- often creep into place: 10-30 % of traces, over 5 to 30
-    localizations depending on the sequence (NOTES.md).  A filter on this
+    localizations depending on the sequence (docs/NOTES.md).  A filter on this
     (``trace_index > 20``) leaves each trace's start out of whatever
     averages it, which no rule could do better without knowing the
     sequence."""

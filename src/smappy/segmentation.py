@@ -80,7 +80,7 @@ Decisions the design left open, and why:
   120 nm kept them out, and two touching pores with them.  A candidate
   claims whether *keep* passes it or not: junk that claimed nothing left
   its localizations to the candidates beside it, which then passed (it
-  nearly doubled the junk on `studies/npc_le`'s simulations).  An ROI
+  nearly doubled the junk on `benchmarks/studies/npc_le`'s simulations).  An ROI
   already in the file claims as a candidate of the smallest radius would
   there, so a second run that does not replace adds no twins either.
 * **A ring's window reaches as far as its template**, ``max(1.5 R, R + 3 w)``
@@ -88,7 +88,7 @@ Decisions the design left open, and why:
   A pore found 50 nm off its centre, as sparse pores at 500 photons
   sometimes are, fails the far test only if the window takes in the far
   side of the pore; at 82.5 nm it did not, and the junk among the sites
-  kept doubled.  With both, the *NPC* preset finds on `studies/npc_le`'s
+  kept doubled.  With both, the *NPC* preset finds on `benchmarks/studies/npc_le`'s
   simulations with junk what the ring template found: over 18 conditions
   the sites on a pore and the junk within 1 % and 2 % of its, and the
   fitted labelling efficiency within 0.017.
@@ -504,7 +504,7 @@ def find_circles(locs, shape: str, min_radius_nm: float, max_radius_nm: float,
     `measure_disc`), and a weaker one is measured on what is left -- whether
     *keep* passes it or not: junk that claims nothing leaves its
     localizations to the candidates beside it, which then pass (letting only
-    those that pass claim nearly doubled the junk on `studies/npc_le`'s
+    those that pass claim nearly doubled the junk on `benchmarks/studies/npc_le`'s
     simulations).  ``touching`` is 0 and ``use`` unset until `judge`.
     """
     for name, value in (("bin", bin_nm), ("ring width", ring_width_nm)):

@@ -1,6 +1,6 @@
 # Performance
 
-Measurements and the investigations behind them, moved out of `NOTES.md`
+Measurements and the investigations behind them, moved out of `docs/NOTES.md`
 (which keeps the decisions).  Each number is for the machine named with it.
 
 ## Detection and fitting
@@ -619,7 +619,7 @@ What would help, in order -- the first two are done, below:
 **Done (2026-10): filters over the files shown, linking file by file.**
 `LocFilter.restrict` tests a layer's bounds on the spans of the files it
 shows (`LocSet.file_rows`), and `Tables` links a table of several files one
-file at a time, only the files the layers showing blinks show (NOTES.md,
+file at a time, only the files the layers showing blinks show (docs/NOTES.md,
 "Several files in one table").  The same run again, 10 files of 10 M:
 
 | | before | after |

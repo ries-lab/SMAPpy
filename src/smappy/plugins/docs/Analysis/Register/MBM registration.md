@@ -99,7 +99,7 @@ The text lists each pair and its residual after the map.  A residual well
 above the others' is a bead that moved between the measurements (or a
 wrong pair): it is worth re-running with *fit* on *translation*, or after
 removing that measurement's bad beads in MBM drift correction.  Untried on
-real sequential measurements so far (NOTES.md).
+real sequential measurements so far (docs/NOTES.md).
 
 ## Parameters
 

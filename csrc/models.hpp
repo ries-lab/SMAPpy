@@ -75,7 +75,7 @@ inline float max_value(const float* data, int sz) {
 // SMAP starts from the ROI's minimum, which on an sCMOS at a few photons per
 // pixel is 0 -- the 0.01 floor -- and a spline fit started there often never
 // left it: with 5 photons/px, a third to two thirds of the fits ended with no
-// background, their photons inflated and z frozen at its start (NOTES.md,
+// background, their photons inflated and z frozen at its start (docs/NOTES.md,
 // "A fit that starts at no background").  The border is mostly background
 // even for a wide defocused spot, and a mean of 4 (sz - 1) pixels is not
 // pulled to zero by shot noise the way a minimum is.  Starting higher still
