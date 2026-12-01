@@ -412,8 +412,11 @@ blinkers, 0 - 300 nm) nearly double the pairs DECODE finds below 100 nm with no 
 second slot adds under a point and fewer false splits, and pixelates more.  A cheap step for DECODE itself
 (to check in 2D and on real data) -- still far from what a fit finds (52 / 57 / 63 %).  **P_s1**: 8.8 / 16.3 /
 25.5 %, isolated split 0.62 %, Jaccard 0.562; GMN7C_s2 6.3 / 14.9 / 25.5 %.  Over two seeds each, the pairs
-in the training add 3 - 4 points below 100 nm and 2 - 3 at 100 - 200 nm, for -0.005 in Jaccard; S2's lead
-over P (under a point) is within the seeds' spread (S2_s1 queued to see).
+in the training add 3 - 4 points below 100 nm and 2 - 3 at 100 - 200 nm, for -0.005 in Jaccard.  **S2_s1**:
+12.3 / 19.8 / 29.2 %, isolated split 0.36 %, Jaccard 0.552, pixel_mod 0.041.  Over two seeds each the second
+slot adds about 2 points in every bin (S2 11.6 / 19.0 / 28.3 % against P 9.5 / 17.1 / 26.2 %, more than the
+seeds' spread of ~1.4) and halves the false splits (0.31 against 0.65 %), for -0.01 in Jaccard and more
+pixelation.
 
 **Arm E2wg** (2D, two slots, joint at a tenth of the weights, floor) beside Dd2g: Jaccard B7g / M7g 0.860 /
 0.904 (0.861 / 0.905), lateral RMSE still / walking / diffusing 18 / 25 / 28 nm (18 / 24 / 28), close moving
@@ -445,7 +448,9 @@ The spread between seeds is far below the effects reported here.
    floor on the track sigmas (Dd: stalled); two slots for crossings (E2, E2wg: no more partners found).
 4. **Static close pairs**: training with close pairs lit together (`SimulationSettings.pairs`) nearly doubles
    the pairs found below 100 nm in 3D on one seed, +3 - 4 points over two (5.7 - 6.3 -> 8.8 - 10.2 %); the
-   second slot adds no measurable more.  In 2D the network
+   second slot adds about 2 points more in every bin and halves the false splits, for -0.01 Jaccard and more
+   pixelation (two seeds each).  The fit it is compared with is optimistic (an isolated pair, one frame,
+   started near the truth), so the gap to it is overstated.  In 2D the network
    is already near a two-emitter fit; in 3D it stays far below one (52 / 57 / 63 %) -- the room for slots, or
    for something else, is there.
 5. **The bounds say much more is possible**: for a crossing pair a motion model holds the CRLB at 6 - 9 nm
