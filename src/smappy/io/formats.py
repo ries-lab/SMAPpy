@@ -168,6 +168,7 @@ def load(path, reader: Optional[Reader] = None, columns="standard",
     if keep is not None and reader.selects:
         kwargs["columns"] = keep
     locs, info = reader.load(Path(path), **kwargs)
+    _one_value_per_row(locs, reader, path)
     if keep is not None and not reader.selects:
         locs = _only(locs, keep)
     if reader.narrows:
@@ -176,6 +177,23 @@ def load(path, reader: Optional[Reader] = None, columns="standard",
         locs = Localizations(narrow_all(dict(locs.columns)), locs.metadata)
     info.n = len(locs)
     return with_nm(locs, info.pixelsize_nm), info
+
+
+def _one_value_per_row(locs: Localizations, reader: Reader, path) -> None:
+    """Refuse a column with several values per localization.
+
+    Everything after a reader -- filters, grouping, the renderers -- takes a
+    column as one value per row, and a 2-D array went through unnoticed until
+    merging broadcast it against a weight, 50 minutes and 51 M rows into a
+    session (DECODE-Plex's N x 2 ``phot``, 2026-12-01).  A reader splits such
+    an array into a column each (`io.decode`); this is the check that it did,
+    when the file is opened rather than when the table is first reduced.
+    """
+    wide = [f"{name} {np.shape(v)}" for name, v in locs.columns.items() if np.ndim(v) != 1]
+    if wide:
+        raise ValueError(f"{reader.name} reader: {Path(path).name} gave columns with more "
+                         f"than one value per localization: {', '.join(wide)}.  "
+                         "This is a bug in the reader; please report it.")
 
 
 def wanted_columns(reader: Reader, columns) -> Optional[Callable[[str], bool]]:

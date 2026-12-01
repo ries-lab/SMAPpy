@@ -346,6 +346,65 @@ def test_decode_crlbs_are_kept_as_standard_deviations(tmp_path):
     assert np.allclose(locs["z_crlb_nm"], [10, 20])
 
 
+def test_a_decode_plex_file_reads_each_channel_as_a_column_of_its_own(tmp_path):
+    """DECODE-Plex writes phot, bg, their sigmas and bounds and prob_code N x 2:
+    read whole they were 2-D "columns" that broke merging."""
+    path = decode_file(tmp_path / "plex.h5")
+    with h5py.File(path, "a") as f:
+        g = f["data"]
+        for name in ("phot", "phot_sig", "phot_cr", "bg", "bg_sig"):
+            del g[name]
+        g["phot"] = np.array([[600.0, 400.0], [1500.0, 500.0]], np.float32)
+        g["phot_sig"] = np.array([[30.0, 40.0], [5.0, 12.0]], np.float32)
+        g["phot_cr"] = np.array([[9.0, 16.0], [25.0, 144.0]], np.float32)
+        g["bg"] = np.array([[5.0, 7.0], [6.0, 8.0]], np.float32)
+        g["bg_sig"] = np.array([[1.0, 2.0], [1.0, 2.0]], np.float32)
+        g["prob_code"] = np.array([[0.9, 0.1], [np.nan, 0.6]], np.float32)
+    locs, _ = formats.load(path)
+    assert all(np.ndim(locs[c]) == 1 for c in locs)
+    assert np.allclose(locs["photons_ch0"], [600, 1500]) and np.allclose(locs["photons_ch1"], [400, 500])
+    assert np.allclose(locs["photons"], [1000, 2000])                      # the sum, as the fitter's
+    assert np.allclose(locs["photons_ch1_err"], [40, 12])
+    assert np.allclose(locs["photons_err"], [50, 13])                      # in quadrature
+    assert np.allclose(locs["photons_ch1_crlb"], [4, 12]) and np.allclose(locs["photons_crlb"], [5, 13])
+    assert np.allclose(locs["background"], [5, 6]) and np.allclose(locs["background_ch1"], [7, 8])
+    assert np.allclose(locs["background_ch1_err"], [2, 2])
+    assert np.allclose(locs["prob_code_ch1"], [0.1, 0.6]) and np.isnan(locs["prob_code_ch0"][1])
+    assert "prob_code" not in locs
+
+
+def test_a_decode_plex_table_merges(tmp_path):
+    """What broke on 51 M rows: merging with a NaN in a per-channel column."""
+    from smappy.group import GroupSettings, group
+    path = decode_file(tmp_path / "plex.h5")
+    with h5py.File(path, "a") as f:
+        g = f["data"]
+        del g["phot"]
+        g["phot"] = np.array([[600.0, 400.0], [1500.0, 500.0]], np.float32)
+        g["prob_code"] = np.array([[0.9, 0.1], [np.nan, 0.6]], np.float32)
+        g["xyz"][1] = g["xyz"][0]          # one place, adjacent frames: one blink
+        del g["frame_ix"]
+        g["frame_ix"] = np.array([0, 1])
+    locs, _ = formats.load(path)
+    grouped, _ = group(locs, GroupSettings())
+    assert len(grouped) == 1 and np.isclose(grouped["photons"][0], 3000)
+    assert np.isclose(grouped["prob_code_ch0"][0], 0.9)                    # the one with a value
+
+
+def test_a_reader_that_leaves_a_column_with_two_values_per_row_is_refused(tmp_path, monkeypatch):
+    from smappy.io import decode
+    path = decode_file(tmp_path / "fit.h5")
+    real = decode.load
+
+    def wide(p):
+        locs, info = real(p)
+        locs.columns["photons"] = np.stack([locs["photons"]] * 2, 1)
+        return locs, info
+    monkeypatch.setattr(formats.reader_for(path), "load", wide)
+    with pytest.raises(ValueError, match=r"photons \(2, 2\)"):
+        formats.load(path)
+
+
 # ----------------------------------------------------------------- export
 
 def export(ctx, tmp_path, name="out.csv", **settings):

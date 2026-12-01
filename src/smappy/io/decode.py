@@ -31,6 +31,13 @@ localization is what it reports and filters by, so that is
 standard deviations (``x_crlb_nm``, ...).  ``prob`` is kept under its name,
 the column to filter DECODE's detections by.  Everything else in ``/data``
 keeps its name.
+
+DECODE-Plex (two channels) writes ``phot``, ``bg``, their ``_sig`` and
+``_cr`` and ``prob_code`` with a value per channel, N x 2.  Each is read as a
+column per channel, ``photons_ch0`` / ``photons_ch1``, ``photons_ch0_err``,
+``prob_code_ch0``, ... -- the names SMAPpy's own fit with a DECODE-Plex model
+writes -- with ``photons`` the channels' sum and ``background`` channel 0's,
+as there.
 """
 from __future__ import annotations
 
@@ -59,6 +66,37 @@ def _text(value) -> Optional[str]:
     if value is None:
         return None
     return value.decode() if isinstance(value, bytes) else str(value)
+
+
+def _channel_name(target: str, c: int) -> str:
+    """``photons`` -> ``photons_ch0``, ``photons_err`` -> ``photons_ch0_err``:
+    the names SMAPpy's own DECODE-Plex and two-channel fitters write, which
+    *Assign colours* reads."""
+    for suffix in ("_err", "_crlb"):
+        if target.endswith(suffix):
+            return f"{target[:-len(suffix)]}_ch{c}{suffix}"
+    return f"{target}_ch{c}"
+
+
+def _per_channel(name: str, target: str, values: np.ndarray) -> dict:
+    """An N x C dataset -- DECODE-Plex's ``phot``, ``bg``, their ``_sig`` and
+    ``_cr``, ``prob_code`` -- as a column per channel.
+
+    A column holds one value per localization; read whole, an N x 2 array
+    went through as one "column" and broke merging 50 minutes later
+    (2026-12-01).  The totals are those of the fitter
+    (`decode_smlm.plex.fitter`): ``photons`` the channels' sum and its error
+    their errors in quadrature; ``background`` channel 0's, as its is.
+    """
+    values = values.astype(np.float32) if values.dtype.kind == "f" else values
+    out = {_channel_name(target, c): values[:, c] for c in range(values.shape[1])}
+    if name == "phot":
+        out[target] = values.sum(1, dtype=np.float64).astype(np.float32)
+    elif name == "phot_sig":       # photons_err, and photons_crlb from phot_cr
+        out[target] = np.sqrt((values.astype(np.float64) ** 2).sum(1)).astype(np.float32)
+    elif name in ("bg", "bg_sig"):
+        out[target] = values[:, 0]
+    return out
 
 
 def load(path: Path):
@@ -92,15 +130,21 @@ def load(path: Path):
                                            * scale).astype(np.float32)
     data.pop("xyz_sig", None)
     data.pop("xyz_cr", None)
+    n = len(columns["z_nm"]) if "z_nm" in columns else len(data["frame_ix"])
     renames = {"frame_ix": "frame", "phot": "photons", "bg": "background",
                "phot_sig": "photons_err", "bg_sig": "background_err"}
     for name, values in data.items():
         values = np.asarray(values)
         if name in ("phot_cr", "bg_cr"):
-            columns[renames[name[:-3]] + "_crlb"] = np.sqrt(values).astype(np.float32)
-            continue
-        target = renames.get(name, name)
-        if target == "frame":
+            name, values = name[:-3] + "_sig", np.sqrt(values)   # variances: as the sig
+            target = renames[name[:-4]] + "_crlb"
+        else:
+            target = renames.get(name, name)
+        if values.ndim == 2 and len(values) == n and values.shape[1] == 1:
+            values = values[:, 0]
+        if values.ndim == 2 and len(values) == n:
+            columns.update(_per_channel(name, target, values))
+        elif target == "frame":
             columns[target] = values.astype(np.int64)
         elif values.dtype.kind == "f":
             columns[target] = values.astype(np.float32)
