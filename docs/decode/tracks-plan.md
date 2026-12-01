@@ -639,3 +639,23 @@ no training; (2) the static layer as one more input map, as the field's u, v map
 drawn in training as background + the still molecules' spots with the noise a median of N frames leaves; (3) a
 memory over the whole movie -- the ConvGRU streamed with its state carried -- so the network builds the static
 picture itself (the "learn it" way; long training movies).  (1) is being tried first.
+
+**(1) tried: still localizations left out of the walker linking** (`density_compare.py still`; KD's offset linking
+redone on the rows whose still probability is at most a threshold, then *Classify tracks*; in-focus recall / precision):
+
+| | x1 GFP | x1 far-red | x2 GFP | x2 far-red | x4 GFP | x4 far-red |
+|---|---|---|---|---|---|---|
+| Fit moving spots | 0.22 / 0.50 | 0.29 / 0.64 | 0.14 / 0.36 | 0.20 / 0.54 | 0.04 / 0.20 | 0.07 / 0.30 |
+| netfit KD, all | 0.52 / 0.50 | 0.55 / 0.40 | 0.41 / 0.46 | 0.43 / 0.38 | 0.21 / 0.35 | 0.24 / 0.28 |
+| still <= 0.8 | 0.55 / 0.56 | 0.52 / 0.43 | 0.42 / 0.51 | 0.42 / 0.41 | 0.23 / 0.43 | 0.26 / 0.34 |
+| still <= 0.6 | 0.52 / 0.61 | 0.45 / 0.56 | 0.41 / 0.57 | 0.34 / 0.51 | 0.22 / 0.49 | 0.22 / 0.45 |
+| still <= 0.4 | 0.50 / 0.67 | 0.34 / 0.66 | 0.38 / 0.61 | 0.26 / 0.62 | 0.20 / 0.56 | 0.18 / 0.60 |
+
+At 0.4 netfit beats Fit moving spots in recall and precision in every cell: GFP 2.3 / 2.7 / 5 times the walkers at
+better precision, far-red 1.2 / 1.3 / 2.6 times at equal or better.  **Movie 6**, walkers per 100 um^2 (shuffled):
+still <= 0.8 119.6 (60.7) | 49.8 (6.7); <= 0.6 105.6 (45.3) | 38.9 (4.8); <= 0.4 89.5 (28.0) | 24.0 (2.8), GFP |
+far-red, against Fit moving spots' 29.8 (1.5) | 14.3 (0.0).  Above chance ~62 against ~28 (GFP) and ~21 against
+~14 (far-red), the GFP control down from 69 to 28 -- but still far above Fit moving spots' 1.5.  The control may not
+treat the two alike: shuffled frames make every spot jump, so few of netfit's read still and the cut removes little,
+while Fit moving spots' running median loses most spots on a shuffled movie.  To settle by eye (kymographs of the
+walkers netfit alone finds in GFP) or with the static layer as an input (2).
