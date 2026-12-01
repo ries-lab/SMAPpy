@@ -160,14 +160,14 @@ def netfit_locs(path, model0, model1, device="cuda", origin=(0, 0)):
         out = p(halves[ch][frames])
         k = p.window
         f_own = np.asarray(out["frame"], int) + k                 # index into this half's own frames
-        x_px, y_px = np.asarray(out["x"], float), np.asarray(out["y"], float)
+        x_px, y_px = np.asarray(out["x_pix"], float), np.asarray(out["y_pix"], float)
         z = np.asarray(out["z_nm"], float)
         from smappy.calibrate.gaussian_psf import record_of_file
         from smappy.netfit.train import settings_from_dict
         ts = settings_from_dict(p.metadata["settings"])
         rec = record_of_file(ts.calibration)
         sigma = z + (rec["sigma_ref_nm"] if rec else 0.0)
-        err = np.hypot(np.asarray(out["x_err"]), np.asarray(out["y_err"])) / np.sqrt(2) * compare.PX
+        err = np.hypot(np.asarray(out["x_err_pix"]), np.asarray(out["y_err_pix"])) / np.sqrt(2) * compare.PX
         tid = _offset_tracks(p, halves[ch][frames], out, f_own) if p.model.layout.track_off else None
         cols["x_nm"].append((x_px + (W if ch == 1 else 0) + origin[0]) * compare.PX)
         cols["y_nm"].append((y_px + origin[1]) * compare.PX)
@@ -199,8 +199,8 @@ def _offset_tracks(p, frames, out, f_own, gate=3.0):
     x = (x[..., r0:r0 + hh, c0:c0 + ww] - p.scaling.input_offset) / p.scaling.input_scale
     n = len(frames) - 2 * k
     off, sig = np.zeros((len(f_own), 2)), np.ones((len(f_own), 2))
-    col = np.clip(np.round(np.asarray(out["x"]) - c0).astype(int), 0, ww - 1)
-    row = np.clip(np.round(np.asarray(out["y"]) - r0).astype(int), 0, hh - 1)
+    col = np.clip(np.round(np.asarray(out["x_pix"]) - c0).astype(int), 0, ww - 1)
+    row = np.clip(np.round(np.asarray(out["y_pix"]) - r0).astype(int), 0, hh - 1)
     fo = np.asarray(out["frame"], int)
     with torch.no_grad():
         for a in range(0, n, 16):
@@ -210,7 +210,7 @@ def _offset_tracks(p, frames, out, f_own, gate=3.0):
             ii = fo[sel] - a
             off[sel] = np.stack([y[ii, lay.trk, row[sel], col[sel]], y[ii, lay.trk + 1, row[sel], col[sel]]], 1)
             sig[sel] = np.stack([y[ii, lay.trk + 4, row[sel], col[sel]], y[ii, lay.trk + 5, row[sel], col[sel]]], 1)
-    xy = np.c_[np.asarray(out["x"]), np.asarray(out["y"])]
+    xy = np.c_[np.asarray(out["x_pix"]), np.asarray(out["y_pix"])]
     tid = np.arange(len(fo))
     by = {f: np.flatnonzero(fo == f) for f in np.unique(fo)}
     for f in sorted(by):
