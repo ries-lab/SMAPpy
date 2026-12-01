@@ -94,15 +94,16 @@ def link_by_offsets(frame, x, y, dx, dy, sx, sy, *, memory: int = 3, gate: float
 
 
 def link_layers(frame, x, y, dx, dy, sx, sy, p_still, *, max_still: float = 0.4, memory: int = 3,
-                still_memory: int | None = None, gate: float = 3.0):
+                still_memory: int | None = None, gate: float = 3.0, still_gate: float | None = None):
     """Track ids and the layer (0 moving, 1 still) of each row: the still and the moving localizations linked apart
     (the module's docstring); the still layer's ids after the moving layer's.  ``still_memory``: the still layer's
-    own memory (None: ``memory``) -- a stuck molecule does not move, so its dark frames can be bridged far longer."""
+    own memory (None: ``memory``) -- a stuck molecule does not move, so its dark frames can be bridged far longer;
+    ``still_gate`` its own gate (None: ``gate``)."""
     p_still = np.nan_to_num(np.asarray(p_still, float), nan=0.0)
     still = p_still > max_still
     moving = link_by_offsets(frame, x, y, dx, dy, sx, sy, memory=memory, gate=gate, use=~still)
     rest = link_by_offsets(frame, x, y, dx, dy, sx, sy, memory=memory if still_memory is None else still_memory,
-                           gate=gate, use=still)
+                           gate=gate if still_gate is None else still_gate, use=still)
     off = int(moving.max()) + 1 if (moving >= 0).any() else 0
     tid = np.where(still, np.where(rest >= 0, rest + off, -1), moving)
     return tid, still.astype(np.int8)

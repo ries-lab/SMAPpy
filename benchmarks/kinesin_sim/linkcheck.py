@@ -35,11 +35,12 @@ from smappy.tracking.offsets import bridge_pauses, link_by_offsets, link_layers 
 #: the model whose tables are linked (`density_compare.py netfit` / `real_own` with its models)
 MODEL = os.environ.get("KINESIN_MODEL", "KD0_s0")
 VARIANTS = ("dropped, memory 1", "dropped, memory 3", "layers", "layers + pauses", "together, memory 1",
-            "together, memory 2", "layers, still memory 10")
+            "together, memory 2", "layers, still memory 10", "layers, still memory 10, gate 4",
+            "layers, still memory 10, gate 5", "layers, still memory 10, gate 6")
 
 
-def link(locs, variant, max_still=0.4):
-    """Track ids and the layer, per half and laser, the variant's way, then cut."""
+def link(locs, variant, max_still=0.4, cut=True):
+    """Track ids and the layer, per half and laser, the variant's way, then cut (``cut``)."""
     g = {k: np.asarray(locs[k]) for k in ("x_nm", "y_nm", "frame", "camera_channel", "own_index", "off_dx_px",
                                           "off_dy_px", "off_sx_px", "off_sy_px", "p_still", "p_walk")}
     tid = np.full(len(g["x_nm"]), -1)
@@ -59,13 +60,16 @@ def link(locs, variant, max_still=0.4):
                 mem = int(variant.split()[-1])
                 t = link_by_offsets(*args, memory=mem, use=~(np.nan_to_num(g["p_still"][r]) > max_still))
                 lay = np.zeros(len(r), np.int8)
-            elif variant == "layers, still memory 10":
-                t, lay = link_layers(*args, g["p_still"][r], max_still=max_still, memory=1, still_memory=10)
+            elif variant.startswith("layers, still memory 10"):
+                sg = float(variant.split()[-1]) if "gate" in variant else None
+                t, lay = link_layers(*args, g["p_still"][r], max_still=max_still, memory=1, still_memory=10,
+                                     still_gate=sg)
             else:
                 t, lay = link_layers(*args, g["p_still"][r], max_still=max_still, memory=3)
                 if variant.endswith("pauses"):
                     t = bridge_pauses(t, lay, f, x, y)
-            t = cut_tracks(t, f, x, y, walking=np.nan_to_num(g["p_walk"][r]) > 0.5)
+            if cut:
+                t = cut_tracks(t, f, x, y, walking=np.nan_to_num(g["p_walk"][r]) > 0.5)
             # singletons are no tracks
             _, inv, cnt = np.unique(t, return_inverse=True, return_counts=True)
             t = np.where((t >= 0) & (cnt[inv] >= 2), t, -1)
