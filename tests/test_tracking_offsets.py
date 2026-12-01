@@ -55,3 +55,25 @@ def test_a_walk_is_cut_at_a_jump_and_at_a_sharp_turn_but_a_diffuser_is_not_cut_a
     assert len(np.unique(cut_tracks(tid, f, xt, y, walking=np.ones(40, bool)))) == 2
     # the same turn, not walking: no turn is judged
     assert len(np.unique(cut_tracks(tid, f, xt, y, walking=np.zeros(40, bool)))) == 1
+
+
+def test_a_jump_between_two_diffusing_localizations_is_not_cut_and_a_still_molecules_jump_is():
+    rng = np.random.default_rng(2)
+    f = np.arange(40)
+    x = np.where(f >= 20, 4.0, 0.0) + rng.normal(0, 0.05, 40)
+    y = rng.normal(0, 0.05, 40)
+    tid = np.zeros(40, int)
+    assert len(np.unique(cut_tracks(tid, f, x, y, diffusing=np.zeros(40, bool)))) == 2
+    assert len(np.unique(cut_tracks(tid, f, x, y, diffusing=np.ones(40, bool)))) == 1
+
+
+def test_the_still_layer_takes_its_own_gate():
+    # a stuck molecule whose steps are ~6 offset sigmas: broken at gate 3, whole at a gate of 30
+    rng = np.random.default_rng(3)
+    f = np.arange(30)
+    x, y = rng.normal(0, 0.4, 30), rng.normal(0, 0.4, 30)
+    z, s = np.zeros(30), np.full(30, 0.1)
+    p_still = np.ones(30)
+    narrow, _ = link_layers(f, x, y, z, z, s, s, p_still, memory=1, still_memory=10)
+    wide, _ = link_layers(f, x, y, z, z, s, s, p_still, memory=1, still_memory=10, still_gate=30.0)
+    assert len(np.unique(wide)) == 1 < len(np.unique(narrow))

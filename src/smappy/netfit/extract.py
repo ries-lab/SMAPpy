@@ -89,6 +89,12 @@ def _values(v, lay, k: int = 0) -> dict:
     if lay.phase:                             # 4Pi: the slot's mean direction and its sigma
         f = lay.ph(k)
         out.update(phase_rad=torch.atan2(v[:, f + 1], v[:, f]), phase_err_rad=v[:, f + 2])
+    if lay.track_off:                         # where the molecule was in the frame before, pixels, and the sigmas
+        t, ts = lay.trk + 4 * k, lay.trk + 4 * lay.slots + 4 * k
+        out.update(off_dx=v[:, t], off_dy=v[:, t + 1], off_sx=v[:, ts], off_sy=v[:, ts + 1])
+    if lay.track_state:                       # the motion state's probabilities (0 still, 1 walking, 2 diffusing, `motion`)
+        S = lay.track_state
+        out["state_p"] = torch.softmax(v[:, lay.trk_state + S * k:lay.trk_state + S * (k + 1)], 1)
     return out
 
 

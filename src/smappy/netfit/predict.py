@@ -124,6 +124,25 @@ class Predictor:
         full[..., r0:r0 + hh, c0:c0 + ww] = bg
         return full.astype(np.float32)
 
+    def _track_cues(self, cols) -> dict:
+        """A tracking model's cues (`network`'s ``track``, docs/tracking-network-plan.md): the offset to where
+        each molecule was in the frame before and its sigmas, pixels, x mirrored back with the frames; the
+        motion state's probabilities, ``p_still``, ``p_walk``, ``p_diff`` (`motion`'s states)."""
+        out = {}
+        if "off_dx" in cols:
+            out.update(off_dx_pix=-cols["off_dx"] if self.frames_mirrored else cols["off_dx"],
+                       off_dy_pix=cols["off_dy"], off_sx_pix=cols["off_sx"], off_sy_pix=cols["off_sy"])
+        if "state_p" in cols:
+            p = np.asarray(cols["state_p"]).reshape(len(cols["frame"]), self.model.layout.track_state)
+            for i, name in enumerate(("p_still", "p_walk", "p_diff")[:p.shape[1]]):
+                out[name] = p[:, i]
+        return out
+
+    @property
+    def tracks(self) -> bool:
+        """Whether the model predicts offsets to the frame before (a tracking model)."""
+        return bool(self.model.layout.track_off)
+
     def __call__(self, photons, first_frame: int = 0, aux=None) -> dict:
         photons = np.asarray(photons, np.float32)
         two = self.channels.kind != ""
@@ -164,7 +183,8 @@ class Predictor:
                 e["frame"] = e["frame"] + a
                 parts.append(e)
         names = ("frame", "x", "y", "z_nm", "photons", "prob", "photons_err", "x_err", "y_err", "z_err_nm", "background")
-        names += tuple(c for c in ("photons_c", "photons_c_err", "background_c", "phase_rad", "phase_err_rad")
+        names += tuple(c for c in ("photons_c", "photons_c_err", "background_c", "phase_rad", "phase_err_rad",
+                                   "off_dx", "off_dy", "off_sx", "off_sy", "state_p")
                        if parts and c in parts[0])
         # a model with the reporting head reports its sigma; the mixture's is kept beside it, to compare
         mix = ("x_err_mix", "y_err_mix", "z_err_mix_nm") if parts and "x_err_mix" in parts[0] else ()
@@ -179,5 +199,6 @@ class Predictor:
                 "photons_err": cols["photons_err"],
                 **{c: cols[c] for c in ("photons_c", "photons_c_err", "background_c", "phase_rad", "phase_err_rad")
                    if c in cols},
+                **self._track_cues(cols),
                 **({"x_err_mix_pix": cols["x_err_mix"], "y_err_mix_pix": cols["y_err_mix"],
                     "z_err_mix_nm": cols["z_err_mix_nm"]} if mix else {})}

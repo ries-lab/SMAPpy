@@ -8,7 +8,10 @@ precision through *Classify tracks* by 0.07 at every density, recall unchanged (
 * **Jump** (any track): a step longer than both ``jump_median`` times the track's median step and ``jump_sigma``
   sqrt(2) times the track's own precision -- its second differences in consecutive frames, robust (1.4826 MAD /
   sqrt(6), as *Classify tracks* measures a track's precision, `track_classes.track_sigma`); steps over gaps scaled
-  by the square root of the gap.
+  by the square root of the gap.  Not where both ends of the step *diffuse* (``diffusing``, one flag per row, e.g.
+  the network's diffusing probability above a half): a diffuser's steps are heavy-tailed against its median, and on
+  the network's diffusion check the jump cut halved a diffuser's largest piece (0.64 -> 0.50, docs/tracking-network-
+  plan.md section 5); a still molecule or a walker that jumps is a mislink.
 * **Turn** (only where both stretches *walk*): over ``window`` localizations before and after a point, both
   stretches moving clearly (displacement above ``signif`` sigma) and turning by more than ``turn_deg`` or changing
   speed more than ``speed_ratio``-fold.  A diffuser's stretches turn at random, so turns are judged only where
@@ -30,7 +33,7 @@ def _sigma(x, y, f) -> float:
     return float(1.4826 * np.median(np.abs(dd - np.median(dd))) / np.sqrt(6))
 
 
-def cut_tracks(tid, frame, x, y, walking=None, *, jump_median: float = 3.0, jump_sigma: float = 2.5,
+def cut_tracks(tid, frame, x, y, walking=None, *, diffusing=None, jump_median: float = 3.0, jump_sigma: float = 2.5,
                window: int = 4, signif: float = 3.0, turn_deg: float = 90.0, speed_ratio: float = 3.0,
                floor: float = 0.0) -> np.ndarray:
     """New track ids, each track cut at its jumps and (walking) turns; -1 stays -1.  ``floor``: the precision never
@@ -39,6 +42,7 @@ def cut_tracks(tid, frame, x, y, walking=None, *, jump_median: float = 3.0, jump
     frame = np.asarray(frame, np.int64)
     out = np.full(len(tid), -1, np.int64)
     walking = None if walking is None else np.asarray(walking, bool)
+    diffusing = None if diffusing is None else np.asarray(diffusing, bool)
     o = np.lexsort((frame, tid))
     o = o[tid[o] >= 0]
     _, start, counts = np.unique(tid[o], return_index=True, return_counts=True)
@@ -54,6 +58,9 @@ def cut_tracks(tid, frame, x, y, walking=None, *, jump_median: float = 3.0, jump
             gap = np.sqrt(np.maximum(np.diff(pf), 1.0))
             med = np.median(step / gap)
             jump = (step > jump_median * med * gap) & (step > jump_sigma * np.sqrt(2) * sig * gap)
+            if diffusing is not None:
+                d = diffusing[rows]
+                jump &= ~(d[:-1] & d[1:])
             jumps = np.flatnonzero(jump) + 1
             cuts.update(jumps.tolist())
             if walking is not None and sig > 0:
