@@ -548,9 +548,14 @@ _offset_tracks`), and through the shared linking:
 * The offsets matter more here than on netfit's own simulations: in these dim, crowded movies a walker's
   neighbours are within the nearest-neighbour gate in many frames, and its dim frames are kept by the sigma
   gate rather than lost.  Through the shared linker KD and KB are about the same (KD a little better).
-* **Movie 6** is counted by `compare.real_stats`, which links with the shared linker: KD 126.6 (50.8) GFP, 23.2
-  (2.2) far-red -- the same as KB.  A count with KD's own tracks needs its own control (the movie's frames shuffled
-  before the network, so the offsets link chance); not done yet.
+* **Movie 6** by `compare.real_stats` (the shared linker): KD 126.6 (50.8) GFP, 23.2 (2.2) far-red, the same as KB.
+  **With KD's own offset-linked tracks** (`density_compare.py real_own`: `score_baseline.walking_of` on the track
+  ids in each lit disc; the control each half's own frames shuffled before the network reads them): GFP 186.4
+  walkers per 100 um^2 (shuffled 102.0), far-red 67.4 (15.9).  Above chance ~84 and ~52 against Fit moving spots'
+  ~35 and ~15: 2.4 and 3.4 times, as on the simulations.  But in GFP the control is high too -- a background of
+  ~500 photons a pixel and a crowded field, where the offsets also chain chance spots -- so its movie / shuffled
+  ratio is 1.8 against Fit moving spots' 2.5: many more walkers, less specific.  Worth a look by eye (kymographs of
+  a sample) before the GFP number is trusted; far-red is clean (67 against 16).
 * Caveats: one seed per model; own-track scoring counts every localization of a track (no quality filter), so
   the two methods' own-track numbers each carry their own pipeline's choices; the walking test is
   `score_baseline`'s for both.

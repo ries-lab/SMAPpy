@@ -139,8 +139,44 @@ def real(movie, model0=None, model1=None, device="cuda"):
     return stats
 
 
-def netfit_locs(path, model0, model1, device="cuda", origin=(0, 0)):
-    """Both halves' localizations, chip coordinates (``origin``: the camera ROI's corner, pixels)."""
+def real_own(movie, model0, model1, device="cuda", seed=0):
+    """Movie 6 counted with netfit's own offset-linked tracks: walkers per 100 um^2 in each lit disc, by
+    `score_baseline.walking_of` on the track ids, every localization counted; the control the same with each
+    half's own frames shuffled before the network reads them, so its offsets can link only by chance."""
+    from smappy.io.formats import save
+    out = {}
+    for label, shuffle in (("movie", None), ("shuffled", seed)):
+        locs = netfit_locs(movie, model0, model1, device, origin=compare.ROI, shuffle=shuffle)
+        save(locs, str(OUT / f"real_own.{label}.{Path(model0).parent.name}.hdf5"))
+        out[label] = own_counts(locs)
+    with open(OUT / f"real_own.{Path(model0).parent.name}.json", "w") as fh:
+        json.dump(out, fh, indent=1, default=float)
+    for ch in (0, 1):
+        print(f"real, netfit's own tracks, half {ch}: {out['movie'][ch]['walkers_per_100um2']:.1f} walkers per 100 um2,"
+              f" shuffled {out['shuffled'][ch]['walkers_per_100um2']:.1f}")
+    return out
+
+
+def own_counts(locs):
+    """`compare.real_stats`' walkers per 100 um^2 per lit disc, own frames, but on the table's track ids."""
+    f, c = np.asarray(locs["frame"]), np.asarray(locs["camera_channel"])
+    x, y, tid = np.asarray(locs["x_nm"]), np.asarray(locs["y_nm"]), np.asarray(locs["track_id"])
+    left_even = np.sum((c == 0) & (f % 2 == 0)) >= np.sum((c == 0) & (f % 2 == 1))
+    out = {}
+    for ch, (cx, cy, r) in compare.CIRCLES.items():
+        parity = (0 if left_even else 1) if ch == 0 else (1 if left_even else 0)
+        inside = np.hypot(x / compare.PX - compare.ROI[0] - cx, y / compare.PX - compare.ROI[1] - cy) <= r
+        sel = (c == ch) & (f % 2 == parity) & inside
+        runs, walk = SB.walking_of(tid[sel], x[sel], y[sel], f[sel] // 2)
+        area = np.pi * (r * compare.PX / 1000) ** 2
+        out[ch] = {"walkers_per_100um2": 100 * len(walk) / area, "walkers": len(walk),
+                   "tracks": int((np.asarray(runs.n) >= SB.MIN_RUN).sum()), "localizations": int(sel.sum())}
+    return out
+
+
+def netfit_locs(path, model0, model1, device="cuda", origin=(0, 0), shuffle=None):
+    """Both halves' localizations, chip coordinates (``origin``: the camera ROI's corner, pixels).  ``shuffle``
+    (a seed): each half's own frames read in a random order, labelled as if in order -- the control."""
     from smappy.io.tiff import open_stack
     from smappy.dynamic_layer import brightness, own_frames
     from smappy.locs import Localizations
@@ -156,8 +192,10 @@ def netfit_locs(path, model0, model1, device="cuda", origin=(0, 0)):
     next_id = 0
     for ch, model in enumerate((model0, model1)):
         p = Predictor(model, device)
-        frames = own[ch]
-        out = p(halves[ch][frames])
+        frames = np.asarray(own[ch])
+        order = (np.random.default_rng(shuffle + ch).permutation(len(frames)) if shuffle is not None
+                 else np.arange(len(frames)))
+        out = p(halves[ch][frames[order]])
         k = p.window
         f_own = np.asarray(out["frame"], int) + k                 # index into this half's own frames
         x_px, y_px = np.asarray(out["x_pix"], float), np.asarray(out["y_pix"], float)
@@ -168,7 +206,7 @@ def netfit_locs(path, model0, model1, device="cuda", origin=(0, 0)):
         rec = record_of_file(ts.calibration)
         sigma = z + (rec["sigma_ref_nm"] if rec else 0.0)
         err = np.hypot(np.asarray(out["x_err_pix"]), np.asarray(out["y_err_pix"])) / np.sqrt(2) * compare.PX
-        tid = _offset_tracks(p, halves[ch][frames], out, f_own) if p.model.layout.track_off else None
+        tid = _offset_tracks(p, halves[ch][frames[order]], out, f_own) if p.model.layout.track_off else None
         cols["x_nm"].append((x_px + (W if ch == 1 else 0) + origin[0]) * compare.PX)
         cols["y_nm"].append((y_px + origin[1]) * compare.PX)
         cols["frame"].append(np.asarray(frames)[f_own])
@@ -237,5 +275,7 @@ if __name__ == "__main__":
         baseline(sys.argv[2])
     elif cmd == "netfit":
         netfit(sys.argv[2], sys.argv[3], sys.argv[4])
+    elif cmd == "real_own":
+        real_own(sys.argv[2], sys.argv[3], sys.argv[4])
     elif cmd == "real":
         real(sys.argv[2], *(sys.argv[3:5] if len(sys.argv) > 4 else ()))
