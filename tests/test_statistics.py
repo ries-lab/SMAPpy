@@ -343,3 +343,29 @@ def test_each_visible_layer_gets_its_own_fits_drawn_as_steps_on_shared_bins():
     assert len(figure.axes) == 4 and len(steps) == 2
     # no *All* page: the main figure is every distribution already
     assert not any(plot.summary for plot in result.figures())
+    # every layer's numbers, the second's ending _L2
+    assert result.values["photons_n0_L2"] == pytest.approx(2.5 * N0, rel=0.03)
+    assert result.values["photons_n0"] == pytest.approx(N0, rel=0.03)
+
+
+def test_in_a_region_each_visible_layer_is_described_too():
+    from smappy.session import Session
+    a, b = simulate(n=20_000, seed=3), simulate(n=20_000, seed=4)
+    columns = {k: np.concatenate([a[k], b[k]]) for k in a.keys()}
+    columns["photons"][len(a):] *= 2.5
+    columns["channel"] = np.repeat([1, 2], [len(a), len(b)]).astype(np.int32)
+    session = Session(Localizations(columns, {"units": "nm"}))
+    session.add_layer()
+    for i, channel in enumerate((1, 2)):
+        session.layers[i].set_bound("channel", channel, channel)
+    project = session.rois
+    project.set_geometry(4000.0, "square")
+    file_id = next(iter(project.sources))
+    x, y = (float(np.median(np.asarray(session.locs[c]))) for c in ("x_nm", "y_nm"))
+    roi = project.add_roi(file_id, [x, y])
+    roi = roi if hasattr(roi, "id") else project.rois[roi]
+    ctx = project.region_context(roi, grouping=LocalizationStatistics.grouping)
+    result = LocalizationStatistics().run(ctx, StatisticsSettings())
+    v = result.values
+    assert v["n_locs"] > 100 and v["n_locs_L2"] > 100
+    assert v["photons_median_L2"] / v["photons_median"] == pytest.approx(2.5, rel=0.15)

@@ -966,6 +966,16 @@ class _Group:
     name: str = ""
     colour: str = "0.3"
     found: List[Distribution] = field(default_factory=list)
+    suffix: str = ""                    # its values' ending in a region table: "", "_L2"
+
+
+def _layer_values(groups: Sequence[_Group]) -> Dict[str, float]:
+    """Every layer's numbers (`statistics_values`), the first layer's under
+    their names and the others' ending ``_L2``, ``_L3``."""
+    out: Dict[str, float] = {}
+    for g in groups:
+        out.update({f"{k}{g.suffix}": v for k, v in statistics_values(g.locs, g.found).items()})
+    return out
 
 
 @register("Analysis/Measure/Localization Statistics")
@@ -984,7 +994,9 @@ class LocalizationStatistics(Plugin):
     # took an exposure typed in; and on_time_s in a region's row
     # 6: every visible layer described, as steps on shared bins with their
     # own fits, where it was the current layer's alone
-    version = "7"
+    # 8: in a region too, each visible layer; every layer's numbers kept,
+    # the others' ending _L2, _L3, where the current layer's alone were
+    version = "8"
 
     def run(self, ctx: Context, settings: StatisticsSettings) -> Result:
         groups = self._groups(ctx, settings)
@@ -1043,7 +1055,7 @@ class LocalizationStatistics(Plugin):
         # under the other, and the per-frame panel squeezed beside it read
         # worse than either tab on its own
         return Result(text="\n".join(lines), data=data, settings=settings,
-                      values=statistics_values(main.locs, found),
+                      values=_layer_values(groups),
                       plot=Plot(draw=plot, panels=len(keys), summary=False,
                                 size=(5.5, max(2.1 * len(keys), 2.1))),
                       plots=({"per frame": Plot(lambda ax: draw_per_frame(ax, per_frame),
@@ -1055,21 +1067,16 @@ class LocalizationStatistics(Plugin):
         """What is described: every visible layer as it shows it, when the
         localizations are *as plotted* and there is more than one -- the
         comparison is usually between them -- else the current layer's table.
-        A region describes its own rows, and *all, unfiltered* the whole
-        table, once."""
-        from .line_profile import layer_colour
-        layers = getattr(ctx.session, "layers", None) or []
-        visible = [i for i, layer in enumerate(layers)
-                   if not layer.is_image and layer.visible]
-        if (ctx.per_region or settings.source == "all" or len(visible) < 2):
+        In a region, each visible layer's rows of it (version 8); *all,
+        unfiltered* the whole table, once."""
+        found = ctx.layers() if settings.source != "all" else []
+        if len(found) < 2:
             return [LocalizationStatistics._group(ctx, settings, None)]
         groups: List[_Group] = []
-        for i in visible:
-            taken = [g.colour for g in groups]
-            g = LocalizationStatistics._group(ctx, settings, i)
-            g.name = layers[i].name
-            g.colour = layer_colour(layers[i].get_display(), len(groups), taken)
-            g.current = i == ctx.layer
+        for f in found:
+            g = LocalizationStatistics._group(ctx, settings, f.index)
+            g.name, g.colour, g.suffix = f.name, f.colour, f.suffix
+            g.current = f.index == ctx.layer
             groups.append(g)
         return groups
 
