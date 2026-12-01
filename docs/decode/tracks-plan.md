@@ -486,3 +486,18 @@ when and by how much does netfit beat it as the data get denser?  And netfit tra
 
 **Fit moving spots at x1** (shared linking): GFP in-focus walker recall 0.32, precision 0.40; far-red 0.24, 0.49
 -- as `RESULTS.md` found on its simulations.
+
+**Fit moving spots across density** (`density_table.py`):
+
+| density | method | how | GFP true / 100 um2 | GFP recall / precision / called | far-red true / 100 um2 | far-red recall / precision / called |
+|---|---|---|---|---|---|---|
+| x1 | fms | own tracks | 154 | 0.35 / 0.40 / 402 | 96 | 0.35 / 0.47 / 178 |
+| x1 | fms | shared linking | 154 | 0.32 / 0.40 / 377 | 96 | 0.24 / 0.49 / 110 |
+| x2 | fms | own tracks | 311 | 0.20 / 0.32 / 583 | 203 | 0.23 / 0.41 / 265 |
+| x2 | fms | shared linking | 311 | 0.20 / 0.33 / 556 | 203 | 0.17 / 0.44 / 183 |
+| x4 | fms | own tracks | 629 | 0.07 / 0.20 / 678 | 398 | 0.11 / 0.29 / 341 |
+| x4 | fms | shared linking | 629 | 0.07 / 0.21 / 619 | 398 | 0.10 / 0.33 / 255 |
+
+It falls off steeply: the GFP half's in-focus recall 0.35 -> 0.20 -> 0.07 and precision 0.40 -> 0.32 -> 0.20 from
+x1 to x4.  On movie 6 (`compare.real_stats` on its localizations): GFP 58.1 walkers per 100 um^2 against 23.5 with
+the frames shuffled, far-red 19.2 against 3.8.

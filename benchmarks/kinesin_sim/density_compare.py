@@ -125,8 +125,8 @@ def real(movie, model0=None, model1=None, device="cuda"):
         locs = netfit_locs(movie, model0, model1, device, origin=compare.ROI)
         tag, filt = "netfit_" + Path(model0).parent.name, NETFIT_FILTER
     save(locs, str(OUT / f"real.{tag}.hdf5"))
-    old = dict(compare.FILTER)
-    compare.FILTER.clear(); compare.FILTER.update(filt)
+    old, new = dict(compare.FILTER), dict(filt)          # filt may be compare.FILTER itself
+    compare.FILTER.clear(); compare.FILTER.update(new)
     try:
         stats = compare.real_stats(locs)
     finally:
