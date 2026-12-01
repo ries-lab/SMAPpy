@@ -420,3 +420,43 @@ def test_state_switching_warns_when_the_fast_jump_is_large_against_the_spacing()
     assert crowded == pytest.approx(0.4, rel=0.15) and warned
     sparse, quiet = warnings_at(0.05)
     assert sparse < 0.12 and not quiet
+
+
+def test_each_visible_layer_is_analysed_drawn_over_the_other_and_written_onto_its_rows():
+    """Two populations, a layer each: their own D, their own values (_L2), and
+    the per-track D written onto each one's rows."""
+    import matplotlib
+    matplotlib.use("Agg")
+    from matplotlib.figure import Figure
+    from smappy.locs import Localizations
+    from smappy.session import Session
+    slow = simulate_tracks(n_frames=500, density_um2=0.03, d_um2_s=(0.05,),
+                           track_frames=30, seed=11)
+    fast = simulate_tracks(n_frames=500, density_um2=0.03, d_um2_s=(0.5,),
+                           track_frames=30, seed=12)
+    offset = int(np.max(np.asarray(slow["track_id_true"]))) + 1
+    columns = {k: np.concatenate([np.asarray(slow[k]), np.asarray(fast[k])])
+               for k in slow.keys() if k in fast}
+    ids = np.asarray(fast["track_id_true"])
+    columns["track_id_true"][len(slow):] = np.where(ids >= 0, ids + offset, -1)
+    columns["channel"] = np.repeat([0, 1], [len(slow), len(fast)])
+    session = Session(Localizations(columns, dict(slow.metadata)))
+    session.show_grouped(0, False)
+    session.add_layer(like=0)
+    for i, layer in enumerate(session.layers):
+        layer.set_bound("channel", i - 0.5, i + 0.5)
+        layer.name = ("slow", "fast")[i]
+    settings = TrackingAnalysis.Settings(id_column="track_id_true")
+    settings.msd_fit.write_columns = True
+    result = session.run(TrackingAnalysis(), settings)
+    v = result.values
+    assert v["msd_D_um2_per_s"] == pytest.approx(0.05, rel=0.25)
+    assert v["msd_D_um2_per_s_L2"] == pytest.approx(0.5, rel=0.25)
+    assert "slow:" in result.text and "fast:" in result.text
+    D = np.asarray(session.locs["track_D_um2_per_s"])
+    channel = np.asarray(session.locs["channel"])
+    assert np.nanmedian(D[channel == 1]) > 4 * np.nanmedian(D[channel == 0])
+    result.plot.draw(Figure())
+    session.layers[1].visible = False
+    one = session.run(TrackingAnalysis(), TrackingAnalysis.Settings(id_column="track_id_true"))
+    assert "msd_D_um2_per_s_L2" not in one.values

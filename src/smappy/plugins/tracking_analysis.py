@@ -38,8 +38,8 @@ colour the tracks by them.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Any, Dict, Optional
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional
 
 import numpy as np
 
@@ -142,7 +142,7 @@ class TrackingAnalysis(Plugin):
     per_region = True
     # tracks are of localizations, whatever the layer shows
     grouping = "ungrouped"
-    version = "3"
+    version = "4"        # 4: each visible layer, overlaid, its values ending _L2
 
     def changes_locs_for(self, settings: TrackingAnalysisSettings) -> bool:
         return bool((settings.msd and settings.msd_fit.write_columns)
@@ -174,7 +174,6 @@ class TrackingAnalysis(Plugin):
 
     def run(self, ctx: Context, settings: TrackingAnalysisSettings) -> Result:
         from ..metadata import table_frame_time
-        from ..tracking.analysis import fit_jumps, gather, jumps_over_lags, msd_analysis
         if not (settings.msd or settings.jumps or settings.spectrum or settings.switching):
             raise ValueError("tick MSD, jump distances, D spectrum or state switching")
         locs = ctx.locs
@@ -184,11 +183,79 @@ class TrackingAnalysis(Plugin):
             if c not in locs:
                 raise ValueError(f"tracking needs {c}: the table has "
                                  + ", ".join(sorted(locs.keys())))
-        use = np.asarray(ctx.selection.mask, dtype=bool)
         clock = "time_s" in locs
         ft = None if clock else (settings.frame_time_ms or table_frame_time(locs))
         if not clock and not ft:
             raise ValueError(NO_FRAME_TIME)
+        if "xy_err_nm" not in locs and settings.msd_fit.offset == "precisions":
+            ctx.warn("no xy_err_nm: the offset is taken as 0; fit it instead")
+        # each visible layer on its own -- two colours, or a population
+        # filtered against the rest -- over the one table of localizations
+        # (`grouping`), the first layer's values under their names and the
+        # others' ending _L2, _L3 (version 4)
+        layers = [f for f in ctx.layers() if f.table is locs or f.index is None]
+        if not layers:
+            layers = ctx.layers()
+        several = len(layers) > 1
+        found: List[_Measured] = []
+        for layer in layers:
+            use = np.asarray(layer.selection.mask, dtype=bool)
+            if len(use) != len(locs):
+                use = np.asarray(ctx.selection.mask, dtype=bool)
+            m = self._measure(ctx, settings, locs, use, column, ft, clock)
+            if m is None:
+                if several:
+                    ctx.warn(f"{layer.name}: no tracks; left out")
+                    continue
+                if ctx.per_region:
+                    return Result(values={"n_tracks": 0}, settings=settings)
+                raise ValueError(f"no tracks: no localization has a {column} (-1 is none)")
+            m.layer = layer
+            found.append(m)
+        if not found:
+            if ctx.per_region:
+                return Result(values={"n_tracks": 0}, settings=settings)
+            raise ValueError(f"no tracks in any visible layer ({column}; -1 is none)")
+        values: Dict[str, Any] = {}
+        arrays: Dict[str, np.ndarray] = {}
+        lines: List[str] = []
+        id_regions: Dict[str, Any] = {}
+        for place, m in enumerate(found):
+            suffix = "" if place == 0 else f"_L{place + 1}"
+            values.update({f"{k}{suffix}": v for k, v in m.values.items()})
+            arrays.update({f"{k}{suffix}": v for k, v in m.arrays.items()})
+            if several:
+                lines.append(f"{m.layer.name}:")
+                lines += [f"  {line}" for line in m.lines]
+            else:
+                lines += m.lines
+            if m.id_regions and not id_regions:
+                id_regions = m.id_regions
+        out_locs = None if ctx.per_region else _written(locs, found, settings)
+        panels = (found[0].panels if not several else _overlaid_panels(found))
+
+        def draw(figure):
+            axes = np.atleast_1d(figure.subplots(1, len(panels)))
+            for ax, panel in zip(axes, panels):
+                panel(ax)
+
+        plot = (Plot(draw, panels=len(panels), size=(4.0 * len(panels), 3.6))
+                if panels else None)
+        first = found[0]
+        return Result(locs=out_locs, text="\n".join(lines), values=values,
+                      id_regions=id_regions,
+                      arrays=arrays, plot=plot, settings=settings,
+                      data={"msd": first.msd, "jumps": first.jump,
+                            "spectrum": first.spec, "switching": first.hmm,
+                            "tracks": first.t,
+                            "layers": {m.layer.name: m for m in found}},
+                      title="tracking analysis")
+
+    def _measure(self, ctx: Context, settings: TrackingAnalysisSettings, locs, use,
+                 column: str, ft, clock: bool) -> Optional["_Measured"]:
+        """Every ticked approach over the tracks of the rows ``use``: one
+        layer's answer, or None when it holds no track."""
+        from ..tracking.analysis import fit_jumps, gather, jumps_over_lags, msd_analysis
         ids = np.where(use, np.asarray(locs[column], np.int64), -1)   # -1: in none
         in_3d = settings.use_z and "z_nm" in locs
         t = gather(ids, locs["frame"], locs["x_nm"], locs["y_nm"],
@@ -198,27 +265,20 @@ class TrackingAnalysis(Plugin):
                    frame_time_s=(ft or 1.0) / 1000.0,
                    time_s=locs["time_s"] if clock else None)
         if not t.n_tracks:
-            if ctx.per_region:
-                return Result(values={"n_tracks": 0}, settings=settings)
-            raise ValueError(f"no tracks: no localization has a {column} (-1 is none)")
+            return None
         if ctx.stopped:
             raise Stopped("tracking analysis stopped: nothing measured")
-        if "xy_err_nm" not in locs and settings.msd_fit.offset == "precisions":
-            ctx.warn("no xy_err_nm: the offset is taken as 0; fit it instead")
-        values: Dict[str, Any] = {"n_tracks": int(t.n_tracks)}
-        arrays: Dict[str, np.ndarray] = {}
-        lines = [f"{t.n_tracks} tracks of {len(t.rows)} localizations ({column}), "
-                 f"a step of {t.dt_s * 1000:.4g} ms"
-                 + (" (time_s)" if clock else "") + (", 3D" if in_3d else "")]
-        panels = []
-        msd = jump = None
-        out_locs = None
-        id_regions = {}
+        out = _Measured(t=t, tj=t)
+        values, arrays, lines, panels = out.values, out.arrays, out.lines, out.panels
+        values["n_tracks"] = int(t.n_tracks)
+        lines.append(f"{t.n_tracks} tracks of {len(t.rows)} localizations ({column}), "
+                     f"a step of {t.dt_s * 1000:.4g} ms"
+                     + (" (time_s)" if clock else "") + (", 3D" if in_3d else ""))
 
         if settings.msd:
             m = settings.msd_fit
             ctx.report("tracking analysis: MSD")
-            msd = msd_analysis(t, m.offset == "fitted", m.lags, m.min_length)
+            msd = out.msd = msd_analysis(t, m.offset == "fitted", m.lags, m.min_length)
             p = msd.pooled
             per = msd.per_track
             have = np.isfinite(per.D_um2_per_s)
@@ -241,8 +301,6 @@ class TrackingAnalysis(Plugin):
                 f"with {m.min_length}+ localizations): D = "
                 f"{values['track_D_median_um2_per_s']:.4g} µm²/s, alpha = "
                 f"{values['track_alpha_median']:.3g}")
-            if m.write_columns and not ctx.per_region:
-                out_locs = _with_track_values(locs, t, per)
             if not ctx.per_region:
                 from ..region_runs import column_table, layer_mask
                 if np.array_equal(layer_mask(ctx), use):
@@ -253,7 +311,7 @@ class TrackingAnalysis(Plugin):
                                  "D_um2_per_s": per.D_um2_per_s, "alpha": per.alpha,
                                  "lags": per.lags.astype(float),
                                  "reduced_error": per.x}
-                    id_regions = {column: {self.name: column_table(
+                    out.id_regions = {column: {self.name: column_table(
                         locs, column, self.name, msd.ids, per_track, step,
                         layer=ctx.layer, session=ctx.session)}}
                     lines.append(f"kept per track as 'per {column}: {self.name}'")
@@ -269,11 +327,13 @@ class TrackingAnalysis(Plugin):
                         locs["xy_err_nm"] if "xy_err_nm" in locs else None,
                         frame_time_s=(ft or 1.0) / 1000.0,
                         time_s=locs["time_s"] if clock else None)
+        out.tj = tj
 
         if settings.jumps:
             j = settings.jump_fit
             ctx.report("tracking analysis: jump distances")
             d2, err, lag = jumps_over_lags(tj, j.lags)
+            jump = None
             try:
                 jump = fit_jumps(d2, err, tj.dims, lag * t.dt_s, j.states,
                                  focal_range_nm=focus, step_s=t.dt_s)
@@ -281,6 +341,7 @@ class TrackingAnalysis(Plugin):
                 if not ctx.per_region:
                     raise
                 ctx.warn(str(error))
+            out.jump = jump
             if jump is not None:
                 for i, (D, f) in enumerate(zip(jump.D_um2_per_s, jump.fraction), 1):
                     values[f"jump_D{i}_um2_per_s"] = float(D)
@@ -304,14 +365,14 @@ class TrackingAnalysis(Plugin):
                 one = lag == 1
                 r = np.sqrt(d2[one])
                 err_typical = float(np.median(err[one])) if one.any() else 0.0
+                out.jump_r, out.jump_err = r, err_typical
                 panels.append(lambda ax, r=r, jump=jump, dims=tj.dims: draw_jumps(
                     ax, r, jump, err_typical, dims, t.dt_s))
                 if len(jump.lag_s) > 1:
-                    seen = _seen_per_lag(d2, err, lag, jump, tj.dims, t.dt_s)
+                    seen = out.seen = _seen_per_lag(d2, err, lag, jump, tj.dims, t.dt_s)
                     panels.append(lambda ax, jump=jump, seen=seen: draw_shares(
                         ax, jump, seen))
 
-        spec = None
         if settings.spectrum:
             sp = settings.spectrum_fit
             ctx.report("tracking analysis: D spectrum")
@@ -319,14 +380,16 @@ class TrackingAnalysis(Plugin):
             if not 0 < sp.d_min < sp.d_max:
                 raise ValueError(f"the D grid runs from {sp.d_min:g} to {sp.d_max:g} "
                                  "µm²/s: the first must be the smaller")
+            spec = None
             try:
                 spec = spectrum(tj, d_grid(sp.d_min, sp.d_max), sp.split, focus)
             except ValueError as error:
                 if not ctx.per_region:
                     raise
                 ctx.warn(str(error))
+            out.spec = spec
             if spec is not None:
-                found = peaks(spec)
+                found = out.found = peaks(spec)
                 values["n_pieces"] = len(spec.pieces)
                 for i, (D, f) in enumerate(found, 1):
                     values[f"spectrum_D{i}_um2_per_s"] = D
@@ -341,24 +404,23 @@ class TrackingAnalysis(Plugin):
                     + (", ".join(f"{D:.3g} µm²/s ({100 * f:.0f}%)" for D, f in found)
                        or "none"))
                 if sp.write_column and not ctx.per_region:
-                    out_locs = _with_column(out_locs if out_locs is not None else locs,
-                                            "D_post_um2_per_s",
-                                            per_localization(tj, spec, len(locs)))
+                    out.d_post = per_localization(tj, spec, len(locs))
                 panels.append(lambda ax, spec=spec, found=found: draw_spectrum(
                     ax, spec, found))
 
-        hmm = None
         if settings.switching:
             sw = settings.switching_fit
             ctx.report("tracking analysis: state switching")
             from ..tracking.hmm import (CROWDED, crowding, fit_hmm, nearest_spacing_nm,
                                         per_localization as hmm_states)
+            hmm = None
             try:
                 hmm = fit_hmm(tj, sw.states)
             except ValueError as error:
                 if not ctx.per_region:
                     raise
                 ctx.warn(str(error))
+            out.hmm = hmm
             if hmm is not None:
                 p = hmm.params
                 fractions, dwell = hmm.fractions, p.dwell_s()
@@ -379,7 +441,8 @@ class TrackingAnalysis(Plugin):
                              f"tracks; {states} (fraction, dwell)"
                              + (f"; rates {rates}" if rates else "")
                              + f"; BIC {hmm.bic:.1f}")
-                spacing = nearest_spacing_nm(np.asarray(locs["x_nm"])[use], np.asarray(locs["y_nm"])[use],
+                spacing = nearest_spacing_nm(np.asarray(locs["x_nm"])[use],
+                                             np.asarray(locs["y_nm"])[use],
                                              np.asarray(locs["frame"])[use])
                 crowded = crowding(p, t.dt_s, spacing)
                 values["hmm_crowding"] = crowded
@@ -397,35 +460,95 @@ class TrackingAnalysis(Plugin):
                              "take the fractions from the jump distances or the D "
                              "spectrum")
                 if sw.write_columns and not ctx.per_region:
-                    prob, state = hmm_states(tj, p, len(locs))
-                    base = out_locs if out_locs is not None else locs
-                    out_locs = _with_states(base, prob, state)
+                    out.hmm_columns = hmm_states(tj, p, len(locs))
                 panels.append(lambda ax, hmm=hmm: draw_switching(ax, hmm))
-
-        def draw(figure):
-            axes = np.atleast_1d(figure.subplots(1, len(panels)))
-            for ax, panel in zip(axes, panels):
-                panel(ax)
-
-        plot = (Plot(draw, panels=len(panels), size=(4.0 * len(panels), 3.6))
-                if panels else None)
-        return Result(locs=out_locs, text="\n".join(lines), values=values,
-                      id_regions=id_regions,
-                      arrays=arrays, plot=plot, settings=settings,
-                      data={"msd": msd, "jumps": jump, "spectrum": spec,
-                            "switching": hmm, "tracks": t},
-                      title="tracking analysis")
+        return out
 
 
-def _with_track_values(locs: Localizations, t, per) -> Localizations:
-    """``track_D_um2_per_s`` and ``track_alpha`` on the analysed rows, NaN
-    elsewhere and for a track too short; recipes that average per blink."""
+@dataclass
+class _Measured:
+    """One layer's tracking analysis: what is drawn, kept and written."""
+    t: Any
+    tj: Any
+    layer: Any = None
+    values: Dict[str, Any] = field(default_factory=dict)
+    arrays: Dict[str, np.ndarray] = field(default_factory=dict)
+    lines: List[str] = field(default_factory=list)
+    panels: List[Any] = field(default_factory=list)
+    id_regions: Dict[str, Any] = field(default_factory=dict)
+    msd: Any = None
+    jump: Any = None
+    jump_r: Any = None
+    jump_err: float = 0.0
+    seen: Any = None
+    spec: Any = None
+    found: Any = None
+    hmm: Any = None
+    d_post: Optional[np.ndarray] = None
+    hmm_columns: Any = None
+
+
+def _written(locs: Localizations, found: List["_Measured"],
+             settings: "TrackingAnalysisSettings") -> Optional[Localizations]:
+    """The columns asked for, each layer's onto its own rows: NaN (or -1)
+    where no layer analysed a row; a row two layers share takes the later's."""
+    out = None
+    if settings.msd and settings.msd_fit.write_columns:
+        D = np.full(len(locs), np.nan, np.float32)
+        alpha = np.full(len(locs), np.nan, np.float32)
+        for m in found:
+            if m.msd is not None:
+                D[m.t.rows] = m.msd.per_track.D_um2_per_s[m.t.track]
+                alpha[m.t.rows] = m.msd.per_track.alpha[m.t.track]
+        out = _with_track_arrays(locs, D, alpha)
+    posts = [m.d_post for m in found if m.d_post is not None]
+    if posts:
+        column = np.full(len(locs), np.nan)
+        for post in posts:
+            post = np.asarray(post, float)
+            column = np.where(np.isfinite(post), post, column)
+        out = _with_column(out if out is not None else locs, "D_post_um2_per_s", column)
+    states = [m.hmm_columns for m in found if m.hmm_columns is not None]
+    if states:
+        prob, state = (np.array(a, copy=True) for a in states[0])
+        for p, s in states[1:]:
+            here = np.asarray(s) >= 0
+            if p.shape[1] == prob.shape[1]:
+                prob[here], state[here] = p[here], np.asarray(s)[here]
+        out = _with_states(out if out is not None else locs, prob, state)
+    return out
+
+
+def _overlaid_panels(found: List["_Measured"]) -> List[Any]:
+    """Several layers' figures: what has one curve per layer overlaid in the
+    layers' colours -- the MSD, the D per track, the jumps, the D spectrum --
+    and what is a picture of one layer's states one panel each."""
+    panels: List[Any] = []
+    if any(m.msd is not None for m in found):
+        panels += [lambda ax: draw_msd_layers(ax, found),
+                   lambda ax: draw_track_d_layers(ax, found)]
+    if any(m.jump is not None for m in found):
+        panels.append(lambda ax: draw_jumps_layers(ax, found))
+        for m in found:
+            if m.jump is not None and m.seen is not None:
+                panels.append(lambda ax, m=m: _titled(draw_shares, ax, m,
+                                                      m.jump, m.seen))
+    if any(m.spec is not None for m in found):
+        panels.append(lambda ax: draw_spectrum_layers(ax, found))
+    for m in found:
+        if m.hmm is not None:
+            panels.append(lambda ax, m=m: _titled(draw_switching, ax, m, m.hmm))
+    return panels
+
+
+def _titled(draw, ax, m: "_Measured", *args) -> None:
+    draw(ax, *args)
+    ax.set_title(f"{m.layer.name}: {ax.get_title()}", fontsize=9, color=m.layer.colour)
+
+
+def _with_track_arrays(locs: Localizations, D: np.ndarray, alpha: np.ndarray
+                       ) -> Localizations:
     from ..mathparse import remember
-    n = len(locs)
-    D = np.full(n, np.nan, np.float32)
-    alpha = np.full(n, np.nan, np.float32)
-    D[t.rows] = per.D_um2_per_s[t.track]
-    alpha[t.rows] = per.alpha[t.track]
     out = Localizations({**locs.columns, "track_D_um2_per_s": D, "track_alpha": alpha},
                         dict(locs.metadata))
     remember(out, "track_D_um2_per_s", "", grouped="mean")
@@ -604,3 +727,89 @@ def draw_switching(ax, hmm) -> None:
     ax.set_aspect("equal")
     ax.axis("off")
     ax.set_title("state switching", fontsize=9)
+
+
+def draw_msd_layers(ax, found) -> None:
+    """Each layer's pooled MSD and its fitted line, in the layer's colour."""
+    top = 0.0
+    for m in found:
+        if m.msd is None:
+            continue
+        p, colour = m.msd.pooled, m.layer.colour
+        k = int(p.lags[0])
+        t, y = m.msd.lag_s, m.msd.msd_nm2
+        n = min(len(t), max(3 * k, 5))
+        ax.plot(t[:n], y[:n] / 1e6, "o", ms=3, color=colour, alpha=0.8)
+        line = np.linspace(0, t[n - 1], 50)
+        D = p.D_um2_per_s[0]
+        fit = p.offset_nm2[0] / 1e6 + 2 * m.t.dims * D * line
+        ax.plot(line, fit, color=colour, lw=1, label=f"{m.layer.name}: D = {D:.3g} µm²/s")
+        top = max(top, float(np.nanmax(np.r_[fit, y[:n] / 1e6])))
+    ax.set_ylim(0, top * 1.1 if top > 0 else 1)
+    ax.set_xlim(left=0)
+    ax.set_xlabel("lag (s)")
+    ax.set_ylabel("MSD (µm²)")
+    ax.legend(fontsize=7)
+    ax.set_title("MSD of all tracks", fontsize=9)
+
+
+def draw_track_d_layers(ax, found) -> None:
+    """Each layer's per-track D, as outlines on one log axis."""
+    every = [m.msd.per_track.D_um2_per_s for m in found if m.msd is not None]
+    every = np.concatenate(every) if every else np.zeros(0)
+    every = every[np.isfinite(every) & (every > 0)]
+    if len(every):
+        bins = np.logspace(np.log10(every.min()), np.log10(every.max()) + 1e-9,
+                           min(40, max(5, len(every) // 5)))
+        for m in found:
+            if m.msd is None:
+                continue
+            D = m.msd.per_track.D_um2_per_s
+            D = D[np.isfinite(D) & (D > 0)]
+            ax.hist(D, bins=bins, histtype="step", color=m.layer.colour,
+                    label=f"{m.layer.name}: {len(D)} tracks")
+        ax.set_xscale("log")
+        ax.legend(fontsize=7)
+    ax.set_xlabel("D per track (µm²/s)")
+    ax.set_ylabel("tracks")
+    ax.set_title("D per track", fontsize=9)
+
+
+def draw_jumps_layers(ax, found) -> None:
+    """Each layer's jump distances at the first lag, as outlines, with its
+    fitted density summed over its states."""
+    from ..tracking.analysis import jump_density
+    rs = [m.jump_r for m in found if m.jump is not None and m.jump_r is not None]
+    top = float(np.quantile(np.concatenate(rs), 0.995)) if rs and len(np.concatenate(rs)) else 1.0
+    bins = np.linspace(0, top, 50)
+    grid = np.linspace(0, top, 200)
+    for m in found:
+        if m.jump is None or m.jump_r is None:
+            continue
+        colour = m.layer.colour
+        ax.hist(m.jump_r, bins=bins, density=True, histtype="step", color=colour,
+                alpha=0.6)
+        parts = jump_density(grid, m.jump, m.jump_err, m.tj.dims, m.t.dt_s)
+        states = ", ".join(f"{D:.3g}" for D in m.jump.D_um2_per_s)
+        ax.plot(grid, parts.sum(0), color=colour, lw=1.2,
+                label=f"{m.layer.name}: D {states} µm²/s")
+    ax.set_xlabel("jump (nm)")
+    ax.set_ylabel("density")
+    ax.set_yticks([])
+    ax.legend(fontsize=7)
+    ax.set_title("jumps at the first lag", fontsize=9)
+
+
+def draw_spectrum_layers(ax, found) -> None:
+    """Each layer's D spectrum, in its colour."""
+    for m in found:
+        if m.spec is None:
+            continue
+        ax.plot(m.spec.D_um2_per_s, m.spec.occupation, color=m.layer.colour, lw=1.2,
+                label=f"{m.layer.name}: {len(m.spec.pieces)} pieces")
+    ax.set_xscale("log")
+    ax.set_ylim(0, None)
+    ax.set_xlabel("D (µm²/s)")
+    ax.set_ylabel("occupation")
+    ax.legend(fontsize=7)
+    ax.set_title("D spectrum", fontsize=9)
