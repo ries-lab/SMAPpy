@@ -354,3 +354,10 @@ Detection unchanged, association errors halved, and on the movies the sigma-gate
 gate's precision with 5 points more recall (3.4 at encounters) -- where in 3D they only matched it.  The 2D
 offsets are more exact (43 nm against 61 in 3D on moving molecules), so their sigmas say more.  The movie
 table of every arm (rescored with the tight gate, 2026-12-01 00:30) is in `collect.py`'s output.
+
+**Arm Dw2** (3D, joint at a tenth of the weights, floor 0.05 px): Jaccard B7 / M7 0.539 / 0.619 (Dd2 0.542 /
+0.619), lateral RMSE still / walking / diffusing 55 / 65 / 66 nm (Dd2 57 / 65 / 68), association moving /
+pairs 0.949 / 0.908 (Dd2 0.960 / 0.921), offsets' RMSE 70 nm (Dd2 61), state 0.86 (0.89); on the movies its
+sigma gate keeps less recall (0.787 at precision 0.961).  With the floor, a light joint loss costs no
+detection either; detached trains the track outputs better, so it stays the choice with one slot.  The
+slots (E2) need the joint form: only factors inside the mixture can tell two molecules of one cell apart.
