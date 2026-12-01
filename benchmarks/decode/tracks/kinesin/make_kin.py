@@ -6,7 +6,8 @@ against movie 6's own frames inside the lit discs (half 0 median 539, 99.9th per
 half 1 15 and 64); motion per
 own frame (100 ms): walkers 0.55 +- 0.2 um/s ~ 0.5 px, pauses 0.3 / 1 per s, diffusers 0.05 um^2/s ~ 1 px.
 
-    python tracks/make_kin.py JOB ...     KB0_s0 (half 0, moving data), KD1_s0 (half 1, + track outputs, detached)
+    python tracks/make_kin.py JOB ...     KB0_s0 (half 0, moving data), KD1_s0 (half 1, + track outputs, detached),
+                                          KC0_s0 (the pruned outputs: offsets and state only, docs/tracking-network-plan.md)
 """
 import json, copy, pathlib, sys
 here = pathlib.Path(__file__).resolve().parent.parent
@@ -17,9 +18,10 @@ MOTION = {"density_per_40px": 25.0, "track_frames": [5.0, 60.0], "blink_off": 0.
           "speed_px": [0.15, 1.2], "pause": [0.03, 0.1], "step_px": [0.3, 1.5], "exposure": 0.5,
           "cross_share": 0.3, "margin_px": 8.0}
 TRACK = {"offsets": True, "presence": True, "state": 3, "lag2": True, "anchor": True, "sigma_floor_px": 0.05}
+PRUNED = {"offsets": True, "state": 3, "sigma_floor_px": 0.05}
 
 
-def settings(half, track=False, seed=0, test=None):
+def settings(half, track=False, seed=0, test=None, outputs=None):
     h = HALF[half]
     s = copy.deepcopy(base)
     s["simulation"].update(density_per_40px=10.0, photons_range=h["photons"], background=h["bg"], z_nm=h["z"],
@@ -30,7 +32,7 @@ def settings(half, track=False, seed=0, test=None):
     s["calibration"] = str(here / "cal" / h["cal"])
     s["seed"] = seed
     if track:
-        s["parts"]["backbone"]["settings"]["track"] = TRACK
+        s["parts"]["backbone"]["settings"]["track"] = outputs or TRACK
         s["parts"]["loss"]["settings"]["track"] = {"joint": False}
     if test:
         s["test_set"] = str(here / "testsets" / f"{test}.npz")
@@ -45,6 +47,8 @@ if __name__ == "__main__":
             (here / "tracks" / f"KT{half}_settings.json").write_text(json.dumps(t, indent=1)); print("KT", half)
             continue
         arm, seed = name.split("_s")
-        half = int(arm[-1]); track = arm.startswith("KD")
-        (here / "jobs" / f"{name}.json").write_text(json.dumps(settings(half, track, int(seed), f"KT{half}"), indent=1))
+        half = int(arm[-1]); track = arm.startswith(("KD", "KC"))
+        outputs = PRUNED if arm.startswith("KC") else None
+        (here / "jobs" / f"{name}.json").write_text(json.dumps(settings(half, track, int(seed), f"KT{half}", outputs),
+                                                               indent=1))
         print(name)

@@ -95,3 +95,61 @@ Then the integration in that order: netfit pruned (tests); the linker and the cu
 toy encounters of `joining_toy.py`); *Classify tracks*' network state (page, version bump); the shared parts out of
 *Fit moving spots*; the new fitter (page, tests, Tracking tab, assistant actions); the training window's part
 (page, the panel test); the second kinesin chain.  Each with its page as the house rules ask.
+
+## 5. The checks so far (2026-12-01 afternoon)
+
+Jonas: linking copes with gaps; the still localizations must be kept and linked (not necessarily put into the ROI
+manager); training reuses the DECODE training window, opened by the new plugin with its state.
+
+**The linker** (`smappy/tracking/offsets.py`, `benchmarks/kinesin_sim/linkcheck.py`, `linkcheck_gap.py`; each variant
+cut (turns only while walking) and classified with the network's state as gate 0.3 / promotion 0.6):
+
+| | x1 GFP | x1 far-red | x2 GFP | x2 far-red | x4 GFP | x4 far-red | movie 6 (shuffled) |
+|---|---|---|---|---|---|---|---|
+| still dropped, memory 1 | 0.56 / 0.81 | 0.37 / 0.70 | 0.41 / 0.72 | 0.28 / 0.64 | 0.23 / 0.67 | 0.19 / 0.64 | 80.1 (0.5) / 26.0 (0.0) |
+| still dropped, memory 2 | 0.58 / 0.76 | 0.41 / 0.66 | 0.44 / 0.67 | 0.32 / 0.59 | 0.25 / 0.61 | 0.21 / 0.59 | 92.6 (0.9) / 32.5 (0.6) |
+| still dropped, memory 3 | 0.60 / 0.74 | 0.42 / 0.63 | 0.45 / 0.65 | 0.34 / 0.59 | 0.26 / 0.55 | 0.22 / 0.54 | 98.0 (1.5) / 34.3 (0.4) |
+| two layers, memory 3 | 0.60 / 0.73 | 0.42 / 0.62 | 0.45 / 0.65 | 0.34 / 0.59 | 0.26 / 0.55 | 0.22 / 0.54 | 98.3 (1.5) / 34.5 (0.4) |
+| two layers + pauses bridged | 0.60 / 0.71 | 0.44 / 0.58 | 0.43 / 0.61 | 0.36 / 0.53 | 0.23 / 0.47 | 0.21 / 0.44 | 94.3 (1.2) / 35.5 (0.6) |
+| together, memory 1 | 0.53 / 0.78 | 0.42 / 0.57 | 0.40 / 0.72 | 0.37 / 0.55 | 0.22 / 0.60 | 0.22 / 0.48 | 75.1 (0.6) / 34.5 (0.0) |
+| two layers, memory 1, still 10 | 0.56 / 0.81 | 0.37 / 0.70 | 0.41 / 0.72 | 0.28 / 0.64 | 0.23 / 0.67 | 0.19 / 0.64 | 80.1 (0.5) / 26.2 (0.0) |
+
+* **Two layers cost the walkers nothing** against dropping the still localizations, and keep the stuck ones as
+  tracks (with the still layer's memory 10: 980 / 1322 / 1670 stuck tracks of >= 20 localizations at x1 / x2 / x4,
+  1030 on movie 6).  **Decision: two layers, the still layer with its own long memory.**
+* **Memory is a dial**: each frame of it adds 2 - 3 points of recall and costs 3 - 6 of precision on the
+  simulations (the gap's cost and growth do not change that); on movie 6 it adds walkers with the control near 0.
+  **Decision: a setting, default 1 for the kinesin preset**; blinking dyes will want more.
+* **Bridging pauses hurt precision everywhere** as written.  **Dropped.**
+* **Together** (one linking for all) gains far-red recall and loses precision on the simulations -- but serves
+  diffusion better (below).
+
+**The diffusion check** (`diffcheck.py`: the kinesin preset without walkers, netfit KD, GFP half; per true molecule
+the tracks its localizations are spread over and the largest share in one):
+
+| | stuck: tracks / largest share | diffusing: tracks / largest share |
+|---|---|---|
+| two layers, no cut | 6 / 0.43 | 4 / 0.50 |
+| two layers, jumps only | 7 / 0.40 | 5 / 0.45 |
+| two layers, jumps and turns everywhere | 8 / 0.29 | 5 / 0.40 |
+| two layers, jumps and turns while walking | 7 / 0.40 | 5 / 0.45 |
+| two layers, still memory 10, walking cut | 6 / 0.45 | 5 / 0.41 |
+| together, no cut | 7 / 0.39 | 3 / 0.64 |
+| together, walking cut | 8 / 0.35 | 4 / 0.50 |
+| together, memory 3, walking cut | 6 / 0.44 | 3 / 0.57 |
+
+* **Turns judged only while walking: confirmed** -- cut everywhere, they shred stuck and diffusing molecules (largest
+  share 0.43 -> 0.29, 0.50 -> 0.40; one cut per run of neighbouring turn candidates, the tests' finding, 2026-12-01).
+* **The jump cut costs diffusers too** (0.64 -> 0.50 with one linking): a diffuser's steps are heavy-tailed against
+  its median.  **Decision: cut jumps only on walking and still stretches** -- a still molecule that jumps, or a
+  walker, is a mislink; a diffuser is judged by nothing of the kind.
+* **The network calls half of the true diffusers still** (35 417 still, 32 473 diffusing; D = 0.05 um^2/s moves
+  ~100 nm per own frame, about the localization precision), so splitting layers by each localization's state cuts a
+  slow diffuser at every flip.  **Decision: the layers a setting** -- on for kinesin (walkers' precision), off for a
+  diffusion project (one linking, memory 3).
+* **Stuck molecules are spread over ~6 tracks in every variant**, a long still memory barely helping -- not
+  their blinking; to be read from the truth before the integration (a stuck dimer's two dyes, detachment, or
+  neighbours).
+
+**Still to come**: the pruned retraining (KC0, KC1, queued after the static-layer session's KS models), the static
+input's result, movies 1 - 7.

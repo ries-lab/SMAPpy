@@ -46,12 +46,14 @@ def recipe_of(name):
     return OUT / f"{name}.sim.yaml"
 
 
-def simulate(name, factor, seed=1):
+def simulate(name, factor, seed=1, walkers=None):
     from smappy.plugins import Context
     from smappy.plugins.simulate import Simulate, preset_values
     values = preset_values("Kinesin tracking (two colours)")
     changes = {f"components.{i}.structure.density_um2":
                str(values["components"][i]["structure.density_um2"] * float(factor)) for i in (0, 1, 2)}
+    if walkers is not None:           # the walkers' density on its own (0: a movie of stuck and diffusing molecules)
+        changes["components.0.structure.density_um2"] = str(float(walkers))
     s = run_sim.settings_with(changes)
     s.seed = int(seed)
     OUT.mkdir(parents=True, exist_ok=True)
@@ -421,7 +423,8 @@ def relinked(locs, max_still=None):
 if __name__ == "__main__":
     cmd = sys.argv[1]
     if cmd == "simulate":
-        simulate(sys.argv[2], float(sys.argv[3]), int(sys.argv[4]) if len(sys.argv) > 4 else 1)
+        simulate(sys.argv[2], float(sys.argv[3]), int(sys.argv[4]) if len(sys.argv) > 4 else 1,
+                 float(sys.argv[5]) if len(sys.argv) > 5 else None)
     elif cmd == "baseline":
         baseline(sys.argv[2])
     elif cmd == "netfit":
