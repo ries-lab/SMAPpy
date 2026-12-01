@@ -114,6 +114,26 @@ def link_table(locs, own_frame, options: LinkOptions, pixel_nm: float):
     return out, int(len(ids[ids >= 0]))
 
 
+def moved_with_offsets(locs, move, pixel_nm):
+    """``move(locs)`` -- a map of the positions such as the beads' overlay of the halves -- with the offsets
+    moved too: where each molecule was in the frame before is moved by the same map, and the offset is again
+    the difference.  A mirror in the map (a split camera's second half) turns the offsets with the positions;
+    left as they were, they pointed the wrong way and the second colour's tracks fell apart."""
+    from .locs import Localizations
+    after = move(locs)
+    if not has_cues(locs):
+        return after
+    x, y = np.asarray(locs["x_nm"], float), np.asarray(locs["y_nm"], float)
+    before = Localizations({**locs.columns, "x_nm": x + np.asarray(locs["off_dx_px"], float) * pixel_nm,
+                            "y_nm": y + np.asarray(locs["off_dy_px"], float) * pixel_nm}, dict(locs.metadata))
+    was = move(before)
+    after.columns["off_dx_px"] = ((np.asarray(was["x_nm"], float) - np.asarray(after["x_nm"], float))
+                                  / pixel_nm).astype(np.float32)
+    after.columns["off_dy_px"] = ((np.asarray(was["y_nm"], float) - np.asarray(after["y_nm"], float))
+                                  / pixel_nm).astype(np.float32)
+    return after
+
+
 class NetTrackEngine(TrackEngine):
     """The movie in, each half through its network at the end (`end`), the localizations with their cues out --
     driven by `pipeline.drive` as every fitter's engine is.  ``predictors`` one per half (the same object may

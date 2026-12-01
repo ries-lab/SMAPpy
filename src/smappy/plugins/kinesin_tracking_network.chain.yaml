@@ -1,0 +1,64 @@
+# Kinesin in widefield movies with a tracking network, from the raw movie to
+# one row of numbers: the molecules localized and linked by a network trained
+# with moving molecules -- offsets to the frame before and the motion state,
+# the still ones linked apart -- both colours overlaid by the beads (Fit
+# moving spots (network)); each track a class, the network's state as gate
+# and promotion, the colours paired against chance (Classify tracks); the
+# walkers boxed in the raw frames and counted per area and minute (Tracking
+# summary); an ROI per walking molecule with its colours keyword (Segment
+# regions).  Kinesin tracking with the network fitter in place of Fit moving
+# spots; the plan behind it is docs/tracking-network-plan.md.  The movie
+# (`fit.source.path`) is the file the chain runs on, never kept in it.
+schema: smappy-chain-v1
+path: Analysis/Tracking/Workflow/Kinesin tracking (network)
+description: >-
+  Localizes and links the moving molecules of a movie with a tracking
+  network, sorts the tracks into walkers, stuck, stopped and diffusing,
+  pairs the colours and counts it all per area and minute, in one run.
+grouping: ungrouped                 # tracks are made of localizations
+interface:                          # what differs between data sets, not tuning
+  fit.source.path: movie           # a batch sets it per file
+  fit.channels.split: read
+  fit.excitation.mode: excitation
+  fit.model.path: trained model
+  fit.model.path_2: second colour's model
+  fit.beads.source: registration from
+  fit.beads.path: registration file
+  fit.beads.beads: bead movies
+  classes.classes.min_walk_nm: walker walks
+  classes.classes.stuck_s: stuck from
+steps:
+  - plugin: Localize/Track fit network
+    label: fit
+    version: "1"
+    values: {}                     # the fitted table saved beside the movie, as the fitter does
+  - plugin: Analysis/Process/Layers
+    label: layers
+    version: "2"
+    values:
+      layers:
+        - grouped: false           # tracks are made of localizations
+          start: empty             # the network chose its localizations
+          bounds: []
+      remove: false
+  - plugin: Analysis/Tracking/Classify tracks
+    label: classes
+    version: "5"
+    values: {}                     # the network's state as gate (0.3) and promotion (0.6)
+  - plugin: Analysis/Regions/Segment regions
+    label: walkers
+    version: "5"
+    values:                        # an ROI per walking molecule, for the ROI manager
+      method: ids
+      ids.column: ""               # auto: pair_id with two colours, else track_id
+      ids.min_size: 2              # Classify tracks decides, not the size
+      ids.membership: id
+      ids.draw: track
+      ids.angle: axis
+      ids.keep: walker == 1
+      keep_rejected: false
+      replace: true
+  - plugin: Analysis/Tracking/Tracking summary
+    label: summary
+    version: "1"
+    values: {}

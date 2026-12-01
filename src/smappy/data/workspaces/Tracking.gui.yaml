@@ -18,5 +18,6 @@ tabs:
   - plugin: Analysis/Tracking/Track view
   - plugin: Analysis/Tracking/Tracking summary
   - plugin: Analysis/Tracking/Workflow/Kinesin tracking
+  - plugin: Analysis/Tracking/Workflow/Kinesin tracking (network)
   - plugin: Analysis/Tracking/Find steps
     line_above: true

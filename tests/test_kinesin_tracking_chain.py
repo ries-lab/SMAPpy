@@ -113,3 +113,70 @@ def test_the_chains_form_raises_no_warning_before_its_first_run():
     chain = plugins.get(PATH)
     state = chain().describe(None, chain.Settings())
     assert state.notice is None or state.notice.kind != "warning", state.notice.text
+
+
+def test_the_network_chain_is_shipped_and_asks_for_the_models_beside_the_movie():
+    found = plugins.get("Analysis/Tracking/Workflow/Kinesin tracking (network)")
+    assert set(found.Settings().__dataclass_fields__) >= {"fit", "classes", "summary"}
+    assert next(iter(found.interface())) == "fit.source.path"
+    assert {"fit.model.path", "fit.model.path_2"} <= set(found.interface())
+
+
+class _Network:
+    """A stand-in for a trained tracking network (`netfit.predict.Predictor`'s interface): in every own frame of
+    a half, three walkers moving 0.6 px a frame and two stuck molecules, with the offsets and states a good
+    network would give -- what comes after the network, the chain's steps, on clean cues."""
+    window, device, threshold, metadata = 0, "cpu", 0.5, {}
+
+    def __call__(self, stack):
+        n = len(stack)
+        h, w = stack.shape[-2:]
+        f = np.arange(n)
+        cols = {k: [] for k in ("frame", "x_pix", "y_pix", "off_dx_pix", "p_walk", "p_still")}
+        for k in range(3):                                   # walkers along x, 0.6 px a frame
+            cols["frame"].append(f); cols["x_pix"].append(10 + 0.6 * f % (w - 20))
+            cols["y_pix"].append(np.full(n, 20.0 + 30 * k)); cols["off_dx_pix"].append(np.full(n, -0.6))
+            cols["p_walk"].append(np.ones(n)); cols["p_still"].append(np.zeros(n))
+        for k in range(2):                                   # stuck molecules
+            cols["frame"].append(f); cols["x_pix"].append(np.full(n, 30.0 + 60 * k))
+            cols["y_pix"].append(np.full(n, h - 20.0)); cols["off_dx_pix"].append(np.zeros(n))
+            cols["p_walk"].append(np.zeros(n)); cols["p_still"].append(np.ones(n))
+        out = {k: np.concatenate(v) for k, v in cols.items()}
+        m = len(out["frame"])
+        rng = np.random.default_rng(0)
+        out["x_pix"] = out["x_pix"] + rng.normal(0, 0.05, m)
+        out["y_pix"] = out["y_pix"] + rng.normal(0, 0.05, m)
+        out.update(off_dy_pix=np.zeros(m), off_sx_pix=np.full(m, 0.1), off_sy_pix=np.full(m, 0.1),
+                   p_diff=np.zeros(m), x_err_pix=np.full(m, 0.1), y_err_pix=np.full(m, 0.1),
+                   z_nm=np.zeros(m), z_err_nm=np.full(m, 30.0), photons=np.full(m, 500.0),
+                   photons_err=np.full(m, 50.0), background=np.full(m, 20.0), prob=np.ones(m))
+        return out
+
+
+@pytest.mark.slow
+def test_the_network_chain_runs_its_steps_and_classifies_with_the_networks_state(movie, monkeypatch):  # noqa: F811
+    """The steps after the network on clean cues (`_Network`): the walkers linked whole and called walkers,
+    the stuck molecules stuck, the classes reading the network's state.  The trained models' numbers are the
+    benchmarks' (docs/tracking-network-plan.md)."""
+    from smappy.plugins import Context, settings_from
+    from smappy.plugins.fit_tracks_net import FitTracksNet
+    monkeypatch.setattr(FitTracksNet, "model", lambda self, settings, camera: [_Network()])
+    sim = movie["settings"]
+    chain = plugins.get("Analysis/Tracking/Workflow/Kinesin tracking (network)")
+    s = settings_from(chain.Settings, {
+        "fit.source.path": movie["tif"], "fit.output.save": False,
+        "fit.camera.conversion": sim.camera.conversion, "fit.camera.offset": sim.camera.offset,
+        "fit.camera.pixelsize_um": sim.optics.pixelsize_nm / 1000,
+        "fit.camera.read_noise_e": sim.camera.read_noise * sim.camera.conversion,
+        "fit.camera.frame_time_ms": sim.frame_time_ms, "fit.camera.em_on": False,
+        "fit.channels.split": "two channels", "fit.channels.layout": "right-left mirrored",
+        "fit.channels.main_channel": "left", "fit.excitation.mode": "auto", "fit.model.path": "stand-in",
+        "fit.beads.source": "file", "fit.beads.path": movie["map"], "summary.output.stamp": False, "summary.output.scale_bar": False})
+    result = chain().run(Context(), s)
+    assert [r["label"] for r in result.data["steps"]] == ["fit", "layers", "classes", "walkers", "summary"]
+    assert {"track_class", "p_walk", "layer", "pair_id"} <= set(result.locs.keys())
+    assert "the network's state" in result.data["results"]["classes"].text
+    table = result.id_regions["track_id"]["Classify tracks"].values
+    cls, colour = np.asarray(table["class"]), np.asarray(table.get("channel", np.zeros(len(table["class"]))))
+    for c in (0, 1):                     # each half: its three walkers, its two stuck molecules
+        assert (cls[colour == c] == 1).sum() == 3 and (cls[colour == c] == 5).sum() == 2

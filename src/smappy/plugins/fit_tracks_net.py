@@ -212,7 +212,7 @@ class FitTracksNet(FitTracks):
         from .. import channel_overlay as co
         from ..locs import Localizations
         from ..track_fit import RECORD
-        from ..track_net import link_table
+        from ..track_net import link_table, moved_with_offsets
         from .after_fit import finish_localizations, with_session_merge
         from .overlay_channels import registration_for, with_fitter
         from .registration import registration_plot
@@ -230,7 +230,9 @@ class FitTracksNet(FitTracks):
             problem = co.check_layout(locs, transform)
             if problem:
                 ctx.warn(problem)
-            locs = co.overlay_table(locs, transform, path=path)
+            (bx, by), _ = engine.camera.pixelsize_nm_or_default
+            locs = moved_with_offsets(locs, lambda t: co.overlay_table(t, transform, path=path),
+                                      float(np.sqrt(bx * by)))
             notes.append(f"the second half put onto the first: registration {how}")
             if measured is not None:
                 plots["beads"] = registration_plot(measured)

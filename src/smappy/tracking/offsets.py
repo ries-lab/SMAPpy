@@ -36,16 +36,81 @@ import numpy as np
 GAP_COST = 0.5
 #: an offset's sigma for a gap of g frames: sigma * g ** GAP_GROWTH (1: the speed's error carried on linearly)
 GAP_GROWTH = 1.0
+#: a group of localizations and ends whose matrix holds more cells than this is assigned greedily (`_assign`)
+MAX_DENSE = 250_000
 #: no sigma below this, pixels (the network's floor, `netfit.network`'s ``sigma_floor_px``)
 SIGMA_FLOOR = 0.05
+
+
+def _candidates(g, er, gap, x, y, dx, dy, sx, sy, gate):
+    """The links within ``gate`` of localizations ``g`` to open ends ``er`` (``gap`` frames back each):
+    (rows into g, rows into er, cost) -- only pairs a k-d tree finds within each localization's largest reach,
+    so a crowded frame costs its neighbours, not every pair."""
+    from scipy.spatial import cKDTree
+    ia, ib, cost = [], [], []
+    for G in np.unique(gap):
+        e = np.flatnonzero(gap == G)
+        tree = cKDTree(np.c_[x[er[e]], y[er[e]]])
+        grow = G ** GAP_GROWTH
+        sxg = np.maximum(sx[g], SIGMA_FLOOR) * grow
+        syg = np.maximum(sy[g], SIGMA_FLOOR) * grow
+        gx, gy = x[g] + G * dx[g], y[g] + G * dy[g]
+        reach = gate * np.maximum(sxg, syg)
+        for a, near in enumerate(tree.query_ball_point(np.c_[gx, gy], reach)):
+            if not near:
+                continue
+            b = e[np.asarray(near)]
+            d = np.hypot((gx[a] - x[er[b]]) / sxg[a], (gy[a] - y[er[b]]) / syg[a])
+            ok = d <= gate
+            ia.extend([a] * int(ok.sum()))
+            ib.extend(b[ok].tolist())
+            cost.extend((d[ok] + GAP_COST * (G - 1)).tolist())
+    return np.asarray(ia, np.int64), np.asarray(ib, np.int64), np.asarray(cost, float)
+
+
+def _assign(n_a: int, n_b: int, ia, ib, cost):
+    """The optimal one-to-one assignment over the candidate links, solved per connected group of
+    localizations and ends (the Hungarian method on each group's own small matrix): pairs (a, b)."""
+    from scipy.optimize import linear_sum_assignment
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    if not len(ia):
+        return []
+    graph = coo_matrix((np.ones(len(ia)), (ia, n_a + ib)), shape=(n_a + n_b, n_a + n_b))
+    _, label = connected_components(graph, directed=False)
+    comp = label[ia]
+    out = []
+    order = np.argsort(comp, kind="stable")
+    bounds = np.flatnonzero(np.diff(comp[order])) + 1
+    for links in np.split(order, bounds):
+        aa, ra = np.unique(ia[links], return_inverse=True)
+        bb, rb = np.unique(ib[links], return_inverse=True)
+        if len(links) == 1:
+            out.append((int(aa[0]), int(bb[0])))
+            continue
+        if len(aa) * len(bb) > MAX_DENSE:
+            # a group too large for the Hungarian method's cubic time: the cheapest links first.  Never seen with
+            # a trained network (movie 6's largest groups hold a few dozen); a network that scatters its offsets
+            # widely -- an untrained one -- chains a whole frame into one
+            used_a, used_b = set(), set()
+            for k in links[np.argsort(cost[links], kind="stable")]:
+                if ia[k] not in used_a and ib[k] not in used_b:
+                    used_a.add(ia[k]); used_b.add(ib[k])
+                    out.append((int(ia[k]), int(ib[k])))
+            continue
+        m = np.full((len(aa), len(bb)), 1e6)
+        m[ra, rb] = cost[links]
+        i, j = linear_sum_assignment(m)
+        out.extend((int(aa[u]), int(bb[v])) for u, v in zip(i, j) if m[u, v] < 1e6)
+    return out
 
 
 def link_by_offsets(frame, x, y, dx, dy, sx, sy, *, memory: int = 3, gate: float = 3.0, use=None) -> np.ndarray:
     """Track ids (0, 1, ...; -1 for rows not in ``use``) by the module's rule.  ``frame`` integer, one per row (own
     frames under alternating excitation); ``x``, ``y`` positions and ``dx``, ``dy`` the offsets to the previous
     frame, ``sx``, ``sy`` their sigmas, all in one unit."""
-    from scipy.optimize import linear_sum_assignment
     frame = np.asarray(frame, np.int64)
+    x, y, dx, dy, sx, sy = (np.asarray(v, float) for v in (x, y, dx, dy, sx, sy))
     n = len(frame)
     use = np.ones(n, bool) if use is None else np.asarray(use, bool)
     tid = np.full(n, -1, np.int64)
@@ -62,28 +127,17 @@ def link_by_offsets(frame, x, y, dx, dy, sx, sy, *, memory: int = 3, gate: float
     for g in groups:
         t = frame[g[0]]
         open_ids = [k for k, r in ends.items() if 1 <= t - frame[r] <= memory]
+        taken = np.zeros(len(g), bool)
         if open_ids:
             er = np.array([ends[k] for k in open_ids])
-            gap = (t - frame[er]).astype(float)                                       # (E,)
-            gx = x[g][:, None] + gap[None] * dx[g][:, None]
-            gy = y[g][:, None] + gap[None] * dy[g][:, None]
-            grow = gap[None] ** GAP_GROWTH
-            sxg = np.maximum(sx[g], SIGMA_FLOOR)[:, None] * grow
-            syg = np.maximum(sy[g], SIGMA_FLOOR)[:, None] * grow
-            d = np.hypot((gx - x[er][None]) / sxg, (gy - y[er][None]) / syg)
-            cost = np.where(d <= gate, d + GAP_COST * (gap[None] - 1), 1e6)
-            i, j = linear_sum_assignment(cost)
-            taken = np.zeros(len(g), bool)
-            for a, b in zip(i, j):
-                if cost[a, b] < 1e6:
-                    k = open_ids[b]
-                    tid[g[a]] = k
-                    ends[k] = g[a]
-                    taken[a] = True
-            fresh = g[~taken]
-        else:
-            fresh = g
-        for r in fresh:
+            gap = (t - frame[er]).astype(float)
+            ia, ib, cost = _candidates(g, er, gap, x, y, dx, dy, sx, sy, gate)
+            for a, b in _assign(len(g), len(er), ia, ib, cost):
+                k = open_ids[b]
+                tid[g[a]] = k
+                ends[k] = g[a]
+                taken[a] = True
+        for r in g[~taken]:
             tid[r] = nxt
             ends[nxt] = r
             nxt += 1
