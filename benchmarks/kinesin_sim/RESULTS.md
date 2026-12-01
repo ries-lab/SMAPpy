@@ -374,3 +374,52 @@ walkers' own pauses (18 of 59 GFP stops), other molecules (17), noise (12) and d
 4. **Stops at a track's ends kept apart in what is reported**: a third of a right walker's end stops are another
    molecule, so they should not count as the walker's pauses (dwell times, paused share) unless the other colour moves
    with it (co-movement) or its brightness matches.
+
+## 10. Are the stops at a walker track's ends walk-throughs? (`walk_through.py`, movie 6, 2026-12-01)
+
+(§9 asks why tracks start or end with a stop; this asks whether those stops are walk-throughs.)  Jonas: a walker passing a spot that stays may
+leave the track sitting on the spot while it walks on (an end stop), or be picked up as it leaves (a start stop).  On
+the kinesin workflow's own fits of movie 6 (`..._6_kinesinworkflow_locs.hdf5` beside the movie: *Fit moving spots*
+at its defaults; `_relaxed`: memory 5, 400 nm, motion threshold 3, speeds to 1.5 um/s), *Classify tracks* at its
+defaults, each walker's first and last segment as its segmentation cut them.  A stop is an end segment that is a
+pause next to a walk.  Two signs of a walk-through:
+
+* **brightness** -- the stop's photons and PSF width over the walk's (medians);
+* **the path beyond** -- the walk's line carried on past the stop at the walk's speed: the share of own frames, up
+  to 10 beyond the stop, with a fit of the colour (any track but this one, or none) within 150 nm of the line, at
+  least 150 nm past the stop and within 200 nm + 0.3 v dt of where the walk would be (*continuation*).  Controls:
+  the line turned by 90 degrees, and the same line 40 own frames earlier and later (walkers share filaments with
+  other molecules).  Against walker tracks' ends that are walking, and against a **positive control** -- long walks
+  (16+ fits) cut in the middle, the search run beyond the cut with the walker's own later fits as candidates.
+
+Default workflow (relaxed in brackets where it differs):
+
+| | GFP stops | GFP walking ends | far-red stops | far-red walking ends |
+| --- | --- | --- | --- | --- |
+| tracks' ends | 98 (94) | 287 (264) | 50 (58) | 111 (145) |
+| continuation | 0.16 (0.13) | 0.10 | 0.07 | 0.05 |
+| line turned 90 deg | 0.10 | 0.08 | 0.05 | 0.04 |
+| same line +-40 frames | 0.16 (0.14) | 0.11 (0.10) | 0.06 (0.07) | 0.04 (0.06) |
+| strong (>= 0.3, 0.2 above both controls) | 0.09 (0.07) | 0.07 (0.06) | 0.04 (0.03) | 0.03 (0.04) |
+| stop / walk photons, median [quartiles] | start 0.93 [0.70 - 1.33], end 1.04 [0.70 - 1.88] | | start 0.80, end 1.00 | |
+| stop / walk PSF width | 0.99 - 1.04 | | 0.94 - 0.95 | |
+
+Positive control: continuation 0.61 | 0.58 (GFP | far-red), strong in 93 | 91 % of cut walks (relaxed 0.43 | 0.54,
+65 | 71 %).
+
+* **The stops are not walk-throughs, as a population.**  A walker going on beyond the stop would show as the cut
+  walks do (0.6, nine in ten strong); the stops show 0.16 | 0.07, what the same line carries at other times, and are
+  strong no more often than tracks that end walking (9 against 7 % in GFP).  The excess over the turned line is the
+  filament, not the walker.
+* **Brightness does not mark them either.**  Stops are as bright as their walks (median 0.8 - 1.04) and as wide.  A
+  quarter to a third of GFP end stops are 1.5 times brighter or more (32 %, relaxed 21 %), but those are the ones
+  *without* continuation: 1 of 21 bright GFP stops is strong, 15 of 77 others.
+* **By eye** (`--figure 8`, kymographs of the raw movie along the walk's line for the 8 stops with most
+  continuation): two or three are one walker split into two tracks -- the kymograph's line is continuous, the
+  track begins or ends at a slow stretch or a pause and the walker's other part is another track (2047: walking
+  before the track starts; 245: walking on after the end stop; 1553 maybe); the rest are another spot standing
+  further along, not the walker.  So the few real cases are pause-then-walk splits that a still-to-walk join would
+  mend, not a walker passing a stuck molecule.
+
+What makes the stops then is §9's account (false walkers -- diffusers in tubes --, noise on a walk, another molecule
+picked up at the end, and the segmentation's cheap end pauses), not hidden walk-throughs.
