@@ -16,7 +16,10 @@ half its width in four directions, the best of the four kept -- what is reachabl
 
     python pair_oracle.py [N]       -> a table, and pair_oracle.json beside it
 """
-import json, pathlib, sys
+import json
+import pathlib
+import sys
+
 import numpy as np
 from scipy.optimize import minimize
 from scipy.special import erf

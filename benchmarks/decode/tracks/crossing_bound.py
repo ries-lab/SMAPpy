@@ -19,7 +19,9 @@ central differences of the rendered images.
 
     python crossing_bound.py      -> a table, and crossing_bound.json beside it
 """
-import json, pathlib
+import json
+import pathlib
+
 import numpy as np
 from scipy.special import erf
 

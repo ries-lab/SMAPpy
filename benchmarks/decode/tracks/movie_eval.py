@@ -23,11 +23,16 @@ within 300 nm at t or t - 1.  The *close* rows count only detections within `CLO
 at 250 nm, matching in a crowded frame mislabels detections, and a link between two of them reads wrong
 whatever the linker did.
 """
-import json, pathlib, sys
+import json
+import pathlib
+import sys
 from dataclasses import replace
-import numpy as np, torch
+
+import numpy as np
+import torch
 from scipy.optimize import linear_sum_assignment
-from smappy.netfit import extract, metrics, network
+
+from smappy.netfit import extract, metrics
 from smappy.netfit.predict import Predictor
 from smappy.netfit.render import SplineRenderer
 from smappy.netfit.simulate import draw_batch

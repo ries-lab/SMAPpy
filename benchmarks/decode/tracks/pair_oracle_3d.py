@@ -12,15 +12,19 @@ fits, 0.5 % split.
 
     python pair_oracle_3d.py CAL.h5 [N]      -> a table, and pair_oracle_3d.json beside it
 """
-import json, pathlib, sys
-import numpy as np, torch
+import json
+import pathlib
+import sys
+
+import numpy as np
+import torch
 from scipy.optimize import minimize
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3] / "src"))
-from smappy.netfit.render import SplineRenderer          # noqa: E402
-from smappy.netfit.settings import CameraModel           # noqa: E402
-from smappy.netfit.simulate import camera                # noqa: E402
-from smappy.netfit.train import _calibration             # noqa: E402
+from smappy.netfit.render import SplineRenderer
+from smappy.netfit.settings import CameraModel
+from smappy.netfit.simulate import camera
+from smappy.netfit.train import _calibration
 
 PX = np.array([117.0, 127.0])
 SIZE, C = 17, 8

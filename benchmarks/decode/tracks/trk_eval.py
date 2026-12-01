@@ -18,9 +18,14 @@ precision 0.97, is out of reach on moving molecules for a model trained without 
   at t (molecules dark at t are not in the set).  Reported for all, for moving ones and for those in a close
   pair with motion, and the offsets' RMSE where the model predicts them.
 """
-import json, pathlib, sys
-import numpy as np, torch
-from smappy.netfit import testset, extract, metrics
+import json
+import pathlib
+import sys
+
+import numpy as np
+import torch
+
+from smappy.netfit import extract, metrics, testset
 from smappy.netfit.predict import Predictor
 
 PH_MIN, P_AT = 1000.0, 0.97
@@ -76,7 +81,7 @@ def run(test, job, model="model_6M.safetensors", device="cuda"):
         hit = a[found[a] >= 0]
         res[f"recall_{g}"] = float(len(hit) / max(len(a), 1))
         res[f"rmse_lat_{g}"] = float(np.sqrt(np.mean(err(hit) ** 2))) if len(hit) else None
-        res[f"n_{g}"] = int(len(a))
+        res[f"n_{g}"] = len(a)
     # close pairs with motion
     pairs = []
     for k in np.unique(tf):
@@ -98,7 +103,7 @@ def run(test, job, model="model_6M.safetensors", device="cuda"):
             if found[i] >= 0 and found[j] >= 0 and err(np.array([i]))[0] < 100 and err(np.array([j]))[0] < 100:
                 both += 1
         res[f"pairs_both_{lo}_{hi}"] = both / max(len(sel), 1)
-        res[f"pairs_n_{lo}_{hi}"] = int(len(sel))
+        res[f"pairs_n_{lo}_{hi}"] = len(sel)
     for i, j, _ in pairs:
         in_pair[int(i)] = in_pair[int(j)] = True
     # association to t - 1

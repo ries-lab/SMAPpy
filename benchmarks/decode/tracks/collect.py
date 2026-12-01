@@ -5,7 +5,9 @@
 Prints markdown: the standard score on the static and moving sets, the tracks scorer by state, pairs and
 association, the movie test's links, and the static pair rule.
 """
-import json, pathlib, sys
+import json
+import pathlib
+import sys
 
 root = pathlib.Path(sys.argv[1])
 

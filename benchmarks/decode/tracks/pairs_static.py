@@ -6,11 +6,18 @@ step 6 (docs/decode/tracks-plan.md), with the model's layout handed to the extra
 
     python pair_eval.py TESTSET.npz JOB [JOB ...]
 """
-import sys, json, pathlib, numpy as np, torch
+import json
+import pathlib
+import sys
+
+import numpy as np
+import torch
 from scipy.spatial import cKDTree
-from smappy.netfit import testset, extract, metrics
+
+from smappy.netfit import extract, metrics, testset
 from smappy.netfit.predict import Predictor
 from smappy.training.reference import pixel_modulation
+
 PH_MIN, P_AT = 1000.0, 0.97
 B = pathlib.Path(sys.argv[1])
 batch = None
