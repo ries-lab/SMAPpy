@@ -327,7 +327,10 @@ x4 0.41 -> 0.45, 0.53 -> 0.55), the walkers and the diffusers unchanged; 6 adds 
   um/s, diffusion in um^2/s, shares (presets *walking, stuck, diffusing* and *diffusing and stuck*), lit every
   frame or every other; the job gets the motion and the KC track outputs.  *Train a model...* opens it with
   *molecules move* on.
-* *Kinesin tracking (network)*, the second chain, tested end to end with a stand-in network.
+* *Kinesin tracking (network)*, the second chain, tested end to end with a stand-in network; on movie 6 with KC0_s0 /
+  KC1_s0 and the M5 bead map (`BeadsCal_2C_2ct.h5`) in 84 s: *Classify tracks* 87.6 (GFP) and 31.0 (far-red)
+  walkers per 100 um^2 of its lit area (the median frame's, 501 and 425 um^2; the benchmark's discs count otherwise),
+  239 co-moving pairs against 9 by chance, 158 pairs holding a walker.
 
 **Not done, for later**:
 * A model per half from the training window: it trains on a movie, so a split camera's two dyes train one model on
