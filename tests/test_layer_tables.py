@@ -89,3 +89,76 @@ def test_each_layer_is_read_grouped_or_not_as_the_plugin_asks():
     session.show_grouped(0, True)
     found = session.context(grouping="ungrouped").layers()
     assert found[0].table is session.locs and found[1].table is session.locs
+
+
+# ------------------------------------------- a plugin's *layer*: Context.on
+
+def test_on_narrows_the_context_to_the_layer_its_setting_names():
+    session = two_channels()
+    ctx = session.context()
+    assert len(ctx.on("").selection) == 300                  # the first visible
+    second = ctx.on("2")
+    assert second.layer == 1 and len(second.selection) == 500
+    assert len(second.ungrouped()[1]) == 500
+    together = ctx.on("together")
+    assert len(together.selection) == 800 and len(together.ungrouped()[1]) == 800
+    session.layers[0].visible = False
+    assert len(session.context().on("").selection) == 500    # layer 1 hidden: layer 2
+    assert len(session.context().on("together").selection) == 500
+    with pytest.raises(ValueError, match="layer 1 .* is hidden"):
+        session.context().on("1")
+
+
+def test_a_plugin_with_a_layer_field_is_run_on_that_layer():
+    from dataclasses import dataclass
+    from smappy.plugins import Plugin, Result, layer_param
+
+    @dataclass
+    class CountSettings:
+        use_layer: str = layer_param("together")
+
+    class Count(Plugin):
+        Settings = CountSettings
+        changes_locs = False
+
+        def run(self, ctx, settings):
+            return Result(values={"n": len(ctx.selection)})
+
+    session = two_channels()
+    assert session.run(Count(), CountSettings()).values["n"] == 800
+    assert session.run(Count(), CountSettings("2")).values["n"] == 500
+    assert session.run(Count(), CountSettings("")).values["n"] == 300
+
+
+def test_the_layer_field_is_shown_only_while_several_layers_are_visible():
+    from dataclasses import dataclass
+    from smappy.plugins import layer_field_state, layer_param, param_specs
+
+    @dataclass
+    class S:
+        use_layer: str = layer_param()
+
+    session = two_channels()
+    state = layer_field_state(session.context(), param_specs(S))
+    assert state.shown == {"use_layer": True}
+    assert [c for c, _ in state.choices["use_layer"]] == ["together", "", "1", "2"]
+    session.layers[1].visible = False
+    assert layer_field_state(session.context(), param_specs(S)).shown == {"use_layer": False}
+
+
+def test_the_panel_shows_the_layer_field_only_with_two_visible_layers_and_runs_on_it():
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    from smappy.gui.plugin_panel import PluginPanel
+    from smappy.plugins.clusters import FindClusters
+    session = two_channels()
+    panel = PluginPanel(FindClusters, session)
+    panel.show()
+    field = panel.form.fields["use_layer"]
+    assert field.isVisibleTo(panel)
+    assert panel.form.value().use_layer == "together"
+    session.layers[1].visible = False
+    panel._describe()
+    assert not field.isVisibleTo(panel)
+    panel.close()

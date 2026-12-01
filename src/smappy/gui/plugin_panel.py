@@ -501,12 +501,22 @@ class PluginPanel(QWidget):
         worth an error in a field the user has not finished typing.  A part
         that is empty leaves what the form shows as it is.
         """
-        from ..plugins import FormState
+        from ..plugins import FormState, layer_field_state
         try:
-            state = self.plugin.describe(
-                self.session.context(grouping=self.plugin.grouping), self.form.value())
+            ctx = self.session.context(grouping=self.plugin.grouping)
+            state = self.plugin.describe(ctx, self.form.value())
         except Exception:
-            state = FormState()
+            ctx, state = None, FormState()
+        try:
+            # a *layer* field: shown only while several layers could be meant
+            # (`layer_param`), the plugin's own word on it winning
+            own = layer_field_state(ctx, self.plugin.specs())
+            for name, shown in own.shown.items():
+                state.shown.setdefault(name, shown)
+            for name, choices in own.choices.items():
+                state.choices.setdefault(name, choices)
+        except Exception:
+            pass
         # the key parameters first: their copies take the hints too
         self.form.set_keys(state.keys)
         if state.hints:

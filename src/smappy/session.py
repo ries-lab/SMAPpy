@@ -2194,6 +2194,11 @@ class Session:
         The plugin runs on whatever thread calls this; only `apply` touches
         the session, so a GUI can run the plugin in a worker and apply here.
         """
+        from .plugins import LAYER_FIELD
+        if layer and hasattr(settings, LAYER_FIELD):
+            # a layer named by the caller -- a script, the assistant's
+            # run_plugin -- is the layer it reads, over the *layer* setting
+            settings = dataclasses.replace(settings, **{LAYER_FIELD: str(layer + 1)})
         ctx = self.context(layer, progress, stream, grouping=plugin.grouping)
         result = plugin.run(ctx, settings)
         refuse_grouped_table(ctx, result, plugin, plugin.path.rsplit("/", 1)[-1])

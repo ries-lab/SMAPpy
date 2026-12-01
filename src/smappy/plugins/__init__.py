@@ -191,6 +191,88 @@ def _from_specs(settings_cls: type, specs: Dict[str, "ParamSpec"],
         return settings_cls()          # a value the class refuses costs the map
 
 
+#: the field a plugin's settings carry for which layer it reads (`layer_param`)
+LAYER_FIELD = "use_layer"
+LAYER_TOGETHER = "together"
+
+
+def _layer_choices():
+    """The *layer* field's names before a session narrows them (the panel
+    lists the visible layers, `layer_field_state`)."""
+    return ([("", "first visible layer"), (LAYER_TOGETHER, "all visible layers")]
+            + [(str(i), f"layer {i}") for i in range(1, 10)])
+
+
+def layer_param(default: str = "", help: str = ""):
+    """The *layer* a plugin that reads one table reads: ``""`` the first
+    visible localization layer, ``"together"`` every visible one joined, or a
+    layer's number.  The panel shows it only while more than one localization
+    layer is visible (`layer_field_state`); `Context.on` resolves it."""
+    return param(default, label="layer", kind="layer", choices=_layer_choices,
+                 help=help or ("which layer it reads, when several are shown: "
+                               "all of them together, or one"))
+
+
+def layer_field_state(ctx, specs) -> "FormState":
+    """What the form shows of every *layer* field (``kind="layer"``) in
+    ``specs`` (`Plugin.specs`): hidden unless more than one localization
+    layer is visible, else the visible layers by name, *all visible layers*
+    where the default is it or the field allows it."""
+    state = FormState()
+    session = getattr(ctx, "session", None) if ctx is not None else None
+    names = [name for name, spec in _flat_layer_specs(specs)]
+    if not names:
+        return state
+    layers = list(getattr(session, "layers", None) or [])
+    visible = [(i, l) for i, l in enumerate(layers) if not l.is_image and l.visible]
+    for name in names:
+        state.shown[name] = len(visible) > 1
+        if len(visible) > 1:
+            state.choices[name] = (
+                [(LAYER_TOGETHER, "all visible layers"),
+                 ("", f"first visible ({visible[0][1].name or 'layer ' + str(visible[0][0] + 1)})")]
+                + [(str(i + 1), f"{i + 1}: {l.name}" if l.name else f"layer {i + 1}")
+                   for i, l in visible])
+    return state
+
+
+def _flat_layer_specs(specs, prefix: str = ""):
+    for name, spec in specs.items():
+        sub = getattr(spec, "children", None)
+        if sub:
+            yield from _flat_layer_specs(sub, f"{prefix}{name}.")
+        elif getattr(getattr(spec, "info", None), "kind", "") == "layer":
+            yield f"{prefix}{name}", spec
+
+
+def _on_chosen_layer(method):
+    """``method(ctx, settings, ...)`` with ``ctx`` narrowed to the layer the
+    settings' *layer* field names (`Plugin.__init_subclass__`); unchanged for
+    settings without one."""
+    import functools
+
+    if getattr(method, "_on_chosen_layer", False):
+        return method
+
+    @functools.wraps(method)
+    def wrapped(self, ctx, settings=None, *args, **kwargs):
+        if ctx is None or not hasattr(settings, LAYER_FIELD) \
+                or not isinstance(ctx, Context):
+            return method(self, ctx, settings, *args, **kwargs)
+        narrowed = ctx.on(getattr(settings, LAYER_FIELD))
+        try:
+            return method(self, narrowed, settings, *args, **kwargs)
+        finally:
+            # what the plugin did with the copy is what the caller checks: one
+            # that mapped blinks back to the localizations (Find clusters) says
+            # so on the context it was given (`refuse_grouped_table`)
+            if narrowed is not ctx:
+                ctx.served_grouped = narrowed.served_grouped   # (warnings: one list, shared)
+
+    wrapped._on_chosen_layer = True
+    return wrapped
+
+
 class Selection:
     """Which localizations a plugin should *look at*.
 
@@ -455,6 +537,81 @@ class Context:
                              "first, or run this on the localizations")
         self.served_grouped = True
         return tables["grouped"]
+
+    def on(self, which) -> "Context":
+        """This context narrowed to what a plugin's *layer* setting chose
+        (`layer_param`): ``""`` the first visible localization layer,
+        ``"together"`` every visible one joined (their selections or'ed over
+        the one table), or a layer's number as text (``"2"``) -- a copy whose
+        `locs`, `selection`, `ungrouped` and `layer` are that.  A plugin that
+        reads only `locs` / `selection` makes its layer explicit with one line,
+        ``ctx = ctx.on(settings.use_layer)``, and reads layer 1 silently no
+        more; a hidden layer is refused (`layer_tables`).  Without a session
+        the context itself."""
+        if self.session is None:
+            return self
+        # looking the layers up is not serving one: the guard against a table
+        # handed back from merged blinks (`refuse_grouped_table`) counts what
+        # the plugin itself asks `table` for, and the layer it runs on as it
+        # shows it never counted
+        served = self.served_grouped
+        try:
+            return self._on(which)
+        finally:
+            self.served_grouped = served
+
+    def _on(self, which) -> "Context":
+        from ..layer_tables import TOGETHER
+        text = "" if which is None else str(which).strip()
+        layers = list(self.session.layers)
+        visible = [i for i, l in enumerate(layers) if not l.is_image and l.visible]
+        if text == "":
+            if not visible:
+                return self
+            choice = visible[0]
+        elif text == TOGETHER:
+            choice = TOGETHER
+        else:
+            try:
+                choice = int(text) - 1
+            except ValueError:
+                raise ValueError(f"layer: the first visible, 'together' or a layer's "
+                                 f"number, not {which!r}") from None
+            if not 0 <= choice < len(layers) or layers[choice].is_image:
+                self.layers(choice)              # refuses, naming the layers there are
+            if not layers[choice].visible:
+                raise ValueError(f"layer {choice + 1} ({layers[choice].name}) is hidden: "
+                                 "show it to measure it")
+        if choice == TOGETHER and len(visible) == 1:
+            choice = visible[0]
+        if choice == TOGETHER and not visible:
+            return self
+        if choice != TOGETHER and choice == self.layer:
+            return self
+        # the kind of table the context works on stays: one built on the
+        # localizations (``grouping = "ungrouped"``, or a script's given
+        # table) keeps them, one that follows the layers takes each as shown
+        on_localizations = self.locs is self._ungrouped[0]
+        out = copy.copy(self)
+        out.served_grouped = self.served_grouped
+        indices = visible if choice == TOGETHER else [choice]
+        mask = np.zeros(len(self._ungrouped[0]), bool)
+        for i in indices:
+            mask |= np.asarray(self.layer_selection(i).mask, bool)
+        first = self.layer_selection(indices[0])
+        names = " + ".join(layers[i].name or f"layer {i + 1}" for i in indices)
+        out.layer = indices[0]
+        out._ungrouped = (self._ungrouped[0],
+                          Selection(mask, layer=indices[0], roi=first.roi, name=names)
+                          if len(indices) > 1 else first)
+        if on_localizations:
+            out.locs, out.selection = out._ungrouped
+        elif choice == TOGETHER:
+            (joined,) = self.layers(TOGETHER)
+            out.locs, out.selection = joined.table, joined.selection
+        else:
+            out.locs, out.selection = self.table(choice)
+        return out
 
     def layers(self, which="each", min_n: int = 0, purpose: str = ""):
         """What to measure, as `layer_tables.LayerTable` s: each visible
@@ -1113,6 +1270,15 @@ class Plugin:
         # lose its tick without a word
         if "live" in cls.__dict__:
             raise TypeError(f"{cls.__qualname__}: `live` is `follow_roi` now")
+        # a plugin whose settings carry a *layer* field (`layer_param`) reads
+        # the layer it names: its run, preview and preflight are handed the
+        # context narrowed to it (`Context.on`), so the plugin's own code reads
+        # `ctx.locs` / `ctx.selection` as before and none of them reads
+        # layer 1 without saying so -- one wrapper here rather than a line in
+        # every run, where one forgotten would read layer 1 again
+        for method in ("run", "preview", "preflight"):
+            if method in cls.__dict__:
+                setattr(cls, method, _on_chosen_layer(cls.__dict__[method]))
 
     def run(self, ctx: Context, settings) -> Result:
         """Do the work.
