@@ -18,6 +18,11 @@ stuck molecules, static spots -- were chained into long false walks (the GFP hal
 of 69 walkers per 100 um^2 through *Classify tracks*); left out, they were lost, and with them every walker's
 pauses and, in a project of stuck and diffusing molecules, the stuck ones.  Apart, both are kept.
 
+**Not done here, and why** (`benchmarks/kinesin_sim/linkcheck.py`, 2026-12-01): a price for linking localizations
+whose states disagree (the soft form of the layers) only traded walkers for precision, as the classifier's gate
+already can, and broke diffusers the network calls walking now and then; dropped.  Telling still from diffusing by
+the compatibility of jump lengths is left for later (Jonas): there is no boundary between them.
+
 **Pauses bridged** (`bridge_pauses`): a still track of at most ``max_pause`` frames that starts within ``max_dt``
 frames after a moving track ends, near that end, and ends within ``max_dt`` before another moving track starts,
 near its start, is one molecule pausing: the three become one track.  A stuck molecule a walker passes lasts far

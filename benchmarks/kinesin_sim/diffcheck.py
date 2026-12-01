@@ -84,7 +84,8 @@ if __name__ == "__main__":
     cuts = {"no cut": tid, "jumps only": cut_tracks(tid, f, x, y, None),
             "layers, still memory 10, walking cut": cut_tracks(link_layers(f, x, y, g["off_dx_px"], g["off_dy_px"],
                 g["off_sx_px"], g["off_sy_px"], g["p_still"], memory=1, still_memory=10)[0], f, x, y, walking),
-            "together, no cut": together, "together, walking cut": cut_tracks(together, f, x, y, walking),
+            "together, no cut": together,
+ "together, walking cut": cut_tracks(together, f, x, y, walking),
             "together memory 3, walking cut": cut_tracks(together3, f, x, y, walking),
             "jumps + turns everywhere": cut_tracks(tid, f, x, y, np.ones(len(tid), bool)),
             "jumps + turns while walking": cut_tracks(tid, f, x, y, walking)}

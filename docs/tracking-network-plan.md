@@ -153,3 +153,25 @@ the tracks its localizations are spread over and the largest share in one):
 
 **Still to come**: the pruned retraining (KC0, KC1, queued after the static-layer session's KS models), the static
 input's result, movies 1 - 7.
+
+**Soft layers tried and dropped** (Jonas: still and diffusing have no boundary -- a stuck molecule is confined
+diffusion below the precision -- so only directed against not directed should steer the linking; still against
+diffusing by the compatibility of jump lengths later, there is much work on state changes).  One linking with a
+price ``lambda * -log P(both directed or both not)`` from each localization's walking probability, the price counting
+against the gate (a price that only chose between candidates changed nothing: a walker's end with one still
+candidate took it):
+
+| | x1 GFP | x1 far-red | x2 GFP | x2 far-red | x4 GFP | x4 far-red | movie 6 | diffusers' largest share |
+|---|---|---|---|---|---|---|---|---|
+| two layers, still memory 10 | 0.56 / 0.81 | 0.37 / 0.70 | 0.41 / 0.72 | 0.28 / 0.64 | 0.23 / 0.67 | 0.19 / 0.64 | 80.1 (0.5) / 26.2 (0.0) | 0.41 |
+| together | 0.53 / 0.78 | 0.42 / 0.57 | 0.40 / 0.72 | 0.37 / 0.55 | 0.23 / 0.61 | 0.22 / 0.48 | 75.1 (0.6) / 34.5 (0.0) | 0.64 (no cut) |
+| lambda 1 | 0.53 / 0.80 | 0.43 / 0.59 | 0.40 / 0.74 | 0.37 / 0.56 | 0.22 / 0.66 | 0.22 / 0.51 | 68.8 (0.2) / 32.1 (0.0) | 0.50 |
+| lambda 2 | 0.50 / 0.89 | 0.40 / 0.62 | 0.37 / 0.79 | 0.32 / 0.61 | 0.19 / 0.74 | 0.19 / 0.59 | 50.2 (0.0) / 25.4 (0.0) | 0.46 |
+| lambda 4 | 0.25 / 0.98 | 0.21 / 0.92 | 0.19 / 0.95 | 0.17 / 0.94 | 0.10 / 0.97 | 0.09 / 0.95 | 12.1 (0.0) / 5.6 (0.0) | 0.36 |
+
+A dial from walkers to precision -- what the classifier's gate already gives -- that does not beat the layers (far-red
+precision 0.62 against 0.70 at like recall) and breaks diffusers the network now and then calls walking.  **Dropped:
+the linker keeps two settings, layers on or off, and memory.**  And for diffusion the best is one linking with no cut
+at all (largest share 0.64; the jump cut alone takes it to 0.50): **the cut acts only on walking and still
+stretches**, to be built so.
+
