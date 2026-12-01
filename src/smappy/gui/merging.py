@@ -223,6 +223,8 @@ class Merger(QObject):
         task.finished.connect(task.deleteLater)
         self._elapsed.restart()
         self._stage = "merging blinks"
+        from .activity import activity
+        activity().begin(("merge", id(self)), "merging blinks")   # the bar's coloured mark
         self._ticker.start(500)
         self._tick()
         task.start()
@@ -243,6 +245,8 @@ class Merger(QObject):
             traceback.print_exc()
 
     def _stop(self) -> None:
+        from .activity import activity
+        activity().end(("merge", id(self)))
         self._ticker.stop()
         self._task = None
         self._text = ""

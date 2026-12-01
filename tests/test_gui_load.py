@@ -176,7 +176,10 @@ def test_a_large_file_opens_at_once_and_shows_no_localizations_until_its_blinks_
     hint = render.view.merge_hint
     assert not hint.isHidden() and hint.text().startswith("merging blinks")
     assert control._shown_text() == "merging blinks"            # not "0 of 0 shown"
+    from smappy.gui.activity import activity
+    assert "merging blinks" in [name for name, _ in activity().tasks()]   # the coloured mark
     _run_until(app, lambda: not control.merger.busy)
+    assert "merging blinks" not in [name for name, _ in activity().tasks()]
 
     assert not layer.state.waiting and session.tables.is_current and hint.isHidden()
     assert "n_in_group" in session.locs                          # written back
