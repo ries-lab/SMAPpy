@@ -680,3 +680,28 @@ beside the track's position along the line against time:
   at the end; #12 a short mislink near the end, a gap, or two walks stitched.  Cutting at implausible changes of
   direction or speed and regluing (the classifier taking a share of the joining) is the next lever.
 * Small numbers: 10, 3, 3.
+
+**Cut at jumps and turns, then reglue** (`cutglue.py`, after the blind test's remarks; netfit KD's offset tracks,
+still <= 0.4, *Classify tracks*).  A track cut where a step exceeds 3x its median step and 2.5 sqrt(2) of its own
+precision (a jump), or where the 4 localizations before and after a point both move clearly but turn by more than
+90 degrees or change speed 3-fold (a turn); the pieces reglued by `joining.reglue` (photons term on):
+
+| recall / precision | x1 GFP | x1 far-red | x2 GFP | x2 far-red | x4 GFP | x4 far-red |
+|---|---|---|---|---|---|---|
+| as linked | 0.50 / 0.67 | 0.34 / 0.66 | 0.38 / 0.61 | 0.26 / 0.62 | 0.20 / 0.56 | 0.18 / 0.60 |
+| **cut** | 0.50 / 0.74 | 0.33 / 0.66 | 0.38 / 0.68 | 0.26 / 0.63 | 0.20 / 0.63 | 0.17 / 0.64 |
+| reglued (joining's defaults) | 0.54 / 0.63 | 0.36 / 0.67 | 0.39 / 0.53 | 0.31 / 0.64 | 0.18 / 0.41 | 0.18 / 0.55 |
+| cut + reglued | 0.54 / 0.67 | 0.36 / 0.67 | 0.38 / 0.54 | 0.30 / 0.66 | 0.18 / 0.42 | 0.18 / 0.59 |
+| cut + strict reglue (no-join 3, gaps <= 6) | | | 0.39 / 0.68 | 0.27 / 0.65 | | |
+
+Movie 6, walkers per 100 um^2 (shuffled), GFP | far-red: as linked 89.5 (28.0) | 24.0 (2.8); cut 65.2 (18.7) | 21.6
+(1.8); reglued 100.2 (83.0) | 24.8 (2.8); cut + strict reglue 67.7 (25.2) | 21.8 (1.6).
+
+* **The cut is a clean gain**: GFP precision +0.07 at every density, recall unchanged; far-red the same or better.
+* **Regluing has little to add to netfit's tracks** and, with the defaults set for Fit moving spots' sparser fits,
+  harms the crowded GFP half (precision 0.61 -> 0.53 at x2, the movie's control 28 -> 83); made strict it is about
+  neutral.  netfit's offsets already hold walkers together; the walkers still lost are lost elsewhere.
+* So the workflow now is netfit KD -> offset linking without still localizations -> cut at jumps and turns ->
+  *Classify tracks*: on the simulations GFP 0.50 / 0.74, 0.38 / 0.68, 0.20 / 0.63 and far-red 0.33 / 0.66, 0.26 /
+  0.63, 0.17 / 0.64 against Fit moving spots' 0.22 / 0.50, 0.14 / 0.36, 0.04 / 0.20 and 0.29 / 0.64, 0.20 / 0.54,
+  0.07 / 0.30.
