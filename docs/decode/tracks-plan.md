@@ -374,3 +374,18 @@ away, lit together), by the poc's pair rule on B7 (precision 0.97 on bright mole
 Twice the pairs below 100 nm, fewer false splits, 0.01 Jaccard and more pixelation for it -- the first
 slots that find second molecules (the matched loss's found fewer, 2026-11-15) -- but far from the fit.
 Whether the second slot or the pairs in the training did it: arm P (one slot, the same pairs) on decodebox.
+
+**Arm Dd2fg** (2D, as Dd2g, trained on fast motion: walkers 0.5 - 3 px a frame, diffusion to 2 px; its movies
+drawn with the same fast motion) -- **where molecules move further, the offsets win outright**:
+
+| 2D fast movies | link precision / recall | at encounters |
+|---|---|---|
+| nearest within 2.5 px | 0.889 / 0.938 | 0.838 / 0.906 |
+| nearest within 1 px | 0.953 / 0.851 | 0.923 / 0.822 |
+| nearest within 0.75 px | 0.962 / 0.822 | 0.936 / 0.794 |
+| offsets, within 2.5 px | **0.905 / 0.970** | **0.864 / 0.948** |
+| offsets within 3 of their sigmas | **0.944 / 0.929** | **0.910 / 0.886** |
+
+Ungated the offsets beat nearest neighbour in precision and recall at once; gated they keep 8 points more
+recall than a 1 px gate for a point of precision.  On the standard (slow) sets the fast-trained network
+costs little: Jaccard B7g / M7g 0.854 / 0.896 (Dd2g 0.861 / 0.905), association moving / pairs 0.973 / 0.948.
