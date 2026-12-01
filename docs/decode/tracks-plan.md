@@ -397,3 +397,17 @@ full-weight joint factors cost detection as C's did, and the second slot finds n
 E2g (2D, the same) was stopped at its start (`_stopped_TRK_E2g_s0`) for **E2wg**: two slots, joint at a tenth
 of the weights, which with one slot (Dw2) cost no detection.  The queues now: gpuvm E2wg -> Dd2g_s1;
 decodebox P -> Bg_s1.
+
+**Arm P** (3D, static, one slot, the same close pairs in the training as S2) -- **the pairs in the training did
+it, not the second slot**:
+
+| 3D, B7 (poc's pair rule) | pairs found both 0-100 / 100-200 / 200-300 nm | isolated split | Jaccard / pixel_mod |
+|---|---|---|---|
+| GMN7C | 5.7 / 13.7 / 24.2 % | 0.70 % | 0.568 / 0.029 (pairs scorer's) |
+| P (1 slot, pairs) | 10.2 / 17.8 / 26.8 % | 0.67 % | 0.563 / 0.024 |
+| S2 (2 slots, pairs) | 10.9 / 18.1 / 27.4 % | 0.26 % | 0.557 / 0.045 |
+
+Close static pairs lit together in a share of the training samples (`SimulationSettings.pairs`: 30 % of the
+blinkers, 0 - 300 nm) nearly double the pairs DECODE finds below 100 nm with no change to the network; the
+second slot adds under a point and fewer false splits, and pixelates more.  A cheap step for DECODE itself
+(to check on a second seed, in 2D, and on real data) -- still far from what a fit finds (52 / 57 / 63 %).
