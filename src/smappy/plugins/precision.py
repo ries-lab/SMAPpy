@@ -676,6 +676,7 @@ class Measurement:
     photons: Dict[str, float] = field(default_factory=dict)
     notes: List[str] = field(default_factory=list)
     unit: str = "nm"                           # "pixels" for a pixel table
+    colour: str = ""                           # its layer's, when drawn beside others
 
     @property
     def first_gap(self) -> Optional[Displacements]:
@@ -1038,7 +1039,13 @@ def summary(found: Sequence[Measurement]) -> str:
 
 # -------------------------------------------------------------------- drawing
 
-COLORS = ("#1f77b4", "#d62728")          # one per source, in the order given
+COLORS = ("#1f77b4", "#d62728", "#2ca02c", "#9467bd", "#8c564b",
+          "#e377c2")                      # one per source without a layer's own
+
+
+def _colour(measurement: Measurement, index: int) -> str:
+    """A measurement's colour: its layer's, else the next of `COLORS`."""
+    return measurement.colour or COLORS[index % len(COLORS)]
 
 
 def _unit(found: Sequence[Measurement]) -> str:
@@ -1102,7 +1109,7 @@ def draw_radial(ax, found: Sequence[Measurement], bins: int = 80) -> None:
         fit, pairs = measurement.radial, measurement.first_gap
         if fit is None or pairs is None or not len(pairs):
             continue
-        color = COLORS[index % len(COLORS)]
+        color = _colour(measurement, index)
         counts, edges = np.histogram(pairs.d, bins=bins, range=(0, pairs.d_max))
         centres = 0.5 * (edges[:-1] + edges[1:])
         scale = len(pairs) * (edges[1] - edges[0])
@@ -1158,7 +1165,7 @@ def draw_axes(figure, found: Sequence[Measurement], bins: int = 80) -> None:
                 continue
             values = {name: value for name, value, _, _, _ in pairs.axes()}[axis]
             half = fit.half_width
-            color = COLORS[index % len(COLORS)]
+            color = _colour(measurement, index)
             counts, edges = np.histogram(values, bins=bins, range=(-half, half))
             centres = 0.5 * (edges[:-1] + edges[1:])
             ax.step(centres, counts, where="mid", color=color, linewidth=1.0,
@@ -1187,7 +1194,7 @@ def draw_gaps(ax, found: Sequence[Measurement]) -> None:
     """Precision against frame gap: flat is still, rising is moving."""
     styles = {"radial": "-", "x": "--", "y": ":", "z": "-."}
     for index, measurement in enumerate(found):
-        color = COLORS[index % len(COLORS)]
+        color = _colour(measurement, index)
         series = {"radial": measurement.by_gap}
         series.update(measurement.axes_by_gap)
         for kind, fits in series.items():
@@ -1241,7 +1248,7 @@ def draw_crlb(figure, found: Sequence[Measurement], bins: int = 80) -> None:
             values = None if stats is None else stats.get("values")
             if values is None or not len(values):
                 continue
-            color = COLORS[index % len(COLORS)]
+            color = _colour(measurement, index)
             high = float(np.percentile(values, 99.5))
             counts, edges = np.histogram(values, bins=bins, range=(0, max(high, 1e-6)))
             centres = 0.5 * (edges[:-1] + edges[1:])
@@ -1249,8 +1256,14 @@ def draw_crlb(figure, found: Sequence[Measurement], bins: int = 80) -> None:
                     label=f"{measurement.name} ({stats['field']})")
             a = stats.get("a", float("nan"))
             if np.isfinite(a):
-                ax.plot(centres,
-                        len(values) * (edges[1] - edges[0])
+                # the binned fit carries its own amplitude (as Localization
+                # Statistics draws it): the model's tail runs past the 99.5th
+                # percentile the fit stops at, so scaled by the count it sat
+                # under the bars it was fitted to, by the mass of that tail
+                scale = stats.get("amplitude", float("nan"))
+                if not np.isfinite(scale):
+                    scale = len(values)
+                ax.plot(centres, scale * (edges[1] - edges[0])
                         * precision_density(centres, a),
                         color=color, linewidth=1.5)
                 cu = "nm" if key == "axial" else measurement.unit
@@ -1277,7 +1290,7 @@ def draw_frc(ax, found: Sequence[Measurement]) -> None:
         curve = measurement.frc
         if curve is None or not len(curve.curve):
             continue
-        color = COLORS[index % len(COLORS)]
+        color = _colour(measurement, index)
         ax.plot(curve.q, curve.curve, color=color, linewidth=0.7, alpha=0.45)
         ax.plot(curve.q, curve.smoothed, color=color, linewidth=1.5,
                 label=measurement.name)
@@ -1326,7 +1339,7 @@ def draw_planes(ax, found: Sequence[Measurement]) -> None:
         planes = measurement.fpc
         if planes is None or not planes.axes:
             continue
-        color = COLORS[index % len(COLORS)]
+        color = _colour(measurement, index)
         for name, curve in planes.axes.items():
             color = AXIS_COLORS[name] if len(found) == 1 else color
             if not len(curve.smoothed):
@@ -1356,6 +1369,50 @@ def draw_planes(ax, found: Sequence[Measurement]) -> None:
 
 
 # ----------------------------------------------------------------- the plugin
+
+def _sources(ctx: Context, source: str):
+    """What is measured: ``(name, colour, locs, filtered, bounds)`` per visible
+    localization layer, each as it shows it -- its filter, the ROI, the slab
+    -- or the panel's selection alone.  Names are made unique, since the
+    numbers are keyed by them (`Result.data`).  `line_profile._groups` is the
+    same walk."""
+    from .line_profile import FALLBACK_COLOURS, layer_colour
+    session = ctx.session
+    found = []
+    if source == "layers" and session is not None:
+        layers = getattr(session, "layers", [])
+        for i, layer in enumerate(layers):
+            if layer.is_image or not layer.visible:
+                continue
+            table, selection = ctx.table(i)
+            name = layer.name or f"layer {i + 1}"
+            if len(selection) < MIN_FOR_FIT:
+                ctx.warn(f"{name}: {len(selection)} localizations, too few for a "
+                         "precision; left out")
+                continue
+            taken = [c for _, c, _, _, _ in found]
+            found.append((name, layer_colour(layer.get_display(), len(found), taken),
+                          selection.apply(table), len(selection) != len(table),
+                          filter_bounds(session, i)))
+        if found:
+            seen: Dict[str, int] = {}
+            unique = []
+            for name, *rest in found:
+                seen[name] = seen.get(name, 0) + 1
+                unique.append((name if seen[name] == 1 else f"{name} ({seen[name]})",
+                               *rest))
+            return unique
+        if layers:
+            ctx.report("no visible localization layer with enough localizations: "
+                       "the selection is used instead")
+    name = ctx.selection.name or "selection"
+    ctx.selection.require(MIN_FOR_FIT, ctx.warn, "a precision")
+    locs = ctx.selection.apply(ctx.locs)
+    if not len(locs):
+        raise ValueError(f"no localizations in {name}")
+    return [(name, "" if source == "selection" else FALLBACK_COLOURS[1], locs,
+             len(ctx.selection) != len(ctx.locs), filter_bounds(session, ctx.layer))]
+
 
 @dataclass
 class PrecisionSettings:
@@ -1395,6 +1452,12 @@ class PrecisionSettings:
                                 advanced=True,
                                 help="0: measured roughly first, then at a "
                                      "fifth of that resolution")
+    source: str = param("layers", label="localizations",
+                        choices=(("layers", "each visible layer, in its colour"),
+                                 ("selection", "the selection, as one")),
+                        help="two channels are usually measured to compare them: "
+                             "a measurement per visible layer, drawn over each "
+                             "other, as Line Profile does")
     bins: int = param(80, label="bins", min=10, advanced=True,
                       help="drawing only: every fit is on the displacements")
     max_frame_pairs: int = param(20000, label="frames per gap", min=100,
@@ -1418,7 +1481,7 @@ class LocalizationPrecision(Plugin):
     changes_locs = False
     # NeNA pairs a localization with the next frame's: the repeats grouping merges
     grouping = "ungrouped"
-    version = "7"        # 2: finds a SMAPpy 3D fit's z precision, z_err_nm
+    version = "8"        # 2: finds a SMAPpy 3D fit's z precision, z_err_nm
     #                      3: a filter cut honoured by the CRLB fit; the FRC's
     #                         automatic pixel on a large field; motion only
     #                         when the slope is significant
@@ -1428,24 +1491,22 @@ class LocalizationPrecision(Plugin):
     #                         and as an image layer
     #                      7: the local FRC map moved to Image quality,
     #                         beside the error map
+    #                      8: each visible layer measured, drawn over each
+    #                         other in its colour (*localizations*)
 
     def run(self, ctx: Context, settings: PrecisionSettings) -> Result:
         if not (settings.pairwise or settings.crlb or settings.frc
                 or settings.frc_axes):
             raise ValueError("nothing to measure: tick a method")
-        # What is plotted, and only that: the filter, the ROI and the slab.
-        # The whole table beside it was a second answer to a question the
-        # user had not asked, and doubled every figure.
-        filtered = len(ctx.selection) != len(ctx.locs)
-        name = ctx.selection.name or "selection"
-        ctx.selection.require(MIN_FOR_FIT, ctx.warn, "a precision")
-        locs = ctx.selection.apply(ctx.locs)
-        if not len(locs):
-            raise ValueError(f"no localizations in {name}")
-        bounds = filter_bounds(ctx.session, ctx.layer)
-        slab = slab_thickness(ctx.session, bounds)
-        ctx.report(f"{name}: {len(locs)} localizations")
-        found: List[Measurement] = [measure(
+        # What is plotted, and only that: each visible layer's filter, the ROI
+        # and the slab.  The whole table beside it was a second answer to a
+        # question the user had not asked, and doubled every figure (v4); a
+        # second layer is a question asked -- channel 1 against channel 2 (v8).
+        found: List[Measurement] = []
+        for name, colour, locs, filtered, bounds in _sources(ctx, settings.source):
+            ctx.report(f"{name}: {len(locs)} localizations")
+            slab = slab_thickness(ctx.session, bounds)
+            measurement = measure(
                 locs, name=name, reach=settings.reach_nm,
                 reach_z=settings.reach_z_nm, max_gap=settings.max_gap,
                 pairwise=settings.pairwise, crlb=settings.crlb,
@@ -1455,7 +1516,9 @@ class LocalizationPrecision(Plugin):
                 bounds=bounds if filtered else {},
                 max_frame_pairs=settings.max_frame_pairs,
                 max_pairs=settings.max_pairs, seed=settings.seed,
-                slab_nm=slab if filtered else None, report=ctx.report)]
+                slab_nm=slab if filtered else None, report=ctx.report)
+            measurement.colour = colour
+            found.append(measurement)
 
         # One figure per method, named after it; the per-axis and frame-gap
         # NeNA are diagnostics and are drawn only when asked for.
@@ -1494,8 +1557,9 @@ class LocalizationPrecision(Plugin):
                                    ("CRLB", settings.crlb),
                                    ("FRC", settings.frc or settings.frc_axes))
                    if on]
-        title = (f"{', '.join(methods)} of {name}, "
-                 f"{found[0].n_locs} localizations")
+        title = (f"{', '.join(methods)} of {found[0].name}, "
+                 f"{found[0].n_locs} localizations" if len(found) == 1 else
+                 f"{', '.join(methods)} of {', '.join(m.name for m in found)}")
 
         data = {"measurements": found,
                 "sigma": {m.name: (m.radial.sigma if m.radial and m.radial.ok
@@ -1514,7 +1578,7 @@ class LocalizationPrecision(Plugin):
         return Result(text=text, data=data, plot=main, plots=plots,
                       settings=settings, title=title)
 
-    def keep(self, result: Result):
+    def keep(self, result: Result):  # noqa: C901 (a flat list of what is kept)
         """The numbers, without the pairs: a precision is worth reopening.
 
         Plain and JSON-able, and the displacements themselves are left behind --

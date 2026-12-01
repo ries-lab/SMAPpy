@@ -1,5 +1,5 @@
 ---
-version: "7"
+version: "8"
 covers: [smappy.plugins.precision.measure, smappy.plugins.precision.displacement_pairs, smappy.plugins.precision.fit_radial, smappy.plugins.precision.fit_axis, smappy.plugins.precision.radial_density, smappy.plugins.precision.axis_density, smappy.plugins.precision.drift_free_sigma, smappy.plugins.precision.sigma_at_photons, smappy.plugins.precision.crlb_statistics, smappy.plugins.precision.summary, smappy.plugins.precision.draw_radial, smappy.plugins.precision.draw_gaps, smappy.plugins.precision.draw_crlb, smappy.plugins.precision.draw_frc, smappy.frc.frc_resolution, smappy.frc.blur_envelope, smappy.frc.envelope_resolution]
 ---
 
@@ -37,7 +37,15 @@ resolves what: that is
 [Image quality](plugin:Analysis/Measure/Image quality), beside the
 SQUIRREL error map.
 
-It measures the localizations as they are shown: the layer's
+**Each visible layer is measured on its own** and drawn over the others in
+its own colour, with its numbers beside the others': two channels are
+usually measured to compare them -- one dye against another, or the
+precision of a [layer](plugin:Panels/Glossary) filtered to bright
+localizations against the rest.  A hidden layer is left out, and so is one
+with fewer than 100 localizations, which the text says.  *localizations*
+set to *the selection, as one* measures only the layer the panel runs on.
+
+It measures each layer's localizations as they are shown: the layer's
 [filter](plugin:Panels/Glossary) (also called bounds: the lowest and highest
 values of attributes a localization must lie between), the drawn
 [ROI](plugin:Panels/Glossary) (region of interest) and, while the 3D view's
@@ -293,7 +301,12 @@ read the median instead.  When the selection is measured and the layer's
 filter cuts the precision attribute, the histogram is fitted between the cuts
 only: a lower cut would otherwise leave empty bins the model reads as a
 distribution moved up (11.3 nm for a true 8.9 nm, with a cut at 7 nm), and
-the fit of the part that survived recovers the whole.
+the fit of the part that survived recovers the whole.  The curve drawn
+over the histogram carries the amplitude of that fit, not the number of
+localizations: the model's tail reaches past the 99.5th percentile where the
+fit stops, so a curve scaled by the count would sit below the bars it fits
+by the share of that tail -- about 5% for exponential photons, more where a
+filter cut the precision.
 
 **FRC.**  With the half-images $F_1$ and $F_2$, the correlation over a ring of
 spatial frequency $q$ is
@@ -405,13 +418,18 @@ Leave it at 0 unless two measurements must be compared at the same pixel.  A
 pixel coarser than about a fifth of the resolution reads the resolution too
 large; one much finer only costs time.
 
+### source
+*Each visible layer* is what to use to compare channels; with one visible
+layer both choices measure the same.  Each layer costs a measurement of its
+own, so FRC on several large layers takes that much longer.
+
 ### max_frame_pairs
 Only a speed limit: the default covers most acquisitions whole.
 
 ## Output
 
-The **text** names what was measured and how many localizations, then a
-line per number:
+The **text** names what was measured -- each layer by its name -- and how
+many localizations, then a line per number:
 
 * *CRLB*: $\sigma_c$ and the median of the precision attribute, lateral and
   axial.
@@ -438,7 +456,8 @@ Besides the text:
   histogram with the fit; *CRLB*, the histograms of the precision attribute;
   *FRC*; *FRC per axis* (with *FRC per axis (3D)*); and, with *diagnostic
   plots*, *NeNA per axis* and *NeNA vs frame gap* (when *frame gaps to* is
-  above 1).  Each panel's title says first which method it shows and what is
+  above 1).  Several layers are drawn in their own colours in each panel,
+  their numbers named in its title.  Each panel's title says first which method it shows and what is
   plotted, then the numbers; the window's title says which methods were run,
   on what, and on how many localizations.
 * The numbers (not the pairs) are kept with the result.

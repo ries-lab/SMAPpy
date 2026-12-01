@@ -323,3 +323,77 @@ def test_a_table_without_frames_says_which_columns_it_has():
     locs = Localizations({"x_nm": np.zeros(50), "y_nm": np.zeros(50)}, {})
     with pytest.raises(ValueError, match="frame"):
         measure(locs)
+
+
+# ------------------------------------------------------------ one per layer
+
+def _two_channel_session():
+    """Two channels, the second twice as imprecise, one layer each."""
+    from smappy.session import Session
+    one = blinking(sigma=6.0, seed=41, spread=True)
+    two = blinking(sigma=12.0, seed=42, spread=True)
+    columns = {name: np.concatenate([np.asarray(one[name]), np.asarray(two[name])])
+               for name in one.keys()}
+    columns["channel"] = np.concatenate([np.zeros(len(one), np.int64),
+                                         np.ones(len(two), np.int64)])
+    session = Session(Localizations(columns, {"units": "nm"}))
+    session.add_layer(like=0)
+    for i, layer in enumerate(session.layers):
+        layer.set_bound("channel", i - 0.5, i + 0.5)
+        layer.name = f"channel {i + 1}"
+    return session
+
+
+def test_each_visible_layer_is_measured_and_drawn_in_its_own_colour():
+    """Two channels are measured to compare them: one answer each, overlaid."""
+    import matplotlib
+    matplotlib.use("Agg")
+    from matplotlib.figure import Figure
+    session = _two_channel_session()
+    result = LocalizationPrecision()(ctx=session.context(grouping="ungrouped"), max_gap=2, frc=False)
+    found = result.data["measurements"]
+    assert [m.name for m in found] == ["channel 1", "channel 2"]
+    assert found[0].colour and found[0].colour != found[1].colour
+    sigma = result.data["sigma"]
+    assert sigma["channel 2"] > 1.6 * sigma["channel 1"]
+    assert "channel 1: " in result.text and "channel 2: " in result.text
+    assert result.title == "NeNA, CRLB of channel 1, channel 2"
+    figure = Figure()
+    result.plots["CRLB"].draw(figure)
+    labels = [l.get_label() for l in figure.axes[0].get_lines()]
+    assert any(l.startswith("channel 1") for l in labels)
+    assert any(l.startswith("channel 2") for l in labels)
+    # a hidden layer is not measured; the selection alone is one answer
+    session.layers[1].visible = False
+    hidden = LocalizationPrecision()(ctx=session.context(grouping="ungrouped"), max_gap=2, frc=False)
+    assert [m.name for m in hidden.data["measurements"]] == ["channel 1"]
+    session.layers[1].visible = True
+    one = LocalizationPrecision()(ctx=session.context(grouping="ungrouped"), max_gap=2, frc=False,
+                                  crlb=False, source="selection")
+    assert len(one.data["measurements"]) == 1
+
+
+def test_the_crlb_curve_is_drawn_at_the_amplitude_it_was_fitted_with():
+    """Scaled by the count, the model -- whose tail runs past the 99.5th
+    percentile where the fit stops -- sat under the bars it was fitted to."""
+    import matplotlib
+    matplotlib.use("Agg")
+    from matplotlib.figure import Figure
+    locs = blinking(sigma=8.0, seed=13, spread=True)
+    result = LocalizationPrecision()(ctx=Context(locs=locs), max_gap=2, frc=False,
+                                     pairwise=False)
+    stats = result.data["measurements"][0].crlb["lateral"]
+    figure = Figure()
+    result.plot.draw(figure)
+    ax = figure.axes[0]
+    curve = next(l for l in ax.get_lines() if l.get_linewidth() == 1.5)
+    bars = ax.get_lines()[0]                      # the step histogram
+    peak = np.argmax(curve.get_ydata())
+    width = curve.get_xdata()[1] - curve.get_xdata()[0]
+    from smappy.plugins.statistics import precision_density
+    expected = stats["amplitude"] * width * precision_density(
+        curve.get_xdata()[peak], stats["a"])
+    assert curve.get_ydata()[peak] == pytest.approx(expected, rel=1e-6)
+    assert stats["amplitude"] > len(stats["values"])          # the tail past the range
+    # and it sits on the bars at their peak, within their noise
+    assert curve.get_ydata()[peak] == pytest.approx(bars.get_ydata().max(), rel=0.1)
