@@ -1,5 +1,5 @@
 ---
-version: "5"
+version: "6"
 covers: [smappy.calibrate.dual.resolve_arrangement, smappy.microscope_db.Microscope.arrangement, smappy.plugins.registration.chip_pixels, smappy.plugins.registration.default_transform_path, smappy.plugins.registration._draw_vote, smappy.plugins.registration._draw_residuals, smappy.plugins.registration._draw_coverage, smappy.calibrate.transform.register_channels, smappy.calibrate.transform.find_alignment, smappy.channels.ChannelLayout.nominal_map, smappy.plugins.registration.table_channels, smappy.calibrate.transform._pair, smappy.calibrate.transform._refit, smappy.calibrate.transform.pair_weights, smappy.calibrate.transform.fit_polynomial, smappy.calibrate.transform._polynomial_round, smappy.calibrate.transform.save_channel_transform, smappy.calibrate.dual.fit_dual_transform, smappy.calibrate.dual.robust_projective, smappy.calibrate.dual.fit_projective, smappy.calibrate.dual.refine_projective]
 ---
 
@@ -43,6 +43,13 @@ The 2C fit can do this step itself, on the first frames of the movie
 (*registration* > *from this movie*).  Run it here to see what it found before
 trusting it, or to save a transformation for movies too sparse to register
 on.
+
+**Which layers it reads.**  With more than one localization
+[layer](plugin:Panels/Glossary) visible, *layer* chooses: all visible layers
+together, the default, or one of them -- what it acts on is what those
+layers show.  With one layer visible the choice is not shown, and a hidden
+layer is never read.  Before version 6 it read layer 1 alone, whichever
+layers were shown.
 
 ## How it works
 

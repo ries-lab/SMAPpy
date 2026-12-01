@@ -96,7 +96,7 @@ import numpy as np
 
 from ..locs import Localizations
 from ..region_runs import merge_ids, replaced_rows
-from . import (Context, FormState, Notice, Plot, Plugin, Result, Stopped, param,
+from . import (layer_param, Context, FormState, Notice, Plot, Plugin, Result, Stopped, param,
                register)
 
 # the rows clustered at once are this many at most in a figure: a scatter of a
@@ -485,6 +485,7 @@ ALGORITHMS = (("dbscan", "DBSCAN"), ("voronoi", "Voronoi"), ("hdbscan", "HDBSCAN
 
 @dataclass
 class FindClustersSettings:
+    use_layer: str = layer_param("together")
     algorithm: str = param("dbscan", label="algorithm", choices=ALGORITHMS,
                            help="DBSCAN: a radius and a count; Voronoi: dense "
                                 "cells that touch; HDBSCAN: no radius; local "
@@ -506,7 +507,8 @@ class FindClusters(Plugin):
 
     Settings = FindClustersSettings
     changes_locs = True
-    version = "3"
+    version = "4"
+    # 4: from all visible layers together, or the one *layer* names, where it read layer 1
     # tried on one ROI before the field: Picasso's "test clustering"
     follow_roi = True
 

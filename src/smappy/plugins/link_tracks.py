@@ -46,7 +46,7 @@ from typing import Optional
 
 import numpy as np
 
-from . import Context, FormState, Plot, Plugin, Result, Stopped, param, register
+from . import layer_param, Context, FormState, Plot, Plugin, Result, Stopped, param, register
 from ..group import TRACK_COLUMNS_KEY, length_column
 from ..locs import Localizations
 from ..region_runs import merge_ids, replaced_rows
@@ -57,6 +57,7 @@ FIGURE_TRACKS = 3000
 
 @dataclass
 class LinkTracksSettings:
+    use_layer: str = layer_param("together")
     algorithm: str = param("simple", label="algorithm",
                            choices=(("simple", "simple"), ("global", "global assignment")),
                            help="simple: nearest first; global: least squared jumps "
@@ -109,7 +110,8 @@ class LinkTracks(Plugin):
     changes_locs = True
     # tracks are of localizations: a merged blink is a piece of a track
     grouping = "ungrouped"
-    version = "3"
+    version = "4"
+    # 4: from all visible layers together, or the one *layer* names, where it read layer 1
 
     def describe(self, ctx: Optional[Context], settings: LinkTracksSettings
                  ) -> FormState:

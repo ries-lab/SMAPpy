@@ -21,7 +21,7 @@ steps:
       remove: false
   - plugin: Analysis/Regions/Segment regions
     label: find the pores
-    version: "2"
+    version: "5"
     values:                        # the NPC preset's
       preset: NPC
       method: circle

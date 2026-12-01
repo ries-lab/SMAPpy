@@ -1,5 +1,7 @@
 """Clusters as regions: Find clusters' cluster_id (DBSCAN, Voronoi, HDBSCAN)
 and ROIs, and what was measured per region written back onto the table."""
+import dataclasses
+
 import numpy as np
 import pytest
 
@@ -140,7 +142,9 @@ def test_a_second_channel_of_one_file_keeps_the_first_channels_clusters():
     session.layers[0].set_bound("channel", None, 0.5)
     second = session.add_layer(like=0)
     second.set_bound("channel", 0.5, None)
-    session.run(FindClusters(), by_dbscan(radius_nm=40, neighbours=5), layer=0)
+    # layer 1 named: with both visible, *layer* on its default joins them
+    first = dataclasses.replace(by_dbscan(radius_nm=40, neighbours=5), use_layer="1")
+    session.run(FindClusters(), first)
     session.run(FindClusters(), by_dbscan(radius_nm=40, neighbours=5), layer=1)
     ids = np.asarray(session.locs["cluster_id"])
     assert np.array_equal(ids[channel == 0], truth[channel == 0])

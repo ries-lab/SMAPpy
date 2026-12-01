@@ -45,11 +45,11 @@ steps:
       remove: false
   - plugin: Analysis/Tracking/Classify tracks
     label: classes
-    version: "2"
+    version: "4"
     values: {}
   - plugin: Analysis/Regions/Segment regions
     label: walkers
-    version: "4"
+    version: "5"
     values:                        # an ROI per walking molecule, for the ROI manager
       method: ids
       ids.column: ""               # auto: pair_id with two colours, else track_id

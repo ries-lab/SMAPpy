@@ -50,7 +50,7 @@ from ..locs import KEPT_BOUNDS, Localizations
 from ..mathparse import remember
 from ..regions import Region
 from ..render import positions
-from . import Context, FormState, Plugin, Result, param, register
+from . import layer_param, Context, FormState, Plugin, Result, param, register
 
 # What the flag means, and the bound a run opens the filter at.  0 and 1
 # rather than True/False: the table is numeric throughout, and a range filter
@@ -213,6 +213,7 @@ class EdgeSettings:
 
 @dataclass
 class RemoveSettings:
+    use_layer: str = layer_param("together")
     which: str = param("inside", label="remove",
                        choices=(("inside", "the localizations inside"),
                                 ("outside", "the localizations outside")),
@@ -245,7 +246,8 @@ class RemoveLocalizations(Plugin):
     changes_locs = True
     # it removes or flags localizations, not blinks
     grouping = "ungrouped"
-    version = "1"
+    version = "2"
+    # 2: from all visible layers together, or the one *layer* names, where it read layer 1
 
     def describe(self, ctx, settings: RemoveSettings) -> FormState:
         return FormState(active={"field": settings.action == "hide"},

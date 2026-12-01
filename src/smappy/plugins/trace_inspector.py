@@ -25,7 +25,7 @@ from typing import Optional
 
 import numpy as np
 
-from . import Context, FormState, Plot, Plugin, Result, param, register
+from . import layer_param, Context, FormState, Plot, Plugin, Result, param, register
 from .region_statistics import _id_choices, id_column
 
 QUALITY = ("efo", "cfr", "photons", "fbg")
@@ -38,6 +38,7 @@ MARKED = "0.65"
 
 @dataclass
 class TraceInspectorSettings:
+    use_layer: str = layer_param("")
     id_column: str = param("", label="id attribute", choices=_id_choices,
                            help="the traces; auto: tid, else track_id, else cluster_id")
     trace: int = param(-1, label="trace", min=-1,

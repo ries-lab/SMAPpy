@@ -25,6 +25,8 @@ mean and averaged them in a running window of frames.  Here:
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from typing import Dict, Optional
 
 import numpy as np
@@ -32,7 +34,7 @@ import numpy as np
 from ..beads import BeadView, draw_bead_tracks, format_overrides, parse_overrides
 from ..fiducials import (BEAD_KNOT, MARKERS, SOURCES, STRUCTURE_KNOT, FiducialSettings,
                          describe, estimate_drift_fiducials, find_and_choose)
-from . import Context, FormState, Notice, Plot, Plugin, Result, register, settings_values
+from . import layer_param, Context, FormState, Notice, Plot, Plugin, Result, register, settings_values
 from .drift_result import KeepsDrift
 
 
@@ -75,6 +77,17 @@ def _file(ctx: Context, mask) -> Optional[int]:
     return int(files[0]) if len(files) == 1 else None
 
 
+@dataclass
+class FiducialLayerSettings(FiducialSettings):
+    """FiducialSettings with the layers it is measured from: all visible ones joined by
+    default -- a drift is the sample's, so every channel shown measures it --
+    or one, a layer of beads, say.  Here and not in `FiducialSettings`, which scripts
+    and the command line use without a session."""
+    use_layer: str = layer_param("together", help="which layers the drift is "
+                                 "measured from: all visible ones, or one; it is "
+                                 "applied to every localization either way")
+
+
 @register("Analysis/Drift/Fiducials")
 class FiducialDrift(KeepsDrift, Plugin):
     description = ("Estimate drift from fiducial markers -- beads, or DNA origami "
@@ -83,12 +96,13 @@ class FiducialDrift(KeepsDrift, Plugin):
     changes_locs = True
     # beads are tracks of localizations, and the correction moves every one
     grouping = "ungrouped"
-    Settings = FiducialSettings
+    Settings = FiducialLayerSettings
     name = "Fiducials drift correction"
     # 2: the other files of the table keep their positions; 3: a bead that
     # disagrees with the others is left out, and beads can be chosen by hand
     # 5: a 4Pi table's envelope z (z_env_nm) moved with z
-    version = "5"
+    version = "6"
+    # 6: from all visible layers together, or the one *layer* names, where it read layer 1
 
     def run(self, ctx: Context, settings: FiducialSettings) -> Result:
         locs = ctx.locs

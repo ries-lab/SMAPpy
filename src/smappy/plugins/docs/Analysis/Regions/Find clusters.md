@@ -1,5 +1,5 @@
 ---
-version: "3"
+version: "4"
 covers: [smappy.plugins.clusters.dbscan, smappy.plugins.clusters.auto_eps, smappy.plugins.clusters.voronoi_clusters, smappy.plugins.clusters.hdbscan_clusters, smappy.plugins.clusters.by_size, smappy.plugins.clusters.with_clusters, smappy.plugins.clusters.FindClusters.run, smappy.plugins.clusters.FindClusters.preflight, smappy.plugins.clusters.local_maxima, smappy.plugins.clusters.frame_analysis]
 ---
 
@@ -72,6 +72,13 @@ blinking event into one.  Use it on structures that are
 separate from each other -- pores, clusters of a receptor, vesicles.  On a
 continuous structure (a filament network) every localization is crowded
 and it joins everything into one.
+
+**Which layers it reads.**  With more than one localization
+[layer](plugin:Panels/Glossary) visible, *layer* chooses: all visible layers
+together, the default, or one of them -- what it acts on is what those
+layers show.  With one layer visible the choice is not shown, and a hidden
+layer is never read.  Before version 4 it read layer 1 alone, whichever
+layers were shown.
 
 ## How it works
 

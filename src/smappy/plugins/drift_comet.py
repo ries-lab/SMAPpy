@@ -1,15 +1,28 @@
 """COMET drift correction as a plugin.  The work is in :mod:`smappy.drift`."""
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from typing import Optional
 
 from dataclasses import replace
 
 from ..drift import (DriftSettings, estimate_cost, estimate_drift, merge_from_session,
                      merge_values, z_knot_frames)
-from . import (Context, FormState, ParamInfo, Plugin, PreflightChoice,
+from . import (layer_param, Context, FormState, ParamInfo, Plugin, PreflightChoice,
                PreflightQuestion, Result, register)
 from .drift_result import KeepsDrift, drift_result, per_file
+
+
+@dataclass
+class CometLayerSettings(DriftSettings):
+    """DriftSettings with the layers it is measured from: all visible ones joined by
+    default -- a drift is the sample's, so every channel shown measures it --
+    or one, a layer of beads, say.  Here and not in `DriftSettings`, which scripts
+    and the command line use without a session."""
+    use_layer: str = layer_param("together", help="which layers the drift is "
+                                 "measured from: all visible ones, or one; it is "
+                                 "applied to every localization either way")
 
 
 @register("Analysis/Drift/COMET")
@@ -19,7 +32,7 @@ class CometDrift(KeepsDrift, Plugin):
     changes_locs = True
     # the correction moves every localization, and the estimate reads frames
     grouping = "ungrouped"
-    Settings = DriftSettings
+    Settings = CometLayerSettings
     name = "COMET drift correction"
     # 2: "RCC first" and "two stage" run under the spline fit (the default)
     # rather than being skipped by it.  3: a transformation besides the shift
@@ -28,7 +41,8 @@ class CometDrift(KeepsDrift, Plugin):
     # weights, an error bar from halves of the field, a width of z of its own.
     # 6: a 4Pi table's z on knots of its own and estimated from its sure
     # fringes; its envelope z moved with z
-    version = "6"
+    version = "7"
+    # 7: from all visible layers together, or the one *layer* names, where it read layer 1
 
     # Longer than this and the run is worth agreeing to first.  Five minutes
     # is where waiting stops being waiting and starts being a decision.

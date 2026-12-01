@@ -53,7 +53,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import Context, FormState, Plot, Plugin, Result, param, register
+from . import layer_param, Context, FormState, Plot, Plugin, Result, param, register
 from .raw_offset import TIFF_FILTER, TRANSFORM_FILTER
 
 CURVES = (("line", "fitted line"), ("path", "path"))
@@ -75,6 +75,7 @@ MARK_OFFSET_UM = 0.35
 
 @dataclass
 class TrackViewSettings:
+    use_layer: str = layer_param("")
     id_column: str = param("", label="track id",
                            help="the column naming the tracks; auto: track_id, else the "
                                 "first track column the table has")

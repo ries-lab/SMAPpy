@@ -1,5 +1,5 @@
 ---
-version: "3"
+version: "4"
 covers: [smappy.tracking.link.candidates, smappy.tracking.link.link_simple, smappy.tracking.link.link_global, smappy.tracking.link.track_ids, smappy.tracking.link.link_tracks, smappy.tracking.link.score, smappy.plugins.link_tracks.LinkTracks.run, smappy.simulate.tracks.simulate_tracks]
 ---
 
@@ -53,6 +53,13 @@ other.  It always links the single
 localizations, never [merged blinks](plugin:Panels/Glossary): merging joins
 the localizations in consecutive frames that lie close together, which for
 a slow particle is its whole track.
+
+**Which layers it reads.**  With more than one localization
+[layer](plugin:Panels/Glossary) visible, *layer* chooses: all visible layers
+together, the default, or one of them -- what it acts on is what those
+layers show.  With one layer visible the choice is not shown, and a hidden
+layer is never read.  Before version 4 it read layer 1 alone, whichever
+layers were shown.
 
 ## How it works
 

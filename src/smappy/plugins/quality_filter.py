@@ -26,7 +26,7 @@ from typing import Optional
 
 import numpy as np
 
-from . import Context, FormState, Plot, Plugin, Result, param, register
+from . import layer_param, Context, FormState, Plot, Plugin, Result, param, register
 
 #: the share of localizations with a measured cfr above which a bound is set
 MEASURED_FOR_BOUND = 0.5
@@ -34,6 +34,7 @@ MEASURED_FOR_BOUND = 0.5
 
 @dataclass
 class QualityFilterSettings:
+    use_layer: str = layer_param("together")
     cfr: bool = param(True, label="cfr", help="an upper bound at the median plus k robust "
                                               "sigmas")
     k: float = param(2.0, label="k", unit="sigma", min=0.5, max=10.0, beside=True,
@@ -53,7 +54,8 @@ class QualityFilter(Plugin):
     changes_locs = True
     grouping = "ungrouped"
     # 2: cfr measured once a trace cut per trace, on trace_cfr
-    version = "2"
+    version = "3"
+    # 3: from all visible layers together, or the one *layer* names, where it read layer 1
 
     def changes_locs_for(self, settings: QualityFilterSettings) -> bool:
         return bool(settings.cfr)

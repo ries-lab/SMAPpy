@@ -1,5 +1,5 @@
 ---
-version: "1"
+version: "2"
 covers: [smappy.plugins.remove_locs.region_mask, smappy.plugins.remove_locs.current_roi, smappy.plugins.remove_locs.drop, smappy.plugins.remove_locs.hide, smappy.plugins.remove_locs.check_field, smappy.plugins.remove_locs.included_rois_mask, smappy.roi_manager.core.ROIProject.rows_of, smappy.regions.Region.mask, smappy.plugins.remove_locs.edges_mask, smappy.group.event_cores]
 ---
 
@@ -42,6 +42,13 @@ it, and is worth doing before anything that weighs localizations by their
 photons or their precision, or averages them into one position per site.
 It needs the localizations' frames and, for the default linking distance,
 the table's pixel size.
+
+**Which layers it reads.**  With more than one localization
+[layer](plugin:Panels/Glossary) visible, *layer* chooses: all visible layers
+together, the default, or one of them -- what it acts on is what those
+layers show.  With one layer visible the choice is not shown, and a hidden
+layer is never read.  Before version 2 it read layer 1 alone, whichever
+layers were shown.
 
 ## How it works
 

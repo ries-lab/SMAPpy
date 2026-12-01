@@ -468,9 +468,15 @@ class Thing(Plugin):
   layer is never measured), and a region's values per layer end in its
   `suffix` (`_L2`); `ctx.table(i)` is one layer's (not `session.table(i)`:
   during a live fit the session's table has grown since the context was
-  made).  `blinking.py` is a small one to copy.  A plugin reading only
-  `ctx.locs` reads layer 1 in the GUI, whatever is selected: say so, or
-  take the layers.
+  made).  `blinking.py` is a small one to copy.  A plugin that reads one
+  table -- one answer, or a table it rewrites -- carries a *layer* field,
+  `use_layer: str = layer_param(default)`: the base class hands its `run`,
+  `preview` and `preflight` the context narrowed to it (`Context.on`), the
+  panel shows it only while more than one localization layer is visible
+  (`layer_field_state`), and `Session.run(layer=k)` names one.  `""` is the
+  first visible layer (a measurement's default), `"together"` all visible
+  ones joined (a correction's or a rewrite's: drift, clusters, tracks).
+  Without one a plugin reads `ctx.locs`, layer 1 in the GUI.
 
 **Put the algorithm in module-level functions that take arrays** and let `run`
 be the thin wrapper.  A script, a test and a notebook should be able to get the

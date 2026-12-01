@@ -1,5 +1,5 @@
 ---
-version: "3"
+version: "4"
 covers: [smappy.plugins.classify_tracks.ClassifyTracks.run, smappy.plugins.classify_tracks.own_frames_of, smappy.plugins.classify_tracks.colours_of, smappy.plugins.classify_tracks.draw_classes, smappy.track_classes.track_sigma, smappy.track_classes.classify, smappy.track_classes.pair_tracks, smappy.track_classes.chance_pairs, smappy.track_classes.classes_in_time, smappy.track_classes.own_index, smappy.tracking.processive.segment_tracks, smappy.dual_colour.link_traces, smappy.dual_colour.co_movement]
 ---
 
@@ -45,6 +45,13 @@ judged not to.  In simulations with a known truth, about half the walking
 tracks were called walkers and three quarters of those called walkers
 walked, for motors at 0.6 µm/s.  For slow motors (0.2 µm/s) it is poor:
 a fifth were found.
+
+**Which layers it reads.**  With more than one localization
+[layer](plugin:Panels/Glossary) visible, *layer* chooses: all visible layers
+together, the default, or one of them -- what it acts on is what those
+layers show.  With one layer visible the choice is not shown, and a hidden
+layer is never read.  Before version 4 it read layer 1 alone, whichever
+layers were shown.
 
 ## How it works
 

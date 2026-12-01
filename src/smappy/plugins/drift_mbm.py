@@ -14,6 +14,8 @@ hand*), which the bead window (`gui.bead_window`, *Select beads...*) writes.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
@@ -21,7 +23,7 @@ import numpy as np
 from ..mbm import (MBMSettings, Measurement, bead_view, choose, describe_choice,
                    drift_of, measurements_of, replace_correction, with_overrides)
 from ..metadata import file_metadata
-from . import Context, FormState, Notice, Plot, Plugin, Result, register, settings_values
+from . import layer_param, Context, FormState, Notice, Plot, Plugin, Result, register, settings_values
 from .drift_result import KeepsDrift, drift_result
 
 
@@ -49,6 +51,17 @@ def _files(ctx: Context) -> List[Tuple[int, str, np.ndarray, List[Measurement]]]
     return out
 
 
+@dataclass
+class MBMLayerSettings(MBMSettings):
+    """MBMSettings with the layers it is measured from: all visible ones joined by
+    default -- a drift is the sample's, so every channel shown measures it --
+    or one, a layer of beads, say.  Here and not in `MBMSettings`, which scripts
+    and the command line use without a session."""
+    use_layer: str = layer_param("together", help="which layers the drift is "
+                                 "measured from: all visible ones, or one; it is "
+                                 "applied to every localization either way")
+
+
 @register("Analysis/Drift/MBM")
 class MBMDrift(KeepsDrift, Plugin):
     description = ("Choose a MINFLUX measurement's MBM beads again -- leaving out "
@@ -59,8 +72,9 @@ class MBMDrift(KeepsDrift, Plugin):
     changes_locs = True
     # the correction moves every localization of the file
     grouping = "ungrouped"
-    Settings = MBMSettings
-    version = "2"
+    Settings = MBMLayerSettings
+    version = "3"
+    # 3: from all visible layers together, or the one *layer* names, where it read layer 1
 
     def _sources(self, ctx) -> List[Tuple[str, Measurement]]:
         out = []

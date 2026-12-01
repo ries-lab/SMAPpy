@@ -77,7 +77,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-from . import (Context, FormState, Notice, Plot, Result, param, register,
+from . import (layer_param, Context, FormState, Notice, Plot, Result, param, register,
                settings_values)
 from .. import segmentation
 from .region_column import (TRACE_VALUES, ColumnROIsSettings, column_regions, region_values,
@@ -220,6 +220,7 @@ class PositionsSettings:
 
 @dataclass
 class SegmentSettings:
+    use_layer: str = layer_param("together")
     preset: str = param("", label="preset", choices=preset_choices,
                         help="a structure's values, which fill the settings; "
                              "-: the settings as they stand")
@@ -422,7 +423,8 @@ class SegmentRegions(SegmenterPlugin):
     grouping = "ungrouped"
     # 2: the circle template (ring or disc, over a range of radii) and keep
     # replace the ring template and density peaks; beads; positions
-    version = "4"
+    version = "5"
+    # 5: from all visible layers together, or the one *layer* names, where it read layer 1
 
     def describe(self, ctx: Optional[Context], settings: SegmentSettings) -> FormState:
         """Only the chosen method's part; the presets there are; the values

@@ -28,11 +28,11 @@ steps:
       remove: false
   - plugin: Analysis/Drift/RCC
     label: coarse drift
-    version: "3"
+    version: "4"
     values: {}
   - plugin: Analysis/Regions/Find clusters
     label: sites
-    version: "2"
+    version: "4"
     values:
       algorithm: local_maxima
       local_maxima.radius_nm: 8.0         # about twice the precision
@@ -40,7 +40,7 @@ steps:
       frame_analysis: true
   - plugin: Analysis/Drift/Fiducials
     label: drift from the sites
-    version: "5"
+    version: "6"
     values:
       markers: structures
       source: id column
@@ -48,7 +48,7 @@ steps:
       spline_knot_frames: 500
   - plugin: Analysis/Regions/Find clusters
     label: sites again
-    version: "2"
+    version: "4"
     values:
       algorithm: local_maxima
       local_maxima.radius_nm: 8.0         # about twice the precision
@@ -62,7 +62,7 @@ steps:
         values: {}
   - plugin: Analysis/DNA-PAINT/Molecular mapping
     label: molecules
-    version: "1"
+    version: "3"
     values:
       method: centres
       output: file

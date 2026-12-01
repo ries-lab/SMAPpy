@@ -17,7 +17,7 @@ from typing import Dict, Optional
 
 import numpy as np
 
-from . import (
+from . import (layer_param, 
     Context,
     FormState,
     Notice,
@@ -115,6 +115,7 @@ class PairSettings:
 
 @dataclass
 class ClassifyTracksSettings:
+    use_layer: str = layer_param("together")
     id_column: str = param("", label="track id",
                            help="the column naming the tracks; auto: track_id, else the first "
                                 "track column the table has")
@@ -184,7 +185,8 @@ class ClassifyTracks(Plugin):
     Settings = ClassifyTracksSettings
     changes_locs = True
     grouping = "ungrouped"
-    version = "3"
+    version = "4"
+    # 4: from all visible layers together, or the one *layer* names, where it read layer 1
 
     def describe(self, ctx: Optional[Context], settings: ClassifyTracksSettings) -> FormState:
         state = FormState()

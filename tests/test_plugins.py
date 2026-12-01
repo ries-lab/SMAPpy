@@ -12,7 +12,9 @@ def test_registry_has_comet_and_specs_cover_every_field():
     cls = plugins.get("Analysis/Drift/COMET")
     assert cls.name == "COMET drift correction"
     specs = cls.specs()
-    assert set(specs) == {f.name for f in DriftSettings.__dataclass_fields__.values()}
+    # the library's settings, and the plugin's *layer* (`layer_param`)
+    assert set(specs) == {f.name for f in DriftSettings.__dataclass_fields__.values()} \
+        | {"use_layer"}
     assert specs["segmentation_var"].info.advanced is False
     assert specs["optimizer_ftol"].info.advanced is True
     assert specs["initial_sigma_nm"].optional and specs["initial_sigma_nm"].type is float
@@ -79,8 +81,9 @@ def test_a_settings_class_is_shown_the_same_by_every_plugin_that_shows_it():
                 for name, s in specs.items()}
 
     fitter = DualGaussianFit.specs()
-    assert shown(fitter["finish"].children["comet"].children) == \
-        shown(CometDrift.specs())
+    # less the plugin's *layer*: after the fit there is only the fit's table
+    comet = {k: v for k, v in CometDrift.specs().items() if k != "use_layer"}
+    assert shown(fitter["finish"].children["comet"].children) == shown(comet)
     assert shown(fitter["model"].children["registration"].children["measure"].children) == \
         shown(CalibrateChannelTransform.specs()["registration"].children)
     # every field of the registration has a label of its own, not its name

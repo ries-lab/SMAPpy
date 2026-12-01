@@ -1,5 +1,5 @@
 ---
-version: "3"
+version: "4"
 covers: [smappy.rcc.estimate_drift_rcc, smappy.drift.merge_from_session, smappy.rcc._pair_shifts, smappy.rcc._axial_shifts, smappy.rcc._solve, smappy.drift.split_halves, smappy.drift.Drift.noise_nm, smappy.drift.sure_fringes]
 ---
 
@@ -32,6 +32,14 @@ It is the classic method, and fast -- seconds, where
 [COMET](plugin:Analysis/Drift/COMET) takes minutes.  The two share no code
 and almost no assumptions, so running both is a useful second opinion on a
 drift curve.
+
+**Which layers it measures from.**  With more than one localization
+[layer](plugin:Panels/Glossary) visible, *layer* chooses: all visible layers
+together, the default -- a drift is the sample's, so every channel shown
+measures it -- or one, a layer of beads, say.  The correction is applied to
+every localization either way.  With one layer visible the choice is not
+shown, and a hidden layer is never read.  Before version 4 it measured from
+layer 1 alone.
 
 ## How it works
 

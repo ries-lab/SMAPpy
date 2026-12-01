@@ -26,7 +26,7 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
-from . import Context, FormState, Notice, Plot, Plugin, Result, param, register, settings_values
+from . import layer_param, Context, FormState, Notice, Plot, Plugin, Result, param, register, settings_values
 
 LABEL = "MINFLUX dual colour"
 #: where the shift put on colour 1 is kept, per "file:measurement"
@@ -99,6 +99,7 @@ class PairingSettings:
 
 @dataclass
 class DualColourSettings:
+    use_layer: str = layer_param("together")
     offset: OffsetSettings = param(default_factory=OffsetSettings, label="offset")
     pairing: PairingSettings = param(default_factory=PairingSettings, label="pairing")
     apply: bool = param(True, label="move colour 1 onto colour 0",
@@ -196,7 +197,8 @@ class DualColour(Plugin):
     Settings = DualColourSettings
     changes_locs = True
     grouping = "ungrouped"
-    version = "2"
+    version = "3"
+    # 3: from all visible layers together, or the one *layer* names, where it read layer 1
 
     def changes_locs_for(self, settings: DualColourSettings) -> bool:
         return True

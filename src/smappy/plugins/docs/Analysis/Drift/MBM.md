@@ -1,5 +1,5 @@
 ---
-version: "2"
+version: "3"
 covers: [smappy.mbm.measurements_of, smappy.mbm.choose, smappy.mbm.drift_of, smappy.mbm.replace_correction, smappy.beads.select_beads, smappy.beads.fit_offsets_and_spline, smappy.beads.bead_metrics, smappy.beads.MadRule, smappy.beads.draw_bead_tracks, smappy.io.msr.bead_table, smappy.drift.Drift.at, smappy.simulate.beads.simulate_bead_tracks, smappy.beads.bead_values]
 ---
 
@@ -42,6 +42,14 @@ Some files keep the beads only from before the measurement starts.  There
 is then no track to correct with: the curve is flat after the beads' last
 point, and the plugin warns that the beads cover only part of the
 measurement.
+
+**Which layers it measures from.**  With more than one localization
+[layer](plugin:Panels/Glossary) visible, *layer* chooses: all visible layers
+together, the default -- a drift is the sample's, so every channel shown
+measures it -- or one, a layer of beads, say.  The correction is applied to
+every localization either way.  With one layer visible the choice is not
+shown, and a hidden layer is never read.  Before version 3 it measured from
+layer 1 alone.
 
 ## How it works
 

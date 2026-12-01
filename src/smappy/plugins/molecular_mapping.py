@@ -36,7 +36,7 @@ import numpy as np
 
 from .. import molecules as mol
 from ..locs import Localizations
-from . import (Context, FormState, Plot, Plugin, Result, Stopped, param, register,
+from . import (layer_param, Context, FormState, Plot, Plugin, Result, Stopped, param, register,
                settings_values)
 
 METHODS = (("centres", "centres (RESI)"), ("g5m", "G5M"))
@@ -79,6 +79,7 @@ class G5MSettings:
 
 @dataclass
 class MolecularMappingSettings:
+    use_layer: str = layer_param("together")
     method: str = param("centres", label="method", choices=METHODS,
                         help="centres: one molecule per cluster; G5M: the "
                              "molecules in each cluster, by a Gaussian mixture")
@@ -117,7 +118,8 @@ class MolecularMapping(Plugin):
     Settings = MolecularMappingSettings
     changes_locs = True
     grouping = "ungrouped"
-    version = "2"
+    version = "3"
+    # 3: from all visible layers together, or the one *layer* names, where it read layer 1
 
     def describe(self, ctx: Optional[Context], settings: MolecularMappingSettings
                  ) -> FormState:

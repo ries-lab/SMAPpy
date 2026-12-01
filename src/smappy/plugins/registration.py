@@ -34,7 +34,7 @@ import numpy as np
 
 from ..calibrate.transform import ArrangementSettings, RegisterSettings, register_channels
 from ..locs import frames_apart, in_pixels
-from . import Context, FormState, ParamInfo, Plot, Plugin, Result, param, register
+from . import layer_param, Context, FormState, ParamInfo, Plot, Plugin, Result, param, register
 
 TRANSFORM_FILTER = "Channel transformation (*_2ct.h5 *.h5 *.hdf5)"
 
@@ -42,6 +42,7 @@ TRANSFORM_FILTER = "Channel transformation (*_2ct.h5 *.h5 *.hdf5)"
 @dataclass
 class RegisterLocsSettings:
     """Where the channels lie, how the registration is measured, and where to put it."""
+    use_layer: str = layer_param("together")
     # where the channels lie only where the table does not record it: a two-channel fit does
     channels: ArrangementSettings = param(default_factory=ArrangementSettings, label="channels")
     registration: RegisterSettings = param(default_factory=RegisterSettings, collapsed=True)
@@ -157,7 +158,8 @@ class CalibrateChannelTransform(Plugin):
     #    seam only
     # 5: a two-channel table, the channel the fit's (`camera_channel`), no seam; the geometry
     #    keeps the channels' rectangles
-    version = "5"
+    version = "6"
+    # 6: from all visible layers together, or the one *layer* names, where it read layer 1
     Settings = RegisterLocsSettings
     preview_help = ("run the registration and draw it -- the vote, the "
                     "residual scatter and where the pairs are -- without "

@@ -1,5 +1,5 @@
 ---
-version: "6"
+version: "7"
 covers: [smappy.drift.estimate_drift, smappy.drift._estimate_spline, smappy.drift._spline_basis, smappy.drift._two_stage, smappy.drift._rcc_prepass, smappy.drift._grouped, smappy.drift.merge_from_session, smappy.drift.estimate_cost, smappy.drift._sigma_levels, smappy.drift.Drift.apply, smappy.drift.Drift.referenced, smappy.drift.Drift.then, smappy.drift.Drift.parameters, smappy.drift.Drift.noise_nm, smappy.drift.Drift.insignificant_axes, smappy.drift.split_halves, smappy.drift.precision_variances, smappy.drift.sure_fringes, smappy.drift.z_knot_frames, smappy.drift.is_fourpi, smappy.drift._TransformationFit, smappy._comet.core.drift_optimizer.comet_run_kd, smappy._comet.core.drift_optimizer.optimize_3d_chunked_better_moving_avg_kd, smappy._comet.core.cpu_wrapper.cpu_wrapper_chunked_approx, smappy._comet.core.segmenter.segmentation_wrapper, smappy._comet.core.interpolation.interpolate_drift, smappy._comet.core.qc_utils.flag_flawed_segments_by_lift]
 ---
 
@@ -54,6 +54,14 @@ precise of the two drift plugins, but it can take minutes where RCC takes
 seconds, and on a large dataset much longer.  It says what a run will cost before it starts.  The two
 share no code and almost no assumptions, so running both is a useful second
 opinion.
+
+**Which layers it measures from.**  With more than one localization
+[layer](plugin:Panels/Glossary) visible, *layer* chooses: all visible layers
+together, the default -- a drift is the sample's, so every channel shown
+measures it -- or one, a layer of beads, say.  The correction is applied to
+every localization either way.  With one layer visible the choice is not
+shown, and a hidden layer is never read.  Before version 7 it measured from
+layer 1 alone.
 
 ## How it works
 

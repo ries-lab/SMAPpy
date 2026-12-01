@@ -17,7 +17,7 @@ from typing import Optional
 
 import numpy as np
 
-from . import Context, FormState, Plot, Plugin, Result, param, register, settings_values
+from . import layer_param, Context, FormState, Plot, Plugin, Result, param, register, settings_values
 from .region_statistics import _id_choices, id_column
 
 LABEL = "Find steps"
@@ -80,6 +80,7 @@ class BnpSettings:
 
 @dataclass
 class FindStepsSettings:
+    use_layer: str = layer_param("")
     id_column: str = param("", label="id attribute", choices=_id_choices,
                            help="the traces; auto: tid, else track_id, else cluster_id")
     min_locs: int = param(20, label="at least", unit="localizations", min=4,

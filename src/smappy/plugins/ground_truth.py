@@ -44,7 +44,7 @@ from typing import Dict, Optional, Tuple
 import numpy as np
 
 from ..locs import Localizations
-from . import Context, Plot, Plugin, Result, param, register
+from . import layer_param, Context, Plot, Plugin, Result, param, register
 
 SIM_FILTER = "Simulations (*.sim.yaml);;All files (*)"
 
@@ -328,6 +328,7 @@ def _draw_z(ax, c: Comparison) -> None:
 # ------------------------------------------------------------------ plugin
 @dataclass
 class GroundTruthSettings:
+    use_layer: str = layer_param("")
     truth: str = param("", label="simulation", kind="open_file", file_filter=SIM_FILTER,
                        help="auto: the simulation the table was fitted from, or the "
                             "one that made it")

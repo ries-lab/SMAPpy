@@ -62,7 +62,7 @@ from typing import Any, Dict, List, Optional
 
 import numpy as np
 
-from . import Context, Plot, Plugin, Result, param, register, settings_from
+from . import layer_param, Context, Plot, Plugin, Result, param, register, settings_from
 from .roi import EVALUATION_HELP, SiteAnalysisPlugin, auto_only
 # the circle fit and the ring filter are the segmenter's, in `smappy.segmentation`
 from ..segmentation import fit_circle, ring_kernel  # noqa: F401
@@ -93,6 +93,7 @@ def npc_rois(project, file_id) -> List[Any]:
 
 @dataclass
 class NPCCornersSettings:
+    use_layer: str = layer_param("")
     radius_nm: float = param(55.0, label="radius", unit="nm", min=1.0,
                              help="radius of the ring band the corners are counted in")
     ring_width_nm: float = param(15.0, label="ring width", unit="nm", min=1.0,

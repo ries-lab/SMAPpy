@@ -33,7 +33,7 @@ steps:
       remove: false
   - plugin: Analysis/MINFLUX/Quality filter
     label: quality
-    version: "2"
+    version: "3"
     values: {}
   - plugin: Analysis/Tracking/Trace statistics
     label: trace starts
@@ -54,11 +54,11 @@ steps:
       remove: false
   - plugin: Analysis/MINFLUX/MINFLUX dual colour
     label: colours
-    version: "2"
+    version: "3"
     values: {}                     # auto: the bead measurement open, else the molecules
   - plugin: Analysis/Regions/Segment regions
     label: kinesins
-    version: "4"
+    version: "5"
     values:                        # the MINFLUX kinesin preset's
       preset: MINFLUX kinesin
       method: ids

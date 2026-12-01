@@ -1,5 +1,5 @@
 ---
-version: "1"
+version: "2"
 covers: [smappy.mathparse.parse, smappy.mathparse.names_in, smappy.mathparse.evaluate, smappy.mathparse.as_column, smappy.mathparse.remember, smappy.mathparse.apply_recipes, smappy.group.combine, smappy.plugins.math_parser.write_column, smappy.plugins.math_parser.check_field, smappy.plugins.math_parser.remember_expression, smappy.plugins.math_parser.MathRecipe, smappy.mathparse.reduces, smappy.region_maths.evaluate, smappy.region_maths.compute, smappy.region_maths.alias, smappy.region_maths.refresh]
 ---
 
@@ -29,6 +29,13 @@ grouping or linking, combines the localizations in consecutive frames that
 come from one blinking event into one: the recipe says what the new attribute
 means for a blink, so it is not averaged by accident, and it is still there,
 with how it was computed, when the file is opened again.
+
+**Which layers it reads.**  With more than one localization
+[layer](plugin:Panels/Glossary) visible, *layer* chooses: all visible layers
+together, the default, or one of them -- what it acts on is what those
+layers show.  With one layer visible the choice is not shown, and a hidden
+layer is never read.  Before version 2 it read layer 1 alone, whichever
+layers were shown.
 
 ## How it works
 

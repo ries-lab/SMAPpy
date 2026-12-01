@@ -39,7 +39,7 @@ from typing import Any, Dict, List, Optional
 
 import numpy as np
 
-from . import (NO_FRAME_TIME, Context, FormState, Plot, Plugin, Result, frame_time_notice,
+from . import (layer_param, NO_FRAME_TIME, Context, FormState, Plot, Plugin, Result, frame_time_notice,
                param, register, settings_values)
 
 # traces drawn over each other in a figure; more is a tangle
@@ -101,6 +101,7 @@ class ScatterSettings:
 
 @dataclass
 class StabilitySettings:
+    use_layer: str = layer_param("")
     vibrations: bool = param(True, label="vibrations",
                              help="the jitter of the beads and its spectrum")
     scatter: bool = param(False, label="random scatter",

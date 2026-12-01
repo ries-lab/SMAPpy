@@ -1,5 +1,5 @@
 ---
-version: "2"
+version: "3"
 covers: [smappy.dual_colour.link_traces, smappy.dual_colour.fit_track_offset, smappy.dual_colour.bead_offset, smappy.dual_colour.mbm_colour_drift, smappy.dual_colour.offset_curve, smappy.dual_colour.direction, smappy.pairing.pair_traces, smappy.pairing.pair_offsets, smappy.plugins.dual_colour.DualColour.run, smappy.plugins.dual_colour._bead_like, smappy.dual_colour.offset_trends, smappy.plugins.dual_colour.draw_field, smappy.plugins.dual_colour.trends_line]
 ---
 
@@ -43,6 +43,13 @@ It reads the localizations the layer's filter keeps, of the measurements
 the selection holds; a bead measurement is read whole.  On a table of one
 colour it says so and changes nothing, so that a chain made for two colours
 runs on one as well.
+
+**Which layers it reads.**  With more than one localization
+[layer](plugin:Panels/Glossary) visible, *layer* chooses: all visible layers
+together, the default, or one of them -- what it acts on is what those
+layers show.  With one layer visible the choice is not shown, and a hidden
+layer is never read.  Before version 3 it read layer 1 alone, whichever
+layers were shown.
 
 ## How it works
 

@@ -40,7 +40,13 @@ and `smappy/simulate` are the record, and the code wins where they differ.
   unique, each layer's colour from its LUT, a layer thinner than `min_n`
   left out with a warning; without a session the context's own selection.
   In a region table the first layer's values keep their names and the
-  others' end in `suffix` (`_L2`, `_L3`).  The one walk over the layers
+  others' end in `suffix` (`_L2`, `_L3`).  `ctx.on(which)` is the context
+  narrowed to one choice -- `""` the first visible layer, `"together"` all
+  visible joined, `"2"` layer 2 -- its `locs`, `selection`, `ungrouped()`
+  and `layer` that, the kind of table (blinks or localizations) kept; a
+  plugin whose settings carry `use_layer = layer_param(...)` is handed it
+  by the base class, and the panel shows that field only while more than
+  one localization layer is visible.  The one walk over the layers
   (`smappy/layer_tables.py`): Line Profile, Histogram, Statistics, Time
   Course, Image quality, Precision, Blinking, Binding kinetics, Tracking
   analysis use it.

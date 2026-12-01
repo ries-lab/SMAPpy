@@ -55,7 +55,7 @@ from ..mathparse import (CONSTANTS, FUNCTIONS, GROUPED_CHOICES, RECOMPUTE,
                          remember)
 from ..region_runs import VALUE_RULES
 from ..render import LATERAL_FIELDS
-from . import Context, ColumnRecipe, FormState, Notice, Plugin, Result, param, register
+from . import layer_param, Context, ColumnRecipe, FormState, Notice, Plugin, Result, param, register
 
 #: *on*: the localizations
 LOCS = ""
@@ -196,6 +196,7 @@ def _source_choices():
 
 @dataclass
 class MathSettings:
+    use_layer: str = layer_param("together")
     source: str = param(LOCS, label="on", choices=_source_choices,
                         help="the localizations, or the regions -- ROIs or an id "
                              "attribute -- whose measured values the expression reads")
@@ -241,7 +242,8 @@ class MathParser(Plugin):
     changes_locs = True
     # a column per localization; the grouped table takes it by the recipe's rule
     grouping = "ungrouped"
-    version = "1"
+    version = "2"
+    # 2: from all visible layers together, or the one *layer* names, where it read layer 1
 
     def react(self, changed: str, settings: MathSettings):
         """Picking from the history fills the field and the expression."""

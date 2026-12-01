@@ -110,6 +110,10 @@ field `field.<i>.<name>`.
   values' names): for a plugin that compares channels or layers -- one
   answer per layer, drawn in its colour.  A hidden layer is never in it;
   without a session it is the context's own selection.
+  A plugin that gives one answer, or rewrites the table, says which layer:
+  a settings field `use_layer: str = layer_param("")` (the first visible;
+  `"together"`: all visible joined) -- `ctx.locs` is then that layer's,
+  and the field is shown only while several layers are visible.
   `ctx.table(i)` is one layer's `(locs, selection)`; `ctx.session.layers`
   lists them (`.name`, `.visible`, `.is_image`); `ctx.session` is None in a
   script.

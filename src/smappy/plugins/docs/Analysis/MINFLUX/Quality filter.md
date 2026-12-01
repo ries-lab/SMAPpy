@@ -1,5 +1,5 @@
 ---
-version: "2"
+version: "3"
 covers: [smappy.plugins.quality_filter.trace_cfr, smappy.quality.robust_upper, smappy.quality.efo_valley, smappy.plugins.quality_filter.QualityFilter.run]
 ---
 
@@ -18,6 +18,13 @@ bad ones, in the next.
 The cuts become ordinary filter bounds on the layers, shown and editable
 in the filter panel like any other, and recorded when the plugin is a step
 of a chain.
+
+**Which layers it reads.**  With more than one localization
+[layer](plugin:Panels/Glossary) visible, *layer* chooses: all visible layers
+together, the default, or one of them -- what it acts on is what those
+layers show.  With one layer visible the choice is not shown, and a hidden
+layer is never read.  Before version 3 it read layer 1 alone, whichever
+layers were shown.
 
 ## How it works
 

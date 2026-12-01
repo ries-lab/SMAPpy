@@ -1,5 +1,5 @@
 ---
-version: "5"
+version: "6"
 covers: [smappy.fiducials.find_beads, smappy.fiducials.fit_drift, smappy.fiducials.estimate_drift_fiducials, smappy.fiducials.find_and_choose, smappy.fiducials.bead_names, smappy.fiducials.beads_in_regions, smappy.plugins.drift_fiducials.roi_regions, smappy.roi_manager.core.ROIProject.session_rows, smappy.beads.select_beads, smappy.beads.bead_metrics, smappy.beads.MadRule, smappy.beads.draw_bead_tracks, smappy.tracking.link.link_tracks, smappy.drift._spline_basis, smappy.drift.Drift.apply, smappy.simulate.beads.simulate_beads, smappy.beads.bead_values, smappy.beads.with_bead_ids, smappy.fiducials.structures_in_regions, smappy.fiducials.column_markers, smappy.fiducials.marker_weights, smappy.fiducials.marker_errors, smappy.beads.fit_offsets_and_spline, smappy.plugins.drift_fiducials.FiducialDrift.react, smappy.plugins.drift_fiducials.FiducialDrift.describe]
 ---
 
@@ -62,6 +62,14 @@ whole origami first, then single binding sites, which the first round has
 made sharp enough to find (*How it works*, step 7).  A structure needs
 `xy_err_nm` for its weights (and `z_err_nm` for z); without them every
 localization weighs alike.
+
+**Which layers it measures from.**  With more than one localization
+[layer](plugin:Panels/Glossary) visible, *layer* chooses: all visible layers
+together, the default -- a drift is the sample's, so every channel shown
+measures it -- or one, a layer of beads, say.  The correction is applied to
+every localization either way.  With one layer visible the choice is not
+shown, and a hidden layer is never read.  Before version 6 it measured from
+layer 1 alone.
 
 ## How it works
 

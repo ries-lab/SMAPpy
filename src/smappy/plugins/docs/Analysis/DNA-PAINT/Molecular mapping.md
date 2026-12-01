@@ -1,5 +1,5 @@
 ---
-version: "2"
+version: "3"
 covers: [smappy.molecules.centres, smappy.molecules.events_in, smappy.molecules.g5m, smappy.molecules.fit_mixture, smappy.molecules.kmeans_pp, smappy.molecules.resolvable, smappy.molecules.molecule_values, smappy.molecules.keep, smappy.molecules.g5m_clusters, smappy.plugins.molecular_mapping.MolecularMapping.run, smappy.plugins.molecular_mapping.MolecularMapping.preflight, smappy.plugins.molecular_mapping.molecule_table]
 ---
 
@@ -47,6 +47,13 @@ It reads the localizations, not merged blinks, whatever the layer shows,
 and only those the layer's filter and ROI keep.  G5M needs each
 localization's precision (`xy_err_nm`, and `z_err_nm` in 3D); the centres
 do not.
+
+**Which layers it reads.**  With more than one localization
+[layer](plugin:Panels/Glossary) visible, *layer* chooses: all visible layers
+together, the default, or one of them -- what it acts on is what those
+layers show.  With one layer visible the choice is not shown, and a hidden
+layer is never read.  Before version 3 it read layer 1 alone, whichever
+layers were shown.
 
 ## How it works
 

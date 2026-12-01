@@ -48,7 +48,7 @@ from typing import List, Optional, Tuple
 
 import numpy as np
 
-from . import Context, FormState, Plot, Plugin, Result, param, register, settings_values
+from . import layer_param, Context, FormState, Plot, Plugin, Result, param, register, settings_values
 
 #: what *auto* takes the regions from, in order: MINFLUX's traces, linked
 #: tracks, clusters, a simulation's tracks
@@ -184,6 +184,7 @@ class StatisticsSettings:
 
 @dataclass
 class RegionStatisticsSettings:
+    use_layer: str = layer_param("")
     regions: str = param("", label="regions", choices=_region_choices,
                          help="the ROIs of the ROI manager, or an id attribute; "
                               "auto: tid, else track_id, else cluster_id, else the ROIs")
