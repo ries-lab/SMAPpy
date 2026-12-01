@@ -15,7 +15,7 @@ CAM = CameraModel(conversion=5.0, offset=398.6, em_gain=100.0, read_noise_e=58.8
 
 
 def _calibration():
-    z, y, x = np.mgrid[:21, :17, :17].astype(float)
+    _z, y, x = np.mgrid[:21, :17, :17].astype(float)
     v = np.exp(-.5 * ((x - 8.5) ** 2 + (y - 8.5) ** 2) / 1.3 ** 2) / (2 * np.pi * 1.3 ** 2)
     from smappy.calibrate.core import spline_coefficients
     return SplineCalibration(spline_coefficients(v), 50., 10., x0=8.0, psf=v, parameters={})
@@ -60,7 +60,7 @@ def test_planted_crossings_put_a_walker_within_the_closest_approach_of_another_m
 def test_close_pairs_are_drawn_lit_together_within_their_distance():
     sim = SimulationSettings(window=5, density_per_40px=20.0, pairs={"share": 1.0, "max_nm": 240.0, "pixel_nm": 120.0})
     g = torch.Generator().manual_seed(2)
-    sample, x, y, z, flux, per = emitters(sim, 64, g, "cpu")
+    sample, x, y, _z, _flux, per = emitters(sim, 64, g, "cpu")
     n = len(sample) // 2
     d = torch.hypot(x[n:] - x[:n], y[n:] - y[:n])
     assert torch.equal(sample[n:], sample[:n]) and d.max() <= 2.0 + 1e-6
