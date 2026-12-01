@@ -1,5 +1,5 @@
 ---
-version: "2"
+version: "3"
 covers: [smappy.binding_kinetics.binding_events, smappy.binding_kinetics.dark_times, smappy.binding_kinetics.dark_ml, smappy.binding_kinetics.fit_cumulative, smappy.binding_kinetics.pooled_index, smappy.binding_kinetics.trace, smappy.binding_kinetics.frame_spread, smappy.binding_kinetics.uniform_p, smappy.binding_kinetics.region_kinetics, smappy.plugins.binding_kinetics.acquisition, smappy.plugins.binding_kinetics.draw_trace, smappy.plugins.binding_kinetics.BindingKinetics.run, smappy.simulate.binding.simulate_binding_sites]
 ---
 
@@ -34,6 +34,12 @@ site) is taken as one site.  A region is one structure: its localizations
 are linked in time alone, whatever their positions, so draw the ROIs round
 single sites.  The figure is the trace, which the ROI manager shows while
 Up and Down step through the ROIs; Space un-ticks a bad one.
+
+**Each visible layer** is measured on its own, as it shows it -- a [layer](plugin:Panels/Glossary) per channel, say -- and a hidden layer is left out.  Two imager strands bind with their own rates: each
+layer's events are linked and fitted on their own, drawn on one time axis
+in the layers' colours, and its numbers kept -- the first layer's under the
+names below, the others' ending `_L2`, `_L3` -- so that
+[qPAINT](plugin:Analysis/DNA-PAINT/qPAINT) can count each layer.
 
 It is not *Time Course*, which follows the whole field (medians over a
 hundred windows) to check an acquisition, nor *Blinking*, which describes
@@ -181,7 +187,8 @@ frame (a filter on frames, a merged file).
 
 ## Output
 
-A row of the region table per region (and the values of a run on the view):
+A row of the region table per region (and the values of a run on the view);
+with several visible layers each layer's, the second's ending `_L2`:
 
 * `n_locs`, `n_events`, `locs_per_event` -- the localizations, the
   binding events and the localizations in each.

@@ -1,5 +1,5 @@
 ---
-version: "1"
+version: "2"
 covers: [smappy.plugins.binding_kinetics.Qpaint.run, smappy.plugins.binding_kinetics.pooled_kinetics, smappy.plugins.binding_kinetics.draw_qpaint, smappy.binding_kinetics.pooled_index, smappy.binding_kinetics.sites_from]
 ---
 
@@ -19,6 +19,11 @@ every region, calibrates the influx on the regions marked as calibration,
 and gives every region its number of sites.  It also draws the bright and
 dark times of all regions' events together, which says whether the
 kinetics are what the imager should give.
+
+Where *Binding kinetics* measured several layers (the second's values
+ending `_L2`), each layer is counted on its own, with its own influx: two
+imager strands bind at their own rates, so one influx for both would count
+one of them wrong.  The text and the figure then have a part per layer.
 
 Mark the calibration regions with an ROI keyword (*Annotate ROIs*: a list
 such as "kind" with "calibration" and "sample"), or calibrate on every
@@ -98,7 +103,8 @@ imager and buffer; nothing is calibrated then.
 
 The text gives the influx with its error and the regions it came from, and
 the mean, median and standard deviation of the sites.  `data` holds the
-influx, each region's sites by its id and the calibration regions' ids.
+influx, each region's sites by its id and the calibration regions' ids --
+with several layers the first layer's, and every layer's under `layers`.
 
 A good calibration gives sites that cluster at whole numbers.  A broad,
 smeared distribution means too few events per region (run longer, or use

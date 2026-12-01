@@ -1,5 +1,5 @@
 ---
-version: "7"
+version: "8"
 covers: [smappy.metadata.table_frame_time, smappy.plugins.statistics.statistics, smappy.plugins.statistics.statistics_values, smappy.plugins.statistics.precision_model, smappy.plugins.statistics.photon_decay, smappy.plugins.statistics.ontime_decay, smappy.plugins.statistics.frame_decay, smappy.plugins.statistics.frame_counts, smappy.plugins.statistics.shared_highs, smappy.plugins.statistics.draw_layers]
 ---
 
@@ -32,8 +32,11 @@ With more than one visible layer -- a layer per channel, say -- each is
 described as it shows it, and they are drawn together: a step line per
 layer in the layer's colour, its fitted law over it as a heavier line in the same colour and
 its fitted number ($N_0$, $\sigma_c$, $\tau$) in the legend.  The text
-reports every layer's numbers, layer by layer.  With *all* the whole table
-is described once.
+reports every layer's numbers, layer by layer, and keeps them: the first
+layer's under their names (`photons_n0`), the others' ending `_L2`, `_L3`
+(`photons_n0_L2`).  The same holds in a region of the ROI manager: each
+visible layer's rows of it are described.  A hidden layer is left out.
+With *all* the whole table is described once.
 
 The same plugin measures every ROI of the
 [ROI manager](plugin:Panels/ROI manager), once per ROI: as one of its

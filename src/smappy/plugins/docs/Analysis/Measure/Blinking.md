@@ -1,5 +1,5 @@
 ---
-version: "2"
+version: "3"
 covers: [smappy.plugins.blinking.blinks_of, smappy.plugins.blinking.dark_frames, smappy.plugins.blinking.bursts, smappy.plugins.blinking.molecules, smappy.plugins.blinking.region_blinking, smappy.plugins.blinking.molecule_blinking, smappy.plugins.blinking.view_values, smappy.plugins.blinking.draw_histograms, smappy.plugins.blinking.Blinking.run, smappy.metadata.frame_time_ms, smappy.metadata.file_frame_time, smappy.metadata.table_frame_time]
 ---
 
@@ -28,6 +28,12 @@ It does two things, depending on where it runs:
   at most the *dark time*.  With a dark time longer than the dye's and
   shorter than the time between two of its molecules coming on, a burst is a
   molecule, and the bursts per region are a count of molecules.
+
+**Each visible layer** is measured on its own, as it shows it -- a [layer](plugin:Panels/Glossary) per channel, say -- and a hidden layer is left out.  Two dyes blink differently: on the view their
+histograms are drawn over each other, each layer in its colour (and each
+file in a line style of its own when a layer holds several); in a region each
+layer's numbers are kept, the first layer's under the names below and the
+others' ending `_L2`, `_L3`.
 
 Times are in frames and, with the file's
 [frame time](plugin:Panels/Glossary) (the time from one frame to the next),
@@ -187,6 +193,9 @@ whatever it is set to, and the view's numbers mean little.
 * `n_locs` -- the localizations of the selected blinks in the
   region.
 * `n_blinks` -- the blinks, as the layer merges them.
+
+With several visible layers, the second layer's values are these names
+ending `_L2` (`n_bursts_L2`), the third's `_L3`, and so on.
 * `n_bursts` -- the bursts at the *dark time*: the molecules, if $T$ is
   chosen well.
 * `mean_on_frames`, `mean_on_s` -- the mean on-time of the blinks.

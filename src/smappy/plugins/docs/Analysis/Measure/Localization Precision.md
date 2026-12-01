@@ -42,7 +42,7 @@ its own colour, with its numbers beside the others': two channels are
 usually measured to compare them -- one dye against another, or the
 precision of a [layer](plugin:Panels/Glossary) filtered to bright
 localizations against the rest.  A hidden layer is left out, and so is one
-with fewer than 100 localizations, which the text says.  *localizations*
+with fewer than 20 localizations, which the text says.  *localizations*
 set to *the selection, as one* measures only the layer the panel runs on.
 
 It measures each layer's localizations as they are shown: the layer's

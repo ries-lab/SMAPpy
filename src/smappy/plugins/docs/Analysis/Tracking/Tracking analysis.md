@@ -1,5 +1,5 @@
 ---
-version: "3"
+version: "4"
 covers: [smappy.tracking.analysis.gather, smappy.tracking.analysis.steps_of, smappy.tracking.analysis.lag_sums, smappy.tracking.analysis.msd_covariance, smappy.tracking.analysis.lag_errors, smappy.tracking.analysis.optimal_lags, smappy.tracking.analysis.fit_msd, smappy.tracking.analysis.msd_analysis, smappy.tracking.analysis.jumps, smappy.tracking.analysis.jumps_over_lags, smappy.tracking.analysis.in_focus, smappy.tracking.analysis.fit_jumps, smappy.tracking.analysis.jump_density, smappy.tracking.spectrum.pieces_of, smappy.tracking.spectrum.piece_loglik, smappy.tracking.spectrum.state_array, smappy.tracking.spectrum.spectrum, smappy.tracking.spectrum.peaks, smappy.tracking.spectrum.per_localization, smappy.tracking.hmm.steps_of, smappy.tracking.hmm.track_loglik, smappy.tracking.hmm.state_probabilities, smappy.tracking.hmm.fit_hmm, smappy.tracking.hmm.per_localization, smappy.tracking.hmm.nearest_spacing_nm, smappy.tracking.hmm.crowding, smappy.plugins.tracking_analysis.TrackingAnalysis.run]
 ---
 
@@ -52,8 +52,15 @@ error, and an analysis that ignores it finds every molecule mobile.
 
 Time comes from the file's frame time (recorded by the camera, set in
 *File > File properties*, or here under *frame time*); a table with its own clock (`time_s`, MINFLUX)
-uses that.  It analyses the localizations the layer's filter and the ROI
-keep.  Per region it runs too: in each ROI of the ROI manager, or in a
+uses that.  It analyses the localizations each visible
+[layer](plugin:Panels/Glossary)'s filter and the ROI keep, **each visible
+layer on its own** -- two colours, or a population filtered against the
+rest -- and leaves a hidden layer out.  With several, the MSD, the *D* per
+track, the jumps and the D spectrum are drawn over each other in the
+layers' colours, the per-lag shares and the state-switching diagram get a
+panel per layer, the first layer's values keep their names and the others'
+end in `_L2`, `_L3`, and the columns *write per track* asks for are written
+for each layer onto its own localizations.  Per region it runs too: in each ROI of the ROI manager, or in a
 block over `track_id`, once per track.  With *write per track*, each
 track's *D* and α are written onto its localizations
 (`track_D_um2_per_s`, `track_alpha`), to colour or filter the tracks by.

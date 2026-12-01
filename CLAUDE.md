@@ -463,10 +463,14 @@ class Thing(Plugin):
   can be aimed.
 * **A plugin that measures usually wants one answer per layer**, not one over
   the selection: a line is drawn over two channels and the measurement is how
-  they differ.  `ctx.table(i)` is layer `i`'s table and selection, as the
-  layer shows it (not `session.table(i)`: during a live fit the session's
-  table has grown since the context was made), and `line_profile.py`'s
-  `_groups` is the shape to copy.
+  they differ.  `ctx.layers()` is every visible layer's table and selection,
+  as it shows it, named and coloured (`smappy/layer_tables.py`; a hidden
+  layer is never measured), and a region's values per layer end in its
+  `suffix` (`_L2`); `ctx.table(i)` is one layer's (not `session.table(i)`:
+  during a live fit the session's table has grown since the context was
+  made).  `blinking.py` is a small one to copy.  A plugin reading only
+  `ctx.locs` reads layer 1 in the GUI, whatever is selected: say so, or
+  take the layers.
 
 **Put the algorithm in module-level functions that take arrays** and let `run`
 be the thin wrapper.  A script, a test and a notebook should be able to get the

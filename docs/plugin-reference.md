@@ -30,6 +30,20 @@ and `smappy/simulate` are the record, and the code wins where they differ.
 * `ctx.table(layer)` -- `(locs, selection)` of any layer, by the same rule:
   `ctx.locs` and `ctx.selection` for the context's own.  `Session.table`
   links the grouped table on request, with its progress in `ctx.report`.
+* `ctx.layers(which="each", min_n=0, purpose="")` -- what a plugin that
+  measures measures, as `layer_tables.LayerTable` s (`index`, `name`,
+  `colour`, `table`, `selection`, `locs`, `filtered`, `suffix`): every
+  visible localization layer as it shows it (`"each"`), their selections
+  joined (`"together"`), or one layer by its place (0: layer 1).  A hidden
+  layer is never returned, not even asked for by its place: what the view
+  does not show, no plugin measures.  Grouped as the plugin asks, names made
+  unique, each layer's colour from its LUT, a layer thinner than `min_n`
+  left out with a warning; without a session the context's own selection.
+  In a region table the first layer's values keep their names and the
+  others' end in `suffix` (`_L2`, `_L3`).  The one walk over the layers
+  (`smappy/layer_tables.py`): Line Profile, Histogram, Statistics, Time
+  Course, Image quality, Precision, Blinking, Binding kinetics, Tracking
+  analysis use it.
 * `ctx.selection` -- over `ctx.locs`, what the user is looking at: the layer's filter *and* the
   ROI *and*, while the 3D window is open with "plugins use the slab" ticked,
   the slab (`session.selects_slab`), as a boolean mask.  `.apply(locs)` cuts the table,
