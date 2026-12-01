@@ -291,7 +291,7 @@ KC1_s0, two layers, still memory 10, cut, *Classify tracks* with the state's gat
   rule, the others' 1 - 2.9 are.
 * **The shuffled control speaks for the walkers only.**  Shuffling a laser's frames leaves a stuck molecule stuck,
   so the control's *stopped* tracks are real ones; and it turns the crowded field into chance chains the classifier
-  calls *diffusing* -- the network's control has 1.3 - 2.4 times the movie's diffusing tracks per area (Fit moving
+  calls *diffusing* -- the network's control has 1.2 - 2.0 times the movie's diffusing tracks per area (Fit moving
   spots' fewer, its unlinked share 0.64 - 0.90).  The diffusing and stopped densities on real data need another
   control (a diffusion-only simulation with the movie's density; section 4, item 6), not this one.
 * The network leaves 9 - 13 % of its localizations unlinked, Fit moving spots 39 - 80 %: it localizes and links
