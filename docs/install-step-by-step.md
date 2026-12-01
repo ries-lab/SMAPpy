@@ -105,12 +105,17 @@ To start SMAPpy with a double-click instead, paste this into the Terminal and
 press **Return**:
 
 ```bash
-echo "$(command -v smappy-gui)" > ~/Desktop/SMAPpy.command && chmod +x ~/Desktop/SMAPpy.command
+smappy-gui --desktop-icon
 ```
 
-A file `SMAPpy.command` appears on your desktop. Double-clicking it opens a
-Terminal window and starts SMAPpy in it; as before, keep that window open
-while you work. You can drag the file into the Dock to have it there too.
+An app `SMAPpy`, with SMAPpy's icon, appears on your desktop (an older one of
+the same name is replaced). Double-clicking it starts SMAPpy without a
+Terminal window; what SMAPpy would have printed there goes to
+`~/Library/Logs/SMAPpy/gui.log` instead. Drag it into the Dock, or into your
+*Applications* folder, to have it there too.
+
+If you made a `SMAPpy.command` on the desktop with an earlier version of this
+guide, you can delete it: it is the same, with Terminal's icon.
 
 ## Windows
 
@@ -277,7 +282,7 @@ curl -LsSf https://astral.sh/uv/install.sh | sh             # skip if uv exists
 uv tool install --python 3.13 smappy-smlm
 uv tool update-shell                                         # so the user's new terminals find smappy-gui
 "$(uv tool dir)/smappy-smlm/bin/python" -c "import smappy, PySide6.QtWidgets; print('ok')"
-echo "\"$(uv tool dir --bin)/smappy-gui\"" > ~/Desktop/SMAPpy.command && chmod +x ~/Desktop/SMAPpy.command
+"$(uv tool dir --bin)/smappy-gui" --desktop-icon
 ```
 
 Steps on **Windows** (PowerShell):

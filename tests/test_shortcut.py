@@ -45,3 +45,28 @@ def test_on_linux_the_launcher_goes_in_the_menu_and_on_the_desktop(tmp_path, mon
     assert made == tmp_path / "Desktop" / "smappy.desktop"
     entry = (tmp_path / ".local" / "share" / "applications" / "smappy.desktop").read_text()
     assert f'Exec="{sys.executable}" -m smappy.cli.gui %F' in entry and "smappy_256.png" in entry
+
+
+def test_the_mac_icon_file_holds_every_size_as_png_with_lengths_that_add_up():
+    data = shortcut.icns()
+    assert data[:4] == b"icns" and struct.unpack_from(">I", data, 4)[0] == len(data)
+    kinds, at = [], 8
+    while at < len(data):
+        kind, size = data[at:at + 4], struct.unpack_from(">I", data, at + 4)[0]
+        assert data[at + 8:at + 16] == b"\x89PNG\r\n\x1a\n"
+        kinds.append(kind)
+        at += size
+    assert at == len(data) and {b"ic07", b"ic08", b"ic09", b"ic14"} <= set(kinds)
+
+
+def test_the_mac_app_starts_this_python_with_smappys_icon_and_logs_its_output(tmp_path):
+    made = shortcut.mac_app(tmp_path / "SMAPpy.app", "/some where/python")
+    program = made / "Contents" / "MacOS" / "SMAPpy"
+    assert program.stat().st_mode & 0o111
+    text = program.read_text()
+    assert 'exec "/some where/python" -m smappy.cli.gui' in text and "Library/Logs/SMAPpy" in text
+    plist = (made / "Contents" / "Info.plist").read_text()
+    assert "<key>CFBundleIconFile</key><string>smappy</string>" in plist
+    assert (made / "Contents" / "Resources" / "smappy.icns").read_bytes()[:4] == b"icns"
+    shortcut.mac_app(made, "/other/python")                 # made again over an older one
+    assert "/other/python" in program.read_text()

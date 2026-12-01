@@ -14,13 +14,18 @@ problem at start-up is seen and reported.
   moves it).
 * Linux: ``smappy.desktop`` in ``~/.local/share/applications``, which puts it in the applications
   menu, and a copy on the desktop when there is one.
-* macOS: ``SMAPpy.command`` on the desktop, as the guide made before; it keeps Terminal's icon, since
-  setting another needs AppKit.
+* macOS: ``SMAPpy.app`` on the desktop, a bundle of three files -- a shell script that starts this
+  Python, an ``Info.plist`` and the icon as ``.icns``, written here from the PNGs (`icns`), so neither
+  AppKit nor Xcode's ``iconutil`` is needed.  A ``SMAPpy.command``, which the guide made before, keeps
+  Terminal's icon: Finder shows a script's icon by its kind, and giving a file a custom one needs
+  AppKit (December 2026).  An app opens no Terminal window, so the output goes to
+  ``~/Library/Logs/SMAPpy/gui.log``, the last start's, which Console.app shows too.
 """
 from __future__ import annotations
 
 import os
 import platform
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -59,6 +64,66 @@ def desktop_entry(python: str, icon: Path) -> str:
         "Terminal=false", "Categories=Science;Education;", ""])
 
 
+# PNG sizes in an .icns and the type each is stored under: the side in pixels,
+# the @2x types taking the doubled picture (Apple's icon family, `ic07`-`ic14`;
+# 16 and 32 as PNG are `icp4`/`icp5`, which Finder reads since 10.7; the
+# sizes are an `iconutil` iconset's, which reads this file back).
+ICNS_TYPES = ((b"icp4", 16), (b"icp5", 32), (b"ic11", 32), (b"ic12", 64),
+              (b"ic07", 128), (b"ic08", 256), (b"ic13", 256), (b"ic09", 512), (b"ic14", 512))
+
+
+def icns(folder: Path = ICONS) -> bytes:
+    """An Apple icon file from ``smappy_<side>.png``: each entry its four-letter type, its length
+    with the eight bytes of header, and the PNG as it is."""
+    entries = b""
+    for kind, side in ICNS_TYPES:
+        png = (folder / f"smappy_{side}.png").read_bytes()
+        entries += kind + struct.pack(">I", len(png) + 8) + png
+    return b"icns" + struct.pack(">I", len(entries) + 8) + entries
+
+
+def info_plist() -> str:
+    return """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>SMAPpy</string>
+  <key>CFBundleDisplayName</key><string>SMAPpy</string>
+  <key>CFBundleIdentifier</key><string>org.smappy.launcher</string>
+  <key>CFBundleExecutable</key><string>SMAPpy</string>
+  <key>CFBundleIconFile</key><string>smappy</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>1.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+</dict>
+</plist>
+"""
+
+
+def mac_script(python: str) -> str:
+    """The bundle's program: this Python's GUI, its output kept in a log since no Terminal shows
+    it.  ``exec``, so the process Finder started is SMAPpy's and the Dock shows one icon."""
+    quoted = python.replace('"', '\\"')
+    return ("#!/bin/sh\n"
+            'logs="$HOME/Library/Logs/SMAPpy"\n'
+            'mkdir -p "$logs"\n'
+            f'exec "{quoted}" -m smappy.cli.gui >"$logs/gui.log" 2>&1\n')
+
+
+def mac_app(path: Path, python: str) -> Path:
+    """Write the bundle at ``path`` (an older one there is overwritten) and return it."""
+    contents = path / "Contents"
+    (contents / "MacOS").mkdir(parents=True, exist_ok=True)
+    (contents / "Resources").mkdir(parents=True, exist_ok=True)
+    (contents / "Info.plist").write_text(info_plist(), encoding="utf-8")
+    (contents / "Resources" / "smappy.icns").write_bytes(icns())
+    program = contents / "MacOS" / "SMAPpy"
+    program.write_text(mac_script(python), encoding="utf-8")
+    program.chmod(0o755)
+    os.utime(path)                     # Finder looks at the icon again when the bundle changes
+    return path
+
+
 def make(home: Path | None = None) -> Path:
     """Make the icon for this machine and return where it is; ``home`` stands in for the user's
     folder (on Windows, for the desktop itself), so a test writes nowhere real."""
@@ -73,10 +138,7 @@ def make(home: Path | None = None) -> Path:
         return Path(done.stdout.strip().splitlines()[-1])
     home = home or Path.home()
     if system == "Darwin":
-        path = home / "Desktop" / "SMAPpy.command"
-        path.write_text(f'#!/bin/sh\nexec "{python}" -m smappy.cli.gui "$@"\n', encoding="utf-8")
-        path.chmod(0o755)
-        return path
+        return mac_app(home / "Desktop" / "SMAPpy.app", python)
     entry = desktop_entry(python, ICONS / "smappy_256.png")
     apps = Path(os.environ.get("XDG_DATA_HOME", home / ".local" / "share")) / "applications"
     apps.mkdir(parents=True, exist_ok=True)
