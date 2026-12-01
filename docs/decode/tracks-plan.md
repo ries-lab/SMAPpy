@@ -361,3 +361,16 @@ pairs 0.949 / 0.908 (Dd2 0.960 / 0.921), offsets' RMSE 70 nm (Dd2 61), state 0.8
 sigma gate keeps less recall (0.787 at precision 0.961).  With the floor, a light joint loss costs no
 detection either; detached trains the track outputs better, so it stays the choice with one slot.  The
 slots (E2) need the joint form: only factors inside the mixture can tell two molecules of one cell apart.
+
+**Arm S2** (3D, static; 2 slots under the mixture, `slot_peak`; 30 % of the blinkers with a partner 0 - 300 nm
+away, lit together), by the poc's pair rule on B7 (precision 0.97 on bright molecules):
+
+| 3D, B7 | GMN7C | S2 | one-frame fit (search) |
+|---|---|---|---|
+| close pairs found both, 0-100 / 100-200 / 200-300 nm | 5.7 / 13.7 / 24.2 % | 10.9 / 18.1 / 27.4 % | 52 / 57 / 63 % |
+| isolated molecules split | 0.70 % | 0.26 % | (0.5 % by its cut) |
+| Jaccard / lateral RMSE / pixel_mod (standard score) | 0.568 / 60.5 / 0.020 | 0.557 / 58.8 / 0.042 | |
+
+Twice the pairs below 100 nm, fewer false splits, 0.01 Jaccard and more pixelation for it -- the first
+slots that find second molecules (the matched loss's found fewer, 2026-11-15) -- but far from the fit.
+Whether the second slot or the pairs in the training did it: arm P (one slot, the same pairs) on decodebox.
