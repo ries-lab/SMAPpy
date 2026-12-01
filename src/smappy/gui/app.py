@@ -297,6 +297,11 @@ class ControlWindow(QMainWindow):
         self._elapsed.start()
         self._ticker = QTimer(self)
         self._ticker.timeout.connect(self._tick)
+        # what runs -- this load, any plugin's run -- in a coloured, turning
+        # indicator at the bar's right, where the grey message is not enough
+        from .activity import ActivityIndicator
+        self.activity_indicator = ActivityIndicator(self)
+        self.statusBar().addPermanentWidget(self.activity_indicator)
 
         menu = _add_menu(self.menuBar(), "File", self)
         # one Open for tables, images and stacks, sorted as a drop is; whether
@@ -2735,10 +2740,13 @@ class ControlWindow(QMainWindow):
         self._loading = on
         for action in self._load_locked:
             action.setEnabled(False if on else True)
+        from .activity import activity
         if on:
             self._ticker.start(500)
+            activity().begin(("load", id(self)), "loading")
         else:
             self._ticker.stop()
+            activity().end(("load", id(self)))
             self._refresh_undo()
 
     def _loading_progress(self, text: str) -> None:
