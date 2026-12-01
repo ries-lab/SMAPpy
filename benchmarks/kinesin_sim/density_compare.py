@@ -1,0 +1,198 @@
+"""netfit against today's kinesin workflow (*Fit moving spots*) on the kinesin preset at rising density
+(docs/decode/tracks-plan.md, "Against Fit moving spots").
+
+    python benchmarks/kinesin_sim/density_compare.py simulate NAME FACTOR [SEED]   the preset, densities x FACTOR
+    python benchmarks/kinesin_sim/density_compare.py baseline NAME                 Fit moving spots, scored
+    python benchmarks/kinesin_sim/density_compare.py netfit NAME MODEL0 MODEL1     netfit per half, scored
+
+FACTOR scales the walkers', the stuck and the diffusing molecules' densities (components 0 - 2); the haze and the
+aggregates stay.  Everything goes to ``$KINESIN_SIM_OUT/density`` as ``NAME.*``.
+
+**Scored with `score_baseline.score`**, per half in its own frames inside its lit disc, two ways:
+
+* *own tracks* -- the method's localizations and its own track ids, every localization counted (no extra filter):
+  the workflow end to end (Fit moving spots' admission, motion filter and linker; netfit's localizations linked
+  by its predicted offsets);
+* *shared linking* -- the localizations through the scorer's filter and `compare.walkers`' linker and walking
+  test, the same for both: the localizer alone.
+
+netfit reads each half in its own frames, in photons (the movie's camera: 0.24 e-/ADU, offset 100), with the
+model trained for that half (`benchmarks/decode/tracks/kinesin/make_kin.py`), and writes the fits where the chip
+has them, as the fitters do -- the second half not mirrored back (a Gaussian is symmetric) and not overlaid.
+"""
+import json
+import os
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import compare  # noqa: E402
+import run_sim  # noqa: E402
+import score_baseline as SB  # noqa: E402
+
+OUT = Path(os.environ.get("KINESIN_SIM_OUT", Path(tempfile.gettempdir()) / "kinesin_sim")) / "density"
+#: what netfit's localizations must pass for the shared linking: its own sigma, the scorer's width cap
+NETFIT_FILTER = {"xy_err_nm": 40.0, "logl_rel": -1e9, "sigma_nm": 250.0}
+NO_FILTER = {"xy_err_nm": 1e9, "logl_rel": -1e9, "sigma_nm": 1e9}
+
+
+def recipe_of(name):
+    return OUT / f"{name}.sim.yaml"
+
+
+def simulate(name, factor, seed=1):
+    from smappy.plugins import Context
+    from smappy.plugins.simulate import Simulate, preset_values
+    values = preset_values("Kinesin tracking (two colours)")
+    changes = {f"components.{i}.structure.density_um2":
+               str(values["components"][i]["structure.density_um2"] * float(factor)) for i in (0, 1, 2)}
+    s = run_sim.settings_with(changes)
+    s.seed = int(seed)
+    OUT.mkdir(parents=True, exist_ok=True)
+    s.camera.path = str(recipe_of(name))
+    t = time.time()
+    Simulate().run(Context(), s)
+    print(f"{name}: x{factor} simulated in {time.time() - t:.0f} s")
+
+
+def _score_both(name, locs, track_ids, filt_shared, tag):
+    r = recipe_of(name)
+    own = SB.score(r, locs, track_ids=track_ids, filt=NO_FILTER) if track_ids is not None else None
+    shared = SB.score(r, locs, filt=filt_shared)
+    out = {"own_tracks": own, "shared_linking": shared}
+    with open(OUT / f"{name}.{tag}.score.json", "w") as fh:
+        json.dump(out, fh, indent=1, default=float)
+    for how, s in out.items():
+        if s is not None:
+            print(f"--- {name} {tag}, {how}"); print(SB.report(s))
+    return out
+
+
+def baseline(name):
+    from smappy.io.formats import save
+    from smappy.plugins import Context
+    from smappy.plugins.fit_tracks import FitTracks
+    s = FitTracks.Settings()
+    s.source.path = str(recipe_of(name))
+    s.channels.split = "two channels"
+    s.channels.layout, s.channels.main_channel = "right-left mirrored", "left"
+    s.excitation.mode = "auto"
+    s.beads.source = "none"
+    s.output.save = False
+    t = time.time()
+    locs = FitTracks().run(Context(), s).locs
+    save(locs, str(OUT / f"{name}.fms.hdf5"))
+    print(f"{name}: Fit moving spots in {time.time() - t:.0f} s, {len(locs)} localizations")
+    tid = np.asarray(locs["track_id"]) if "track_id" in locs.columns else None
+    return _score_both(name, locs, tid, compare.FILTER, "fms")
+
+
+def netfit(name, model0, model1, device="cuda"):
+    """Each half through its model in its own frames; offsets link (gated by their sigmas) when the model has them."""
+    from smappy.io.formats import save
+    from smappy.io.tiff import open_stack
+    from smappy.dynamic_layer import brightness, own_frames
+    from smappy.locs import Localizations
+    from smappy.netfit.predict import Predictor
+    src = open_stack(str(recipe_of(name)))
+    movie = np.concatenate([b for _, b in src.frames(chunk=100)]).astype(np.float32)
+    photons = (movie - 100.0) * 0.24
+    W = photons.shape[2] // 2
+    halves = [photons[:, :, :W], photons[:, :, W:]]
+    own, _ = own_frames(brightness(halves))
+    cols = {k: [] for k in ("x_nm", "y_nm", "frame", "xy_err_nm", "logl_rel", "sigma_nm", "camera_channel",
+                            "photons", "prob", "track_id")}
+    next_id = 0
+    t = time.time()
+    for ch, model in enumerate((model0, model1)):
+        p = Predictor(model, device)
+        frames = own[ch]
+        out = p(halves[ch][frames])
+        k = p.window
+        f_own = np.asarray(out["frame"], int) + k                 # index into this half's own frames
+        x_px, y_px = np.asarray(out["x"], float), np.asarray(out["y"], float)
+        z = np.asarray(out["z_nm"], float)
+        from smappy.calibrate.gaussian_psf import record_of_file
+        from smappy.netfit.train import settings_from_dict
+        ts = settings_from_dict(p.metadata["settings"])
+        rec = record_of_file(ts.calibration)
+        sigma = z + (rec["sigma_ref_nm"] if rec else 0.0)
+        err = np.hypot(np.asarray(out["x_err"]), np.asarray(out["y_err"])) / np.sqrt(2) * compare.PX
+        tid = _offset_tracks(p, halves[ch][frames], out, f_own) if p.model.layout.track_off else None
+        cols["x_nm"].append((x_px + (W if ch == 1 else 0)) * compare.PX)
+        cols["y_nm"].append(y_px * compare.PX)
+        cols["frame"].append(np.asarray(frames)[f_own])
+        cols["xy_err_nm"].append(err)
+        cols["logl_rel"].append(np.zeros(len(x_px)))
+        cols["sigma_nm"].append(sigma)
+        cols["camera_channel"].append(np.full(len(x_px), ch))
+        cols["photons"].append(np.asarray(out["photons"], float))
+        cols["prob"].append(np.asarray(out["prob"], float))
+        if tid is not None:
+            tid = np.where(tid >= 0, tid + next_id, -1); next_id = int(tid.max()) + 1 if (tid >= 0).any() else next_id
+        cols["track_id"].append(tid if tid is not None else np.full(len(x_px), -1))
+    locs = Localizations({k: np.concatenate(v) for k, v in cols.items()})
+    tag = "netfit_" + Path(model0).parent.name
+    save(locs, str(OUT / f"{name}.{tag}.hdf5"))
+    print(f"{name}: netfit in {time.time() - t:.0f} s, {len(locs)} localizations")
+    has_tracks = (np.asarray(locs["track_id"]) >= 0).any()
+    return _score_both(name, locs, np.asarray(locs["track_id"]) if has_tracks else None, NETFIT_FILTER, tag)
+
+
+def _offset_tracks(p, frames, out, f_own, gate=3.0):
+    """Link each own frame's detections to the previous own frame's by the predicted offset to t - 1, one to one
+    within ``gate`` of its sigmas (`movie_eval.link`'s gated mode), as tracks: ids per detection, -1 unlinked
+    singletons dropped to -1."""
+    import torch
+    from scipy.optimize import linear_sum_assignment
+    lay = p.model.layout
+    k = p.window
+    # the offsets at each detection's cell: run the network once more, keeping the raw maps
+    x = torch.as_tensor(frames)
+    r0, c0, hh, ww = p.crop(*frames.shape[-2:])
+    x = (x[..., r0:r0 + hh, c0:c0 + ww] - p.scaling.input_offset) / p.scaling.input_scale
+    n = len(frames) - 2 * k
+    off, sig = np.zeros((len(f_own), 2)), np.ones((len(f_own), 2))
+    col = np.clip(np.round(np.asarray(out["x"]) - c0).astype(int), 0, ww - 1)
+    row = np.clip(np.round(np.asarray(out["y"]) - r0).astype(int), 0, hh - 1)
+    fo = np.asarray(out["frame"], int)
+    with torch.no_grad():
+        for a in range(0, n, 16):
+            b = min(a + 16, n)
+            y = p.model(x[a:b + 2 * k][None].to(p.device), b - a).cpu().numpy()
+            sel = (fo >= a) & (fo < b)
+            ii = fo[sel] - a
+            off[sel] = np.stack([y[ii, lay.trk, row[sel], col[sel]], y[ii, lay.trk + 1, row[sel], col[sel]]], 1)
+            sig[sel] = np.stack([y[ii, lay.trk + 4, row[sel], col[sel]], y[ii, lay.trk + 5, row[sel], col[sel]]], 1)
+    xy = np.c_[np.asarray(out["x"]), np.asarray(out["y"])]
+    tid = np.arange(len(fo))
+    by = {f: np.flatnonzero(fo == f) for f in np.unique(fo)}
+    for f in sorted(by):
+        if f - 1 not in by:
+            continue
+        a, b = by[f], by[f - 1]
+        guess = xy[a] + off[a]
+        s = np.maximum(sig[a], 0.05)
+        d = np.hypot((guess[:, None, 0] - xy[None, b, 0]) / s[:, None, 0], (guess[:, None, 1] - xy[None, b, 1]) / s[:, None, 1])
+        c = np.where(d <= gate, d, 1e6)
+        i, j = linear_sum_assignment(c)
+        for u, v in zip(i, j):
+            if c[u, v] < 1e6:
+                tid[a[u]] = tid[b[v]]
+    _, inv, counts = np.unique(tid, return_inverse=True, return_counts=True)
+    return np.where(counts[inv] >= 2, inv, -1)
+
+
+if __name__ == "__main__":
+    cmd = sys.argv[1]
+    if cmd == "simulate":
+        simulate(sys.argv[2], float(sys.argv[3]), int(sys.argv[4]) if len(sys.argv) > 4 else 1)
+    elif cmd == "baseline":
+        baseline(sys.argv[2])
+    elif cmd == "netfit":
+        netfit(sys.argv[2], sys.argv[3], sys.argv[4])
