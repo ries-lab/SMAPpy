@@ -244,5 +244,18 @@ network's still layer will be passed as ``static`` in the plugin, as *Fit moving
 **The pruned outputs (KC: offsets and state only)** score as KD on the test set (J 0.851 / 0.798 against 0.845 /
 0.791) and in every row of the class table within 0.03.  Walkers through the workflow: far-red as KD or better
 (0.42 / 0.70 against 0.37 / 0.70 at x1; movie 6 29.3 (0.0) against 26.2 (0.0)), GFP mixed (0.49 / 0.82 against
-0.56 / 0.81 at x1, more precision at x2 and x4; movie 6 70.0 (0.0) against 80.1 (0.5)).  A second seed of each GFP
-model (KC0_s1, KD0_s1, training) tells whether that is the seed.
+0.56 / 0.81 at x1, more precision at x2 and x4; movie 6 70.0 (0.0) against 80.1 (0.5)).
+
+**It was the seed** (2026-12-01; a second seed of each GFP model, each with its far-red model of seed 0): GFP
+walkers, recall / precision, seeds 0 and 1:
+
+| | x1 | x2 | x4 | movie 6, walkers per 100 um^2 (shuffled) |
+|---|---|---|---|---|
+| KD | 0.56 / 0.81, 0.50 / 0.81 | 0.41 / 0.72, 0.38 / 0.74 | 0.23 / 0.67, 0.23 / 0.66 | 80.1 (0.5), 77.9 (0.3) |
+| KC | 0.49 / 0.82, 0.50 / 0.78 | 0.38 / 0.77, 0.38 / 0.72 | 0.22 / 0.72, 0.22 / 0.69 | 70.0 (0.0), 84.1 (0.8) |
+
+KD0_s0's 0.56 is the outlier; two seeds of one model differ as much as KC from KD (movie 6: 70 and 84 for KC).  The
+class tables of all four agree within 0.03 in every row (true walking -> walker 0.31 - 0.34 at x1, stuck -> stopped
+0.51 - 0.56, diffusing -> diffusing 0.14 - 0.17), and the test set too (J 0.849 KC0_s1, 0.846 KD0_s1).  **The
+pruning costs nothing the tracks show**: the plugin's model is KC, offsets and state only.  Seed spread on walker
+recall is about 0.05 and on movie 6's walkers about 15 %; a difference smaller than that is not a result.
