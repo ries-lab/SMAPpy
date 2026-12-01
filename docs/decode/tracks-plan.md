@@ -389,3 +389,11 @@ drawn with the same fast motion) -- **where molecules move further, the offsets 
 Ungated the offsets beat nearest neighbour in precision and recall at once; gated they keep 8 points more
 recall than a 1 px gate for a point of precision.  On the standard (slow) sets the fast-trained network
 costs little: Jaccard B7g / M7g 0.854 / 0.896 (Dd2g 0.861 / 0.905), association moving / pairs 0.973 / 0.948.
+
+**Arm E2** (3D, D's outputs with two slots, joint at full weight, floor 0.05 px) -- **not kept**: Jaccard B7 /
+M7 0.500 / 0.562 (Dd2 0.542 / 0.619), close moving pairs found both 14 / 22 / 30 % (Dd2 19 / 27 / 36 %),
+association moving / pairs 0.954 / 0.912 (Dd2 0.960 / 0.921); its pixel_mod is low (0.005 - 0.008).  The
+full-weight joint factors cost detection as C's did, and the second slot finds no crossing partner for it.
+E2g (2D, the same) was stopped at its start (`_stopped_TRK_E2g_s0`) for **E2wg**: two slots, joint at a tenth
+of the weights, which with one slot (Dw2) cost no detection.  The queues now: gpuvm E2wg -> Dd2g_s1;
+decodebox P -> Bg_s1.
