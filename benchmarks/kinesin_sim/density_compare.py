@@ -37,6 +37,9 @@ import run_sim  # noqa: E402
 import score_baseline as SB  # noqa: E402
 
 OUT = Path(os.environ.get("KINESIN_SIM_OUT", Path(tempfile.gettempdir()) / "kinesin_sim")) / "density"
+#: the real movie counted by `real_own` and `real_fms_own` (1 - 7; movie 6 by default, its files untagged)
+REAL = os.environ.get("KINESIN_REAL", "6")
+RO = "" if REAL == "6" else f".m{REAL}"
 #: what netfit's localizations must pass for the shared linking: its own sigma, the scorer's width cap
 NETFIT_FILTER = {"xy_err_nm": 40.0, "logl_rel": -1e9, "sigma_nm": 250.0}
 NO_FILTER = {"xy_err_nm": 1e9, "logl_rel": -1e9, "sigma_nm": 1e9}
@@ -152,7 +155,7 @@ def shuffled_movie(movie, seed=0):
     others: the control for a method that links in time.  The camera's metadata are not carried over -- give the
     fitter the Fusion BT's values (`fms_camera`) and add the ROI's corner back (`compare.ROI`)."""
     import tifffile
-    out = OUT / f"movie6_shuffled_s{seed}.tif"
+    out = OUT / f"movie{REAL}_shuffled_s{seed}.tif"
     if out.exists():
         return out
     with tifffile.TiffFile(str(movie)) as tf:
@@ -181,7 +184,7 @@ def real_fms_own(movie, seed=0):
     from smappy.plugins.fit_tracks import FitTracks
     out = {}
     for label, path in (("movie", Path(movie)), ("shuffled", shuffled_movie(movie, seed))):
-        cache = OUT / f"real_own.{label}.fms.hdf5"
+        cache = OUT / f"real_own{RO}.{label}.fms.hdf5"
         if cache.exists():
             locs = load(str(cache)); locs = locs[0] if isinstance(locs, tuple) else locs
         else:
@@ -200,7 +203,7 @@ def real_fms_own(movie, seed=0):
                 locs.columns["y_nm"] = np.asarray(locs["y_nm"]) + compare.ROI[1] * compare.PX
             save(locs, str(cache))
         out[label] = own_counts(locs)
-    with open(OUT / f"real_own.fms.{SB.WALK_TEST}.json", "w") as fh:
+    with open(OUT / f"real_own{RO}.fms.{SB.WALK_TEST}.json", "w") as fh:
         json.dump(out, fh, indent=1, default=float)
     for ch in (0, 1):
         print(f"real, Fit moving spots' own tracks ({SB.WALK_TEST}), half {ch}: {out['movie'][ch]['walkers_per_100um2']:.1f}"
@@ -250,9 +253,9 @@ def real_own(movie, model0, model1, device="cuda", seed=0):
     out = {}
     for label, shuffle in (("movie", None), ("shuffled", seed)):
         locs = netfit_locs(movie, model0, model1, device, origin=compare.ROI, shuffle=shuffle)
-        save(locs, str(OUT / f"real_own.{label}.{Path(model0).parent.name}.hdf5"))
+        save(locs, str(OUT / f"real_own{RO}.{label}.{Path(model0).parent.name}.hdf5"))
         out[label] = own_counts(locs)
-    with open(OUT / f"real_own.{Path(model0).parent.name}.json", "w") as fh:
+    with open(OUT / f"real_own{RO}.{Path(model0).parent.name}.json", "w") as fh:
         json.dump(out, fh, indent=1, default=float)
     for ch in (0, 1):
         print(f"real, netfit's own tracks, half {ch}: {out['movie'][ch]['walkers_per_100um2']:.1f} walkers per 100 um2,"
@@ -450,12 +453,12 @@ if __name__ == "__main__":
         res = {}
         for name in sys.argv[2:]:
             for label in ("movie", "shuffled"):
-                locs = load(str(OUT / f"real_own.{label}.{name}.hdf5")); locs = locs[0] if isinstance(locs, tuple) else locs
+                locs = load(str(OUT / f"real_own{RO}.{label}.{name}.hdf5")); locs = locs[0] if isinstance(locs, tuple) else locs
                 if not (np.asarray(locs["track_id"]) >= 0).any():
                     locs.columns["track_id"] = linked_ids(locs, NETFIT_FILTER)
                 res[f"{name}.{label}"] = own_counts(locs)
                 print(name, label, {ch: round(v["walkers_per_100um2"], 1) for ch, v in res[f"{name}.{label}"].items()})
-        with open(OUT / f"real_own.recount.{SB.WALK_TEST}.json", "w") as fh:
+        with open(OUT / f"real_own{RO}.recount.{SB.WALK_TEST}.json", "w") as fh:
             json.dump(res, fh, indent=1, default=float)
     elif cmd == "still":                      # relink without still localizations, classify, score: NAME TAG TAU ...
         from smappy.io.formats import load, save
@@ -465,11 +468,11 @@ if __name__ == "__main__":
             if name == "real":
                 res = {}
                 for label in ("movie", "shuffled"):
-                    locs = load(str(OUT / f"real_own.{label}.{tag}.hdf5")); locs = locs[0] if isinstance(locs, tuple) else locs
+                    locs = load(str(OUT / f"real_own{RO}.{label}.{tag}.hdf5")); locs = locs[0] if isinstance(locs, tuple) else locs
                     res[label] = own_counts(relinked(locs, float(tau)))
                 print(f"real {tag} still <= {tau}:", {ch: f"{res['movie'][ch]['walkers_per_100um2']:.1f} "
                       f"({res['shuffled'][ch]['walkers_per_100um2']:.1f})" for ch in (0, 1)})
-                with open(OUT / f"real_own.{tag}.still{tau}.json", "w") as fh:
+                with open(OUT / f"real_own{RO}.{tag}.still{tau}.json", "w") as fh:
                     json.dump(res, fh, indent=1, default=float)
             else:
                 locs = load(str(OUT / f"{name}.{tag}.hdf5")); locs = locs[0] if isinstance(locs, tuple) else locs

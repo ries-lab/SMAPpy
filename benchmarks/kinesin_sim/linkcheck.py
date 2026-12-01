@@ -89,7 +89,7 @@ if __name__ == "__main__":
         if name == "real":
             tables = {}
             for label in ("movie", "shuffled"):
-                t = load(str(DC.OUT / f"real_own.{label}.{MODEL}.hdf5")); tables[label] = t[0] if isinstance(t, tuple) else t
+                t = load(str(DC.OUT / f"real_own{DC.RO}.{label}.{MODEL}.hdf5")); tables[label] = t[0] if isinstance(t, tuple) else t
             for v in VARIANTS:
                 r = {}
                 for label, locs in tables.items():
@@ -113,5 +113,5 @@ if __name__ == "__main__":
                       f"(fragments {s[ch].get('tracks_per_called_walker', float('nan')):.2f})" for ch in (0, 1)},
                       "stuck tracks", s["stuck_tracks"], flush=True)
         SB.classified_walkers = SC._classified
-        with open(DC.OUT / f"linkcheck.{name}.{MODEL}.json", "w") as fh:
+        with open(DC.OUT / f"linkcheck.{name}{DC.RO if name == 'real' else ''}.{MODEL}.json", "w") as fh:
             json.dump(res, fh, indent=1, default=float)

@@ -86,6 +86,15 @@ the training window is needed for 3D (a bead calibration) only.  Still open, bef
 * where the model files live (a download on first use, not in the wheel);
 * which ranges and presets cover the projects at hand.
 
+**Diffusion in fewer dimensions (Jonas, 2026-12-01, for later).**  The simulator's diffusing molecules move freely in
+3D; real ones also diffuse in 2D (on a membrane) and in 1D -- along a filament, or through a network of tubes such as
+the ER, whose tubes are 1D locally and form a 2D net.  The model should learn these too, at least as an effective
+diffusion, and tell 1D diffusion along a line from walking (both follow a line; walking is directed, steady and
+fast, 1D diffusion turns back and its displacement grows as the square root of time).  For the simulator: a mode
+per diffusing component (3D, 2D in a membrane, 1D on the filaments, on a tube network), mixed in training as the
+still / walking / diffusing shares are; the motion state stays three classes unless a fourth (diffusing along a
+line) proves separable from walking on the simulations.
+
 ## 4. Before integrating
 
 1. **Confirm the pruning**: train KD again with offsets and state only (no presence, lag 2, anchor), both halves;

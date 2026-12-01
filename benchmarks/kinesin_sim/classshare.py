@@ -65,7 +65,7 @@ if __name__ == "__main__":
         if name == "real":
             r = {}
             for label in ("movie", "shuffled"):
-                f = f"real_own.{label}.fms.hdf5" if workflow == "fms" else f"real_own.{label}.{workflow}.hdf5"
+                f = f"real_own{DC.RO}.{label}.fms.hdf5" if workflow == "fms" else f"real_own{DC.RO}.{label}.{workflow}.hdf5"
                 locs = _load(DC.OUT / f)
                 tid, rule = tracks_of(locs, workflow)
                 SB.CLASS_OF = rule
@@ -102,5 +102,5 @@ if __name__ == "__main__":
                     sh, n = shares(s[ch]["classes"], st)
                     print(f"   true {st:9s} (n {n:6d}):", "  ".join(f"{c} {sh[c]:.2f}" for c in SHOWN), flush=True)
     SB.CLASS_OF = None
-    with open(DC.OUT / f"classshare.{workflow.replace(':', '_')}.{LINK.replace(' ', '_').replace(',', '')}.json", "w") as fh:
+    with open(DC.OUT / f"classshare{DC.RO}.{workflow.replace(':', '_')}.{LINK.replace(' ', '_').replace(',', '')}.json", "w") as fh:
         json.dump(res, fh, indent=1, default=float)
