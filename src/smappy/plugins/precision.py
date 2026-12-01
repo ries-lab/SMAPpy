@@ -1373,45 +1373,20 @@ def draw_planes(ax, found: Sequence[Measurement]) -> None:
 def _sources(ctx: Context, source: str):
     """What is measured: ``(name, colour, locs, filtered, bounds)`` per visible
     localization layer, each as it shows it -- its filter, the ROI, the slab
-    -- or the panel's selection alone.  Names are made unique, since the
-    numbers are keyed by them (`Result.data`).  `line_profile._groups` is the
-    same walk."""
-    from .line_profile import FALLBACK_COLOURS, layer_colour
-    session = ctx.session
-    found = []
-    if source == "layers" and session is not None:
-        layers = getattr(session, "layers", [])
-        for i, layer in enumerate(layers):
-            if layer.is_image or not layer.visible:
-                continue
-            table, selection = ctx.table(i)
-            name = layer.name or f"layer {i + 1}"
-            if len(selection) < MIN_FOR_FIT:
-                ctx.warn(f"{name}: {len(selection)} localizations, too few for a "
-                         "precision; left out")
-                continue
-            taken = [c for _, c, _, _, _ in found]
-            found.append((name, layer_colour(layer.get_display(), len(found), taken),
-                          selection.apply(table), len(selection) != len(table),
-                          filter_bounds(session, i)))
-        if found:
-            seen: Dict[str, int] = {}
-            unique = []
-            for name, *rest in found:
-                seen[name] = seen.get(name, 0) + 1
-                unique.append((name if seen[name] == 1 else f"{name} ({seen[name]})",
-                               *rest))
-            return unique
-        if layers:
-            ctx.report("no visible localization layer with enough localizations: "
-                       "the selection is used instead")
-    name = ctx.selection.name or "selection"
-    ctx.selection.require(MIN_FOR_FIT, ctx.warn, "a precision")
-    locs = ctx.selection.apply(ctx.locs)
-    if not len(locs):
-        raise ValueError(f"no localizations in {name}")
-    return [(name, "" if source == "selection" else FALLBACK_COLOURS[1], locs,
-             len(ctx.selection) != len(ctx.locs), filter_bounds(session, ctx.layer))]
+    -- or the panel's selection alone (`Context.layers`)."""
+    if source == "layers":
+        found = ctx.layers(min_n=MIN_FOR_FIT, purpose="a precision")
+    else:
+        ctx.selection.require(MIN_FOR_FIT, ctx.warn, "a precision")
+        found = ctx.layers(ctx.layer) if ctx.session is not None else ctx.layers()
+    out = []
+    for f in found:
+        if not len(f):
+            raise ValueError(f"no localizations in {f.name}")
+        index = ctx.layer if f.index is None else f.index
+        out.append((f.name, f.colour if source == "layers" else "", f.locs,
+                    f.filtered, filter_bounds(ctx.session, index)))
+    return out
 
 
 @dataclass

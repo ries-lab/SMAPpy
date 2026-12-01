@@ -296,18 +296,10 @@ def _frame_time(locs, settings: TimeCourseSettings) -> Optional[float]:
 def _layers(ctx: Context):
     """``(name, colour, locs, merged)`` per visible localization layer, as
     shown; ``merged`` when it shows merged blinks."""
-    from .line_profile import FALLBACK_COLOURS, layer_colour
     found = []
-    for i, layer in enumerate(getattr(ctx.session, "layers", None) or []):
-        if layer.is_image or not layer.visible:
-            continue
-        taken = [c for _, c, _, _ in found]
-        table, selection = ctx.table(i)
-        merged = table is not ctx.ungrouped()[0]
-        found.append((layer.name, layer_colour(layer.get_display(), len(found), taken),
-                      selection.apply(table), merged))
-    if not found:
-        found.append(("", FALLBACK_COLOURS[0], ctx.selection.apply(ctx.locs), False))
+    for f in ctx.layers():
+        merged = f.index is not None and f.table is not ctx.ungrouped()[0]
+        found.append((f.name if f.index is not None else "", f.colour, f.locs, merged))
     if len(found) == 1:                   # nothing to tell apart: a dark line
         name, _, locs, merged = found[0]
         found[0] = (name, SERIES_COLOURS[0], locs, merged)

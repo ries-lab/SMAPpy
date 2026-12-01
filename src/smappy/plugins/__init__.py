@@ -456,6 +456,16 @@ class Context:
         self.served_grouped = True
         return tables["grouped"]
 
+    def layers(self, which="each", min_n: int = 0, purpose: str = ""):
+        """What to measure, as `layer_tables.LayerTable` s: each visible
+        localization layer as it shows it (``"each"``), their selections joined
+        (``"together"``), or one layer by its place (0 for layer 1) -- grouped
+        or not as this context's plugin asks.  The context's own selection
+        without a session.  ``min_n`` leaves out a thinner layer, said.  The
+        one walk over the layers: `smappy.layer_tables`."""
+        from ..layer_tables import layer_tables
+        return layer_tables(self, which, min_n, purpose)
+
     def layer_selection(self, layer: int,
                         without: Tuple[str, ...] = ()) -> "Selection":
         """Layer ``layer``'s selection over the ungrouped table (`ungrouped`).

@@ -1335,39 +1335,8 @@ class LayerProfile:
         return self.found[self.axis]
 
 
-# When a layer\'s own colour cannot be read off its LUT -- a ramp that ends
-# white, like `hot` -- a curve still has to be told from the next one.
-FALLBACK_COLOURS = ("#d62728", "#1f77b4", "#2ca02c", "#9467bd", "#8c564b",
-                    "#e377c2", "#7f7f7f", "#bcbd22")
-
-
-def layer_colour(display, index: int = 0, taken: Sequence[str] = ()) -> str:
-    """A line colour for a layer, from the LUT it is drawn with.
-
-    Three quarters of the way up the ramp rather than at the top: `hot` ends
-    white and so does `gray`, and a white curve on a white figure is no curve.
-    A colour too pale, too dark or too grey to read falls back to the palette,
-    and so does one another layer already has -- telling two curves apart
-    matters more than matching the picture, and two layers on one LUT (which
-    is what copying a layer gives) would otherwise come out the same.
-    """
-    from .. import lut as luts
-
-    try:
-        table = luts.get(getattr(display, "lut", luts.INTENSITY_LUT),
-                         getattr(display, "invert", False))
-        rgb = np.asarray(table[int(0.75 * (len(table) - 1))], float)
-    except Exception:
-        rgb = None
-    if rgb is not None:
-        level = float(rgb.max() + rgb.min()) / 2
-        chroma = float(rgb.max() - rgb.min())
-        colour = "#%02x%02x%02x" % tuple(int(round(255 * c)) for c in rgb)
-        if 0.12 < level < 0.88 and chroma > 0.15 and colour not in taken:
-            return colour
-    free = [c for c in FALLBACK_COLOURS if c not in taken]
-    return free[index % len(free)] if free else FALLBACK_COLOURS[
-        index % len(FALLBACK_COLOURS)]
+# one walk over the layers, and their colours, for every plugin (`smappy.layer_tables`)
+from ..layer_tables import FALLBACK_COLOURS, layer_colour  # noqa: E402,F401
 
 
 # ---------------------------------------------------------------- drawing
@@ -1743,18 +1712,9 @@ def _groups(ctx: Context, settings: LineProfileSettings):
     """``(name, colour, locs)`` per layer to fit, or one for the selection."""
     session = ctx.session
     if settings.source == "layers" and session is not None:
-        found = []
-        for i, layer in enumerate(getattr(session, "layers", [])):
-            if layer.is_image or not layer.visible:
-                continue
-            table, selection = ctx.table(i)       # as the layer shows it
-            locs = selection.apply(table)
-            taken = [colour for _, colour, _ in found]
-            found.append((layer.name,
-                          layer_colour(layer.get_display(), len(found), taken),
-                          locs))
+        found = [f for f in ctx.layers() if f.index is not None]   # as each shows it
         if found:
-            return found
+            return [(f.name, f.colour, f.locs) for f in found]
         if getattr(session, "layers", None):
             ctx.report("no visible localization layer: the selection is used instead")
     ctx.selection.require(MIN_FOR_FIT, ctx.warn, "a profile fit")

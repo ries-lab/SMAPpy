@@ -319,20 +319,8 @@ class HistogramSettings:
 
 def _layers(ctx: Context) -> List[Tuple[str, str, object]]:
     """``(name, colour, (table, selection))`` per visible localization layer,
-    or the context's own selection without a session."""
-    from .line_profile import FALLBACK_COLOURS, layer_colour
-    session = ctx.session
-    found = []
-    for i, layer in enumerate(getattr(session, "layers", None) or []):
-        if layer.is_image or not layer.visible:
-            continue
-        taken = [colour for _, colour, _ in found]
-        found.append((layer.name, layer_colour(layer.get_display(), len(found), taken),
-                      ctx.table(i)))
-    if not found:
-        found.append((ctx.selection.name or "selection", FALLBACK_COLOURS[0],
-                      (ctx.locs, ctx.selection)))
-    return found
+    or the context's own selection without a session (`Context.layers`)."""
+    return [(f.name, f.colour, (f.table, f.selection)) for f in ctx.layers()]
 
 
 def _stats_line(h: LayerHistogram) -> str:

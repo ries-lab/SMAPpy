@@ -121,18 +121,10 @@ class ImageQualitySettings:
 def measured_layers(ctx: Context) -> List[Tuple[str, Localizations, np.ndarray]]:
     """``(name, table, mask)`` of every visible localization layer -- the
     context's own table alone without a session."""
-    session = ctx.session
-    if session is None:
-        return [(ctx.selection.name or "selection", ctx.locs, ctx.selection.mask)]
-    out = []
-    for i, layer in enumerate(session.layers):
-        if layer.is_image or not layer.visible:
-            continue
-        locs, selection = ctx.table(i)
-        out.append((layer.name, locs, np.asarray(selection.mask, bool)))
-    if not out:
+    found = ctx.layers()
+    if ctx.session is not None and found[0].index is None:
         raise ValueError("no visible layer of localizations to measure")
-    return out
+    return [(f.name, f.table, np.asarray(f.selection.mask, bool)) for f in found]
 
 
 # -------------------------------------------------------- the maps, handed back
