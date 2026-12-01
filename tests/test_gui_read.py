@@ -135,10 +135,14 @@ def test_read_gui_lists_the_tabs_their_plugins_the_windows_and_what_is_in_front(
     assert {p["plugin"] for p in tabs["Localize"]["plugins"]} >= {"Localize/Spline 3D"}
     assert any(w["name"] == "control window" for w in listed["windows"])
     assert listed["in_front"]
-    # a plugin's window, opened by open_plugin, is listed beside the tabs
-    a.call("open_plugin", {"path": "Analysis/Drift/RCC"})
+    # a plugin's window (the Plugins menu's) is listed beside the tabs
+    control.open_plugin_window("Analysis/Drift/RCC")
     names = [w["name"] for w in a.call("read_gui", {})["windows"]]
     assert "RCC drift correction (window)" in names
+    # open_plugin shows a pinned one in its tab, in front, not a second in a window
+    answer = a.call("open_plugin", {"path": "File/Simulate/Simulate"})
+    assert answer["where"] == "the File tab"
+    assert "File > Simulate" in a.call("read_gui", {})["in_front"]
 
 
 def test_a_plugin_panel_reads_by_run_plugins_names_with_what_differs_from_the_defaults(
@@ -164,9 +168,9 @@ def test_a_plugin_panel_reads_by_run_plugins_names_with_what_differs_from_the_de
 
 def test_set_gui_types_into_a_form_so_a_preset_fills_the_rest(gui):
     control, a = gui
-    a.call("open_plugin", {"path": "File/Simulate/Simulate"})
-    a.call("set_gui", {"name": "Simulate (window)", "values": {"preset": "nuclear pores"}})
-    form = control._plugin_windows["File/Simulate/Simulate"].panel.form.value()
+    a.call("open_plugin", {"path": "File/Simulate/Simulate"})          # in the File tab
+    a.call("set_gui", {"name": "File > Simulate", "values": {"preset": "nuclear pores"}})
+    form = control._assistant_panel("File/Simulate/Simulate").form.value()
     assert form.preset == "Nuclear pores (Nup96)"
     assert form.components[0].structure.preset == "npc"      # filled by the preset's react
 
@@ -214,8 +218,8 @@ def test_a_panels_last_run_is_read_and_kept_for_figure(gui):
     """"Do these numbers make sense?" about a run the user made in the panel."""
     from smappy.plugins import Result
     control, a = gui
-    a.call("open_plugin", {"path": "Analysis/Drift/RCC"})
-    panel = control._plugin_windows["Analysis/Drift/RCC"].panel
+    a.call("open_plugin", {"path": "Analysis/Drift/RCC"})          # in the Localize tab
+    panel = control._assistant_panel("Analysis/Drift/RCC")
     panel.result = Result(text="drift 12 nm", plot=lambda ax: ax.plot([0, 1], [0, 1]))
     read = a.call("read_gui", {"name": "Analysis/Drift/RCC"})
     run = read["last_run"]
