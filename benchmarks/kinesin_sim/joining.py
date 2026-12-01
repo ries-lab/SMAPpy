@@ -356,7 +356,9 @@ def line(name, out):
         cells.append(f"{s['recall_in_focus']:.2f} ({s['precision']:.2f}) frag {s['fragments_per_walker_mean']:.2f} "
                      f"best {s['best_share_median']:.2f} cov {s['covered_share_median'] or 0:.2f} "
                      f"sw {s['switches_per_100_tracks']:.0f} imp {s['impure_walker_tracks']} "
-                     f"v {s['speed_ratio_median'] or 0:.2f}")
+                     f"v {s['speed_ratio_median'] or 0:.2f} pause {s['own_pause_fits_kept']}/"
+                     f"{s['own_pause_fits']} stuck-on {s['foreign_stuck_at_ends']}+"
+                     f"{s['foreign_stuck_inside']}/{s['walker_tracks']}")
     print(f"  {name:10s} GFP {cells[0]} | far-red {cells[1]}", flush=True)
 
 
@@ -393,7 +395,9 @@ if __name__ == "__main__":
     else:
         print("  in-focus recall (precision) frag = tracks per true walker, best = its largest share "
               "in one track, cov = run covered, sw = switches /100 tracks, imp = impure walker "
-              "tracks, v = speed fit/true")
+              "tracks, v = speed fit/true, pause = own pause fits in the walker's main track, "
+              "stuck-on = walker tracks holding another molecule's stuck fits at the ends + inside / "
+              "walker tracks")
         recipe = OUT / f"{name}.sim.yaml"
         for arm in arms:
             out = S.score(recipe, g, track_ids=by_group(g, ARMS[arm]))

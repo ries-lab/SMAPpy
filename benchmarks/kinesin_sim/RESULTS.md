@@ -173,6 +173,31 @@ unsure.  Speeds are unchanged (fit / true 0.99 - 1.05).
 * B with memory 1 is the only arm that cuts chance walkers on movie 6 (GFP 21.5 -> 7.0), at the cost of 15 % of
   them: tight linking as a precision knob, not a joiner.
 
+**Pauses, and stuck molecules joined on** (Jonas, 2026-12-01: a walker's pauses, at its ends above all, belong in
+its track; a walker passing stuck molecules must not become stuck - walk - stuck).  `score_baseline.py` now counts
+both from the truth, where a walker's pause is its own fits in state *stuck*: *own pause* = its pause fits in the track
+holding most of its walking fits, out of all its fitted pause fits; *stuck-on* = tracks holding 5+ walking fits of a
+true walker that also hold 3+ stuck fits of another molecule, before or after the walker's fits (ends) or between
+them (inside).  GFP | far-red:
+
+| | own pause kept | stuck-on, ends + inside / walker tracks |
+| --- | --- | --- |
+| base1 A | 316/429 \| 62/74 | 20+20/252 \| 1+1/70 |
+| base1 C (memory 3) | 343/439 \| 65/74 | 24+21/258 \| 3+1/79 |
+| base2 A | 413/540 \| 52/74 | 24+28/297 \| 3+2/63 |
+| base2 C | 389/543 \| 57/74 | 33+28/305 \| 4+2/67 |
+| slow1 A | 136/187 \| 23/42 | 6+5/121 \| 0+1/39 |
+| slow1 C | 145/187 \| 36/42 | 9+5/121 \| 0+1/41 |
+
+Today's linker already keeps three quarters of the fitted pauses and already makes stuck - walk - stuck tracks: 16 -
+18 % of GFP walker tracks hold another molecule's stuck fits, half of them at the ends.  Regluing keeps a few more
+pauses (slow1 far-red 23 -> 36 of 42) and adds stuck molecules at the ends (GFP +4 to +9 tracks): its *still* join
+cannot tell a walker's own pause from a stuck molecule on its path.  Two cautions: only pauses the dynamic layer kept
+are counted (a pause longer than the running median's +-40 own frames goes into the static layer and is not fitted
+there), and *stuck* fits of another molecule include other walkers' pauses.  What tells the two apart and is not
+used yet: a stuck molecule was there before the walker came (the static layer's spot, `layer` 1 of *Fit moving
+spots*, or its own earlier fits), a pause begins where the walk arrives; photons and colour.
+
 **Next, if this goes on**: score the arms with *Classify tracks* instead of the walking test; restrict joins to
 walk-to-walk and walk-to-pause at one place (the still model now joins diffusers too); add the network's motion state
 and, for two colours, **co-movement with the other colour** (Jonas, 2026-12-01: a track of each colour moving

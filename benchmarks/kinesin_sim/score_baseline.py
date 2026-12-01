@@ -260,6 +260,49 @@ def score_half(locs, truth, ch, parity, centre, radius_px, h, track_ids=None, fi
         counts = np.bincount(tr) if len(tr) else np.zeros(1, int)
         fragments.append(int((counts >= 2).sum()))
         best_share.append(counts.max() / len(rows))
+    # pauses (Jonas, 2026-12-01): a walker's own pause (its fits in state stuck) belongs in its
+    # track; a stuck molecule it passes must not be joined on (stuck - walk - stuck).  Per
+    # in-focus true walker with MIN_PAUSE or more pause fits, the share of them in the track
+    # holding most of its walking fits; per track holding MIN_RUN or more of a true walker's
+    # walking fits, whether it also holds MIN_PAUSE or more fits of *other* molecules in state
+    # stuck, before or after the walker's fits (ends) or between them (inside)
+    MIN_PAUSE = 3
+    pause_kept, pause_all = 0, 0
+    pause_share = []
+    for mol in focused:
+        wk = set()
+        for w in runs:
+            if w[0] == mol:
+                wk.update(range(w[1], w[2] + 1))
+        walking_rows = np.flatnonzero((fit_mol == mol) & np.isin(k, list(wk)))
+        tr = track_of[walking_rows]
+        tr = tr[tr >= 0]
+        pause_rows = np.flatnonzero((fit_mol == mol) & (fit_state == 1))
+        if len(pause_rows) < MIN_PAUSE or not len(tr):
+            continue
+        best = np.bincount(tr).argmax()
+        kept = int((track_of[pause_rows] == best).sum())
+        pause_kept += kept
+        pause_all += len(pause_rows)
+        pause_share.append(kept / len(pause_rows))
+    walker_tracks, foreign_ends, foreign_inside = 0, 0, 0
+    for j in np.flatnonzero(long_track[:-1]):
+        rows = r.order[r.start[j]:r.start[j] + r.n[j]]
+        walking = rows[(fit_state[rows] == 0) & np.isin(fit_mol[rows], walker_mols)]
+        if len(walking) < MIN_RUN:
+            continue
+        mols, counts = np.unique(fit_mol[walking], return_counts=True)
+        main = mols[counts.argmax()]
+        walker_tracks += 1
+        main_k = k[rows[fit_mol[rows] == main]]
+        other = rows[(fit_mol[rows] >= 0) & (fit_mol[rows] != main) & (fit_state[rows] == 1)]
+        if len(other) < MIN_PAUSE:
+            continue
+        outside = (k[other] < main_k.min()) | (k[other] > main_k.max())
+        if outside.sum() >= MIN_PAUSE:
+            foreign_ends += 1
+        elif (~outside).sum() >= MIN_PAUSE:
+            foreign_inside += 1
     switches = 0
     n_long = int(long_track.sum())
     for j in np.flatnonzero(long_track[:-1]):
@@ -307,6 +350,10 @@ def score_half(locs, truth, ch, parity, centre, radius_px, h, track_ids=None, fi
         "best_share_median": float(np.median(best_share)) if best_share else None,
         "tracks": n_long,
         "switches_per_100_tracks": 100 * switches / max(n_long, 1),
+        "own_pause_fits_kept": pause_kept, "own_pause_fits": pause_all,
+        "own_pause_share_median": float(np.median(pause_share)) if pause_share else None,
+        "walker_tracks": walker_tracks,
+        "foreign_stuck_at_ends": foreign_ends, "foreign_stuck_inside": foreign_inside,
         "confusion_rows": list(STATES) + ["unmatched"],
         "confusion_cols": ["walker track", "other track", "unlinked"],
         "confusion": confusion.tolist(),
