@@ -239,10 +239,12 @@ def test_a_proposed_run_opens_filled_in_and_running_it_there_carries_it_out(cont
                                   "reason": "the structure smears along x"})["proposed"]["id"]
     server.changed.emit()
     assert not listed.empty.isVisibleTo(listed)
-    assert listed.text.text() == "Run RCC drift correction: n_timepoints = 7"
-    assert listed.why.text() == "the structure smears along x"
+    assert listed.text.text() == "Run RCC drift correction"
+    # the card is the step written out: why and the values
+    assert "the structure smears along x" in listed.why.text()
+    assert "n_timepoints = 7" in listed.why.text()
     assert not listed.page.isVisibleTo(listed)          # one: no pager
-    window = controls.open_proposal(ident)
+    window = controls.open_proposal(ident).window()
     assert window.panel.form.value().n_timepoints == 7
     assert a.proposal(ident).status == "opened" and not server.session.can_undo
     # the user changes a setting and runs it from the panel
@@ -285,7 +287,7 @@ def test_several_proposals_are_paged_the_newest_shown_and_the_next_after_one_goe
     assert listed.current == ids[-1] and listed.page.text() == "3 / 3"
     assert listed.page.isVisibleTo(listed) and not listed.next.isEnabled()
     listed.previous.click()
-    assert listed.current == ids[1] and "n_timepoints = 5" in listed.text.text()
+    assert listed.current == ids[1] and "n_timepoints = 5" in listed.why.text()
     listed.dismiss.click()              # dealt with: the next takes its place
     assert listed.current == ids[2] and listed.page.text() == "2 / 2"
     listed.previous.click()

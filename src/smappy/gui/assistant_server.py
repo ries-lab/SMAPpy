@@ -360,7 +360,10 @@ class AssistantServer(QObject):
                 return
             proposal = self.assistant.proposal(ident)
             if proposal.status in ("opened", "proposed"):
-                self.assistant.ran(ident, result, getattr(panel.plugin, "path", ""))
+                from .guide_panel import panel_notice
+                self.assistant.ran(ident, result, getattr(panel.plugin, "path", ""),
+                                   list(getattr(panel, "run_warnings", [])),
+                                   panel_notice(panel))
             self.changed.emit()
         except Exception:
             traceback.print_exc()

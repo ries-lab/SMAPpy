@@ -66,7 +66,8 @@ new window needs no code there, but a control without a label reads as
 A larger task the assistant teaches is a *guide* (`smappy/guide.py`, the
 window `gui/guide_panel.py`, the tools `write_guide` / `read_guide`): steps
 the user makes, each opened filled in by *Do next*, its run checked, the
-whole saved as a chain.
+whole saved as a chain; a proposal is a guide's step of one (`Proposal.step`,
+opened and drawn by the same `guide_panel` functions).
 
 ## Before you edit anything: a worktree of your own
 

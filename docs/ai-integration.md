@@ -422,6 +422,21 @@ steps (`step2.precision_nm * 2`) come only if such links prove common.
   replaces it (`write_guide` says so).  It is not kept across a restart, and
   *Save as chain...* is the way to keep what it did.
 
+**A proposal is a guide's step of one** (2026-12).  *Open* and *Do next*
+were the same act done twice, and the proposal's was the poorer: a window
+of its own even for a pinned plugin, nothing pointed at.  So a proposal
+holds a step (`Proposal.step`): *Open* goes through the guide's
+`open_in_panel` -- the pinned section, else the window, the settings given
+outlined -- the card is `step_html` with the values folded after three,
+and `run_plugin` and `run_chain` take `look` and `check`, judged after the
+user's run as a step's are (`Assistant.ran`, the warnings and notice from
+the panel).  A done proposal whose checks are troubled stays on the list
+with *Ask the assistant* until dismissed (`Proposal.seen`); a clean one
+goes.  What it does not borrow -- a list, progress, *Save as chain* -- is
+what makes a guide a lesson, and a proposal often arrives unasked from
+suggest mode.  A guide is not shown in the proposals' overlay: a list of
+steps needs room, and the overlay sits over the picture.
+
 Open: a guide saved and reopened as a guide (the file format holds it,
 nothing reads it back yet); the suggested values shown by the form's labels
 rather than their dotted names; a step that is a chain or a block; telling

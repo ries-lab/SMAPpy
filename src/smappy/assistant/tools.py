@@ -181,9 +181,37 @@ class Proposal:
     # `figure`) and the settings it ran with, which the user may have changed
     result: str = ""
     ran_with: Optional[Dict[str, Any]] = None
+    # a proposal is a guide's step of one (`smappy.guide`): what to look at
+    # afterwards, a condition on the result's numbers, the fields its Open
+    # outlines (empty: the settings given), and what the run's checks said
+    look: str = ""
+    check: str = ""
+    fields: List[str] = field(default_factory=list)
+    outcome: Optional[Dict[str, Any]] = None
+    # the user has seen a done proposal's checks: off the list
+    seen: bool = False
 
     def as_dict(self) -> Dict[str, Any]:
-        return dataclasses.asdict(self)
+        # the guide step's keys only where given: most proposals have none
+        return {k: v for k, v in dataclasses.asdict(self).items()
+                if k not in ("look", "check", "fields", "outcome", "seen") or v}
+
+    def step(self):
+        """The proposal as a guide's step (`guide.GuideStep`), for the card and
+        its Open: a plugin's run as a plugin step, anything else as an action."""
+        from ..guide import GuideStep, Outcome
+        a = self.arguments
+        outcome = Outcome.from_dict(self.outcome) if self.outcome else None
+        if self.tool == "run_plugin":
+            return GuideStep(title=str(a.get("path", "")).rsplit("/", 1)[-1],
+                             plugin=str(a.get("path", "")),
+                             values=dict(a.get("settings") or {}), fields=list(self.fields),
+                             why=self.reason, look=self.look, check=self.check,
+                             status="done" if self.status == "done" else "todo",
+                             ran_with=self.ran_with, outcome=outcome)
+        return GuideStep(title=self.tool, action=self.tool, why=self.reason,
+                         look=self.look, check=self.check, outcome=outcome,
+                         arguments={k: v for k, v in a.items() if k != "chain"})
 
 
 @dataclass
@@ -516,12 +544,24 @@ class Assistant:
         return spec.function(self, **arguments)
 
     # ------------------------------------------------------------------ helpers
-    def _propose(self, tool_name: str, arguments: Dict[str, Any], reason: str) -> Dict:
-        proposal = Proposal(f"p{next(self._ids)}", tool_name, arguments, reason)
+    def _propose(self, tool_name: str, arguments: Dict[str, Any], reason: str,
+                 **step: Any) -> Dict:
+        """``step``: a guide step's ``look``, ``check`` and ``fields``."""
+        proposal = Proposal(f"p{next(self._ids)}", tool_name, arguments, reason,
+                            **{k: v for k, v in step.items() if v})
         self.proposals.append(proposal)
         return {"proposed": proposal.as_dict(),
                 "note": "suggest mode: nothing was changed.  The user decides; "
                         "say what you propose and why."}
+
+    def _checkable(self, check: str) -> None:
+        """A proposal's condition, refused now if it cannot be read."""
+        if check:
+            from ..guide import GuideError, names_in
+            try:
+                names_in(check)
+            except GuideError as error:
+                raise ToolError(str(error)) from None
 
     def _changing(self) -> bool:
         return self.mode == "act"
@@ -544,13 +584,21 @@ class Assistant:
         cls = self._plugin(path)
         return self._settings(cls, self._in_output(cls, values))
 
-    def ran(self, ident: str, result, path: str = "") -> str:
-        """The user ran a proposal from its panel: it is done, and its result
-        is kept as any run's is.  Returns the result's id."""
+    def ran(self, ident: str, result, path: str = "", warnings=(), notice: str = "") -> str:
+        """The user ran a proposal from its panel: it is done, its result is
+        kept as any run's is, and its checks -- the condition, the plugin's
+        ``warnings`` and ``notice`` -- judged as a guide step's.  Returns the
+        result's id."""
+        from ..guide import outcome_of
         from ..plugins import settings_values
         proposal = self.proposal(ident)
         kept = self._keep(path or proposal.arguments.get("path") or "chain", True, result)
         proposal.status, proposal.result = "done", kept.id
+        try:
+            proposal.outcome = outcome_of(proposal.step(), result, warnings,
+                                          notice).to_dict() or None
+        except Exception:               # a check is a help; the run stands without it
+            proposal.outcome = None
         if getattr(result, "settings", None) is not None:
             try:
                 proposal.ran_with = _plain(settings_values(result.settings))
@@ -1315,17 +1363,25 @@ class Assistant:
           layer={"type": "integer", "description": "the layer it reads, default 0"},
           apply={"type": "boolean", "description": "change the session (act mode)"},
           confirm={"type": "boolean", "description": "the user answered the question"},
-          reason={"type": "string", "description": "why, for the user (a proposal)"})
+          reason={"type": "string", "description": "why, for the user (a proposal)"},
+          look={"type": "string",
+                "description": "a proposal: what the user should look at after the run"},
+          check={"type": "string",
+                 "description": "a proposal: a condition on the result's numbers, in "
+                                "Filter ROIs' syntax ('drift_max_nm < 50'), only names "
+                                "you saw in a run on a copy; shown after the user's run"})
     def run_plugin(self, path: str, settings: Optional[Dict[str, Any]] = None,
                    layer: int = 0, apply: bool = False, confirm: bool = False,
-                   reason: str = "") -> Dict[str, Any]:
+                   reason: str = "", look: str = "", check: str = "") -> Dict[str, Any]:
         cls = self._plugin(path)
         values = self._settings(cls, self._in_output(cls, settings))
         self._layer(layer)
         writes = self._writes(cls, values)
         if (apply or writes or path.startswith("File/Export/")) and not self._changing():
+            self._checkable(check)
             return self._propose("run_plugin", {"path": path, "settings": settings or {},
-                                                "layer": layer, "apply": apply}, reason)
+                                                "layer": layer, "apply": apply}, reason,
+                                 look=look, check=check)
         self._will_write(writes)
         plugin = cls()
         target = self.session if apply else self.session.scratch()
@@ -1432,8 +1488,14 @@ class Assistant:
           "it on a copy, apply=true runs it on the session (act mode).",
           chain={"type": "string", "description": "the chain's text"},
           apply={"type": "boolean", "description": "change the session (act mode)"},
-          reason={"type": "string", "description": "why, for the user (a proposal)"})
-    def run_chain(self, chain: str, apply: bool = False, reason: str = "") -> Dict[str, Any]:
+          reason={"type": "string", "description": "why, for the user (a proposal)"},
+          look={"type": "string",
+                "description": "a proposal: what the user should look at after the run"},
+          check={"type": "string",
+                 "description": "a proposal: a condition on the result's numbers, as "
+                                "run_plugin's"})
+    def run_chain(self, chain: str, apply: bool = False, reason: str = "",
+                  look: str = "", check: str = "") -> Dict[str, Any]:
         from ..batch import validate_chain
         from ..chain import chain_class
         spec = self._chain(chain)
@@ -1444,7 +1506,9 @@ class Assistant:
         cls = chain_class(spec)
         writes = self._writes(cls, cls.Settings(), relative=False)
         if (apply or writes) and not self._changing():
-            return self._propose("run_chain", {"chain": chain, "apply": apply}, reason)
+            self._checkable(check)
+            return self._propose("run_chain", {"chain": chain, "apply": apply}, reason,
+                                 look=look, check=check)
         self._will_write(writes)
         def with_steps(answer, result):
             steps = (result.data or {}).get("results", {})

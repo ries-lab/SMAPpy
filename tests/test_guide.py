@@ -301,3 +301,73 @@ def test_in_the_main_window_a_pinned_step_opens_in_its_tab_with_its_fields_outli
             controls.guides.window.close()
         render.close()
         control.close()
+
+
+# ------------------------------------------- a proposal: a guide's step of one
+
+def test_a_proposal_with_a_failed_check_stays_with_ask_and_goes_once_seen(controls):
+    from smappy.gui.assistant_pane import ProposalList
+    from smappy.assistant.tools import ToolError
+    a = controls.server.assistant
+    listed = ProposalList(controls)
+    with pytest.raises(ToolError, match="the check"):
+        a.call("run_plugin", {"path": STATS, "apply": True, "check": "import os"})
+    ident = a.call("run_plugin", {"path": STATS, "apply": True, "settings": {"bins": 60},
+                                  "reason": "to see the precision",
+                                  "look": "the precision's histogram",
+                                  "check": "precision_median_nm < 1"})["proposed"]["id"]
+    controls.changed.emit()
+    assert "then look at:" in listed.why.text() and "bins = 60" in listed.why.text()
+    panel = controls.open_proposal(ident)
+    assert panel.form.value().bins == 60
+    panel.run()
+    assert wait_for(lambda: a.proposal(ident).status == "done")
+    proposal = a.call("list_proposals")[0]
+    assert proposal["outcome"]["passed"] is False and proposal["check"]
+    # it stays, its checks on the card, offering the assistant instead of Open
+    assert [p.id for p in controls.live()] == [ident]
+    assert "precision_median_nm &lt; 1: no" in listed.why.text()
+    assert listed.ask.isVisibleTo(listed) and not listed.go.isVisibleTo(listed)
+    question = controls.ask(ident)
+    assert ident in question and "precision_median_nm < 1: no" in question
+    listed.dismiss.click()
+    assert a.proposal(ident).status == "done" and not controls.live()
+
+
+def test_a_proposal_that_ran_cleanly_leaves_the_list(controls):
+    a = controls.server.assistant
+    ident = a.call("run_plugin", {"path": STATS, "apply": True,
+                                  "check": "precision_median_nm < 100"})["proposed"]["id"]
+    panel = controls.open_proposal(ident)
+    panel.run()
+    assert wait_for(lambda: a.proposal(ident).status == "done")
+    assert a.proposal(ident).outcome["passed"] is True and not controls.live()
+
+
+def test_in_the_main_window_a_proposal_opens_in_its_tab_outlined(tmp_path, monkeypatch):
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    from smappy.assistant import launch
+    from smappy.gui.app import ControlWindow, RenderWindow
+    from smappy.session import Session
+    monkeypatch.setattr(launch, "raise_terminal", lambda: False)
+    session = Session()
+    render = RenderWindow(session)
+    control = ControlWindow(session, render)
+    try:
+        controls = control._assistant()
+        a = controls.server.assistant
+        a.knowledge = tmp_path / "kb"
+        a.mode = "suggest"
+        ident = a.call("run_plugin", {"path": STATS, "apply": True,
+                                      "settings": {"bins": 60}})["proposed"]["id"]
+        panel = controls.open_proposal(ident)
+        index, tab, instance = control._pinned(STATS)
+        assert panel is tab.slots[instance.id].ensure()       # its tab, not a window
+        assert control.tabs.currentIndex() == index and panel.form.value().bins == 60
+        assert not controls.message                           # outlined without a complaint
+        assert STATS not in (getattr(control, "_plugin_windows", None) or {})
+    finally:
+        render.close()
+        control.close()

@@ -37,6 +37,56 @@ from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QListWidget,
 
 from .widgets import note_style
 
+def open_in_panel(controls, path: str, settings, fields=(), focus=True):
+    """``path``'s panel where the user would work -- its section in its tab
+    where it is pinned, else its window -- filled with ``settings`` and
+    ``fields`` outlined: a guide step's *Do next* and a proposal's *Open*.
+    Returns ``(panel, said)``, ``said`` why nothing was outlined, or "".
+    ``controls`` the `AssistantControls`."""
+    panel = controls.find_panel(path) if (controls.find_panel is not None and path) else None
+    if panel is None:
+        window = controls.open_plugin(path)
+        panel = getattr(window, "panel", None)
+    if panel is None:
+        raise RuntimeError(f"{path} has no panel to open")
+    if settings is not None:
+        panel.take_settings(settings)
+    said = outline(controls.server.assistant.gui, path, fields) if focus else ""
+    return panel, said
+
+
+def outline(gui, name: str, fields) -> str:
+    """``name`` forward with ``fields`` outlined (`GuiAccess.focus`); "" or why
+    not.  Without the main window's reading of its panels nothing is."""
+    if gui is None:
+        return ""
+    try:
+        gui.focus(name, list(fields))
+    except Exception as error:      # outlining is a help; the step stands without it
+        return f"(could not outline {', '.join(fields) or name}: {error})"
+    return ""
+
+
+def panel_notice(panel) -> str:
+    """The notice under a panel's form, if it shows one."""
+    notice = getattr(panel, "notice", None)
+    return notice.text() if notice is not None and not notice.isHidden() else ""
+
+
+def ask_assistant(text: str) -> str:
+    """*Ask the assistant*: MCP cannot wake the model, so ``text`` goes on the
+    clipboard and the assistant's window comes forward.  What to tell the user."""
+    QApplication.clipboard().setText(text)
+    raised = False
+    try:
+        from ..assistant import launch
+        raised = launch.raise_terminal()
+    except Exception:
+        pass
+    return ("The question is on the clipboard: paste it into the assistant's window"
+            + (", which is in front." if raised else "."))
+
+
 MARKS = {"todo": "○", "opened": "◔", "done": "✓", "skipped": "–"}
 BAD = "color: #e0453a;"
 OK = "color: #2e9a4a;"
@@ -114,17 +164,10 @@ class GuideControls(QObject):
     def _open_plugin(self, index: int) -> None:
         step = self.guide.steps[index]
         settings = self.assistant.settings_for(step.plugin, step.values)
-        controls = self.controls
-        panel = controls.find_panel(step.plugin) if controls.find_panel is not None else None
-        if panel is None:
-            window = controls.open_plugin(step.plugin)
-            panel = getattr(window, "panel", None)
-        if panel is None:
-            raise RuntimeError(f"{step.plugin} has no panel to open")
-        panel.take_settings(settings)
+        panel, said = open_in_panel(self.controls, step.plugin, settings, step.outlined())
         self._watch(panel, index)
         step.status = "opened"
-        self._focus(step.plugin, step.outlined())
+        self.message = said
 
     def _do_action(self, index: int) -> None:
         step = self.guide.steps[index]
@@ -143,13 +186,7 @@ class GuideControls(QObject):
         step.status = "done"
 
     def _focus(self, name: str, fields) -> None:
-        gui = self.assistant.gui
-        if gui is None:
-            return
-        try:
-            gui.focus(name, list(fields))
-        except Exception as error:      # outlining is a help; the step stands without it
-            self.message = f"(could not outline {', '.join(fields) or name}: {error})"
+        self.message = outline(self.assistant.gui, name, fields)
 
     def skip(self, index: Optional[int] = None) -> None:
         guide = self.guide
@@ -179,8 +216,8 @@ class GuideControls(QObject):
                 return                  # a preview, a failure, a stop: the step stays open
             index = self._watched[1]
             self._watched = None
-            notice = panel.notice.text() if not panel.notice.isHidden() else ""
-            self.ran(index, payload, list(getattr(panel, "run_warnings", [])), notice)
+            self.ran(index, payload, list(getattr(panel, "run_warnings", [])),
+                     panel_notice(panel))
         except Exception:
             traceback.print_exc()
 
@@ -231,15 +268,7 @@ class GuideControls(QObject):
 
     def ask(self, index: int) -> str:
         text = self.question(index)
-        QApplication.clipboard().setText(text)
-        raised = False
-        try:
-            from ..assistant import launch
-            raised = launch.raise_terminal()
-        except Exception:
-            pass
-        self.say("The question is on the clipboard: paste it into the assistant's "
-                 "window" + (", which is in front." if raised else "."))
+        self.say(ask_assistant(text))
         return text
 
     def save_chain(self, name: str):
@@ -441,13 +470,17 @@ def _esc(text: str) -> str:
             .replace("\n", "<br>"))
 
 
-def step_html(step) -> str:
-    """A step written out: what, why, the values, what to look at, its checks."""
+def step_html(step, fold: int = 0, heading: bool = True) -> str:
+    """A step written out: what, why, the values, what to look at, its checks.
+    ``fold`` shows that many values and says how many more (0: all), for a
+    proposal's card over the picture; without ``heading`` the title is left
+    to the card's own line."""
     parts = []
     where = {"plugin": step.plugin, "action": step.action,
              "look": step.window}.get(step.kind, "")
-    parts.append(f"<b>{_esc(step.title)}</b><br><span style='color: gray'>"
-                 f"{_esc(where)}</span>")
+    if heading:
+        parts.append(f"<b>{_esc(step.title)}</b><br><span style='color: gray'>"
+                     f"{_esc(where)}</span>")
     if step.why:
         parts.append(_esc(step.why))
     if step.values:
@@ -458,6 +491,9 @@ def step_html(step) -> str:
             if name in changed:
                 line += f" &nbsp;(you ran {_esc(changed[name][1])})"
             rows.append(line)
+        if fold and len(rows) > fold:
+            rows = rows[:fold] + [f"<span style='color: gray'>and {len(rows) - fold} "
+                                  "more, in the panel</span>"]
         parts.append("<i>suggested:</i><br>" + "<br>".join(rows))
     if step.arguments:
         parts.append("<i>with:</i> " + ", ".join(f"{_esc(k)} = {_esc(v)}"

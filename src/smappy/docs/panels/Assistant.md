@@ -2,7 +2,7 @@
 title: Assistant
 summary: Starts your own AI assistant connected to the open session, shows in the render toolbar whether it is connected and what it may do, and lists what it proposed for you to open or dismiss.
 widget: smappy.gui.assistant_pane.AssistantSettings
-covers: [smappy.gui.assistant_pane.AssistantSettings, smappy.gui.assistant_pane.AssistantControls, smappy.gui.assistant_pane.ProposalList, smappy.gui.assistant_pane.AssistantButton, smappy.gui.assistant_server.AssistantServer, smappy.gui.assistant_server.RenderViewer, smappy.assistant.launch.start, smappy.assistant.attach.forward, smappy.assistant.attach.choose, smappy.assistant.tools.Assistant, smappy.gui.guide_panel.GuideControls, smappy.guide.Guide]
+covers: [smappy.gui.assistant_pane.AssistantSettings, smappy.gui.assistant_pane.AssistantControls, smappy.gui.assistant_pane.ProposalList, smappy.gui.assistant_pane.AssistantButton, smappy.gui.assistant_server.AssistantServer, smappy.gui.assistant_server.RenderViewer, smappy.assistant.launch.start, smappy.assistant.attach.forward, smappy.assistant.attach.choose, smappy.assistant.tools.Assistant, smappy.gui.guide_panel.GuideControls, smappy.gui.guide_panel.open_in_panel, smappy.guide.Guide]
 ---
 
 ## What it does
@@ -35,8 +35,15 @@ as you ask:
   yourself and learn where it is.
 * **It suggests**: it tries the plugin on a copy of the data, moves the view
   to show you where in the picture it means, and leaves the plugin with its
-  settings as a proposal under the *Assistant* button.  *Open* fills the
-  plugin's window; your Run carries it out.
+  settings as a proposal under the *Assistant* button: why, the values it
+  suggests (the first few) and what to look at afterwards.  *Open* fills
+  the plugin's panel -- in its tab where it is pinned, else its window --
+  and outlines the settings it suggests for a few seconds; your Run carries
+  it out.  After the run the proposal's checks show, as a guide step's do
+  (below): the plugin's warnings and, where the assistant said what to
+  expect, whether the numbers met it.  A proposal that ran cleanly leaves
+  the list; one whose check failed or that warned stays, with *Ask the
+  assistant*, until you dismiss it with ×.
 * **It does it** for you, in *act* mode: each change applied at once, and
   undone with *Edit > Undo*.  Only you switch to *act*.
 

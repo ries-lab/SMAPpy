@@ -20,10 +20,21 @@ is here is SMAPpy's side of it, shaped by what is looked at how often:
   configuration (`preferences`).
 
 A proposal to run a plugin or a chain is never run from here: *Open* shows
-the plugin's own window filled in (`PluginPanel.take_settings`), the user
-runs it with its Run, and that run carries the proposal out
-(`AssistantServer.watch`): it is done, and the assistant can read its result.
-The rest -- open a file, undo, save -- is one click, *Do it*.
+the plugin's panel filled in -- its section where it is pinned, else its
+window -- with the settings the assistant set outlined (`PluginPanel.take_settings`,
+`guide_panel.open_in_panel`), the user runs it with its Run, and that run
+carries the proposal out (`AssistantServer.watch`): it is done, and the
+assistant can read its result.  The rest -- open a file, undo, save -- is
+one click, *Do it*.
+
+**A proposal is a guide's step of one** (`smappy.guide`, `Proposal.step`):
+the card is written as a guide's step is (`guide_panel.step_html`) -- why,
+the values (the first few), what to look at -- and after the user's run
+its checks show, the plugin's warnings and notice and the assistant's
+condition on the numbers.  One whose checks are troubled stays on the list
+until dismissed, with *Ask the assistant*; one that ran cleanly goes.  What
+a proposal does not borrow: a list of steps, progress, *Save as chain* --
+it often arrives unasked, from suggest mode, and is no lesson.
 """
 from __future__ import annotations
 
@@ -112,10 +123,10 @@ def describe(proposal) -> str:
     """A proposal in a line, as the user reads it."""
     a = proposal.arguments
     if proposal.tool == "run_plugin":
-        values = a.get("settings") or {}
-        shown = ", ".join(f"{k} = {v}" for k, v in values.items())
+        # the values are the card's, under it (`step_html`): a line of them
+        # all ran off the overlay's edge
         layer = f" on layer {a['layer']}" if a.get("layer") else ""
-        return f"Run {_name_of(a.get('path'))}{layer}" + (f": {shown}" if shown else "")
+        return f"Run {_name_of(a.get('path'))}{layer}"
     if proposal.tool == "run_chain":
         return "Run a chain of plugins"
     if proposal.tool == "load":
@@ -195,8 +206,12 @@ class AssistantControls(QObject):
 
     # ---------------------------------------------------------------- state
     def live(self):
+        """The proposals on the list: those waiting, and those done whose
+        checks the user should see -- a failed condition, a warning -- until
+        dismissed."""
         return [p for p in self.server.assistant.proposals
-                if p.status in ("proposed", "opened")]
+                if p.status in ("proposed", "opened")
+                or (p.status == "done" and not p.seen and _troubled(p))]
 
     def client_label(self) -> str:
         names = self.server.client_names()
@@ -409,27 +424,29 @@ class AssistantControls(QObject):
         from ..assistant.tools import ToolError
         assistant = self.server.assistant
         proposal = assistant.proposal(ident)
+        from .guide_panel import open_in_panel
+        said = ""
         try:
             if proposal.tool == "run_chain":
                 from ..chain import chain_class
                 cls = chain_class(assistant._chain(proposal.arguments["chain"]))
-                window = self._own_window(cls.path or "chain", cls)
-                settings = None
+                panel = getattr(self._own_window(cls.path or "chain", cls), "panel", None)
             else:
                 path = proposal.arguments["path"]
                 settings = assistant.settings_for(path, proposal.arguments.get("settings"))
-                window = self.open_plugin(path)
-        except ToolError as error:
+                panel, said = open_in_panel(self, path, settings,
+                                            proposal.step().outlined())
+        except (ToolError, RuntimeError) as error:
             self.say(f"could not open it: {error}")
             return None
-        if window is None:
+        if panel is None:
             return None
-        if settings is not None:
-            window.panel.take_settings(settings)
-        self.server.watch(window.panel, ident)
+        self.server.watch(panel, ident)
         proposal.status = "opened"
+        if said:
+            self.say(said)
         self.changed.emit()
-        return window
+        return panel
 
     def do_proposal(self, ident: str) -> None:
         proposal = self.server.assistant.proposal(ident)
@@ -446,8 +463,28 @@ class AssistantControls(QObject):
         self.changed.emit()
 
     def dismiss(self, ident: str) -> None:
-        self.server.assistant.proposal(ident).status = "dismissed"
+        proposal = self.server.assistant.proposal(ident)
+        if proposal.status == "done":
+            proposal.seen = True        # its checks seen: done it stays
+        else:
+            proposal.status = "dismissed"
         self.changed.emit()
+
+    def ask(self, ident: str) -> str:
+        """*Ask the assistant* about a done proposal whose checks are troubled."""
+        from .guide_panel import ask_assistant
+        proposal = self.server.assistant.proposal(ident)
+        outcome = proposal.outcome or {}
+        lines = [f"Your proposal {ident} ({describe(proposal)}) did not come out "
+                 "as expected."]
+        if outcome.get("passed") is False:
+            lines.append(f"Its check: {outcome.get('said')}.")
+        if outcome.get("warnings"):
+            lines.append("It warned: " + "; ".join(outcome["warnings"]))
+        lines.append("Please look at it (list_proposals, figure) and help me.")
+        text = "  ".join(lines)
+        self.say(ask_assistant(text))
+        return text
 
     def _own_window(self, path: str, cls=None):
         """A plugin window kept here, when there is no main window's."""
@@ -463,6 +500,11 @@ class AssistantControls(QObject):
             self._windows[path] = window
         window.show()
         return window
+
+
+def _troubled(proposal) -> bool:
+    outcome = proposal.outcome or {}
+    return outcome.get("passed") is False or bool(outcome.get("warnings"))
 
 
 class ProposalList(QWidget):
@@ -498,9 +540,11 @@ class ProposalList(QWidget):
         self.text = QLabel("")
         self.text.setWordWrap(True)
         self.text.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        # the step written out: why, the values, what to look at, the checks
         self.why = QLabel("")
         self.why.setWordWrap(True)
-        self.why.setStyleSheet(note_style())
+        self.why.setTextFormat(Qt.RichText)
+        self.why.setTextInteractionFlags(Qt.TextSelectableByMouse)
         card.addWidget(self.text)
         card.addWidget(self.why)
         actions = QHBoxLayout()
@@ -517,9 +561,14 @@ class ProposalList(QWidget):
         actions.addStretch(1)
         self.go = QPushButton("Open")
         self.go.clicked.connect(self._go)
+        self.ask = QPushButton("Ask the assistant")
+        self.ask.setToolTip("put a question about this on the clipboard and bring the "
+                            "assistant's window forward")
+        self.ask.clicked.connect(self._ask)
         self.dismiss = QToolButton(text="\u00d7")
         self.dismiss.setToolTip("dismiss: off the list; the assistant can see you did")
         self.dismiss.clicked.connect(self._dismiss)
+        actions.addWidget(self.ask)
         actions.addWidget(self.go)
         actions.addWidget(self.dismiss)
         card.addLayout(actions)
@@ -602,10 +651,17 @@ class ProposalList(QWidget):
             return
         self._index = ids.index(self.current)
         proposal = live[self._index]
+        from .guide_panel import step_html
         self.text.setText(describe(proposal)
-                          + ("  (opened)" if proposal.status == "opened" else ""))
-        self.why.setText(proposal.reason)
-        self.why.setVisible(bool(proposal.reason))
+                          + {"opened": "  (opened)", "done": "  (done)"}.get(proposal.status, ""))
+        detail = step_html(proposal.step(), fold=3, heading=False)
+        self.why.setText(detail)
+        self.why.setVisible(bool(detail))
+        done = proposal.status == "done"
+        self.ask.setVisible(done)
+        self.go.setVisible(not done)
+        self.dismiss.setToolTip("seen: off the list; it stays done" if done else
+                                "dismiss: off the list; the assistant can see you did")
         several = len(live) > 1
         for widget in (self.previous, self.page, self.next):
             widget.setVisible(several)
@@ -639,6 +695,10 @@ class ProposalList(QWidget):
     def _dismiss(self) -> None:
         if self.current is not None:
             self.controls.dismiss(self.current)
+
+    def _ask(self) -> None:
+        if self.current is not None:
+            self.controls.ask(self.current)
 
 
 class FirstStart(QWidget):
