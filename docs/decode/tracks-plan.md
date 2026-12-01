@@ -419,3 +419,31 @@ offsets' RMSE 63 nm (43), movie sigma-gated links 0.969 / 0.925 (0.968 / 0.935).
 cost no detection, but **the second slot finds no more crossing partners** -- as for static pairs (arm P), the
 gain is not in the slot.  Its offsets are less exact than the detached arm's: joint training, even light,
 trains them worse.
+
+## Conclusions of the night (2026-12-01, 05:30; seeds pending)
+
+1. **Moving molecules in the training data are the large, cheap gain.**  The same network trained on
+   simulations with walkers and diffusers (arm B / Bg) localizes moving molecules far better -- walkers 88 ->
+   67 nm in 3D, 55 -> 26 nm in 2D -- finds more close moving pairs, and links better on movies, at a small cost
+   on static data (Jaccard -0.02 in 3D, -0.008 in 2D).  No new output is needed.  For tracking data, DECODE
+   and netfit should be trained with motion (`SimulationSettings.motion`).
+2. **Track outputs work once trained detached and with a floor on their sigmas** (Dd2, Dd2g): no cost in
+   detection, association errors halved in 2D (a third in 3D), the motion state right for 89 - 94 %.  On
+   movies the offsets link better than nearest neighbour in 2D (5 points of recall at equal precision) and
+   clearly so for fast motion (Dd2fg: better precision and recall at once); in 3D at slow speeds a tight
+   fixed gate does as well.
+3. **What did not work**: track factors inside the mixture at full weight (C, E2: detection -0.05); without the
+   floor on the track sigmas (Dd: stalled); two slots for crossings (E2, E2wg: no more partners found).
+4. **Static close pairs**: training with close pairs lit together (`SimulationSettings.pairs`) nearly doubles
+   the pairs found below 100 nm in 3D (5.7 -> 10.2 %); the second slot adds under a point.  In 2D the network
+   is already near a two-emitter fit; in 3D it stays far below one (52 / 57 / 63 %) -- the room for slots, or
+   for something else, is there.
+5. **The bounds say much more is possible**: for a crossing pair a motion model holds the CRLB at 6 - 9 nm
+   where one frame gives 80 - 2200 nm, and the offsets' error (43 nm in 2D, 61 nm in 3D on moving molecules)
+   is far above that -- the network uses only a little of the motion.
+
+**Proposed next steps** (for Jonas to choose): (a) real data -- the kinesin movies, Bg / Dd2g against *Fit
+moving spots*; (b) a tracker from the outputs over whole movies (offsets plus the anchor to bridge gaps) and a
+`track_id` from the DECODE fitter; (c) motion and close pairs as options of the training window, the pairs on
+by default if a second seed and real data agree; (d) why the 3D offsets are worse, and longer windows for
+the motion model; (e) *alive* for dark molecules, not built yet.
