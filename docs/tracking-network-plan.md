@@ -69,7 +69,7 @@ The DECODE fitter stays as it is.  Everything specific to tracking lives in the 
 | **localize + link: a new plugin, *Fit moving spots (network)*** | `Localize/` (shown in the Tracking tab, as *Fit moving spots* is) | the movie per half in its own frames through a netfit model with track outputs; the localizations with the cue columns (`off_dx_px`, `off_dy_px`, their sigmas, `p_still`, `p_walk`, `p_diff`); linked in two layers (section 2.1); cut at jumps and walking turns; the halves overlaid by beads; tracks as regions -- the same outputs *Fit moving spots* hands on, so everything after it works unchanged |
 | shared parts | a module both fitters import | *channels*, *excitation*, *beads*, *tracks* and the region table move out of `plugins/fit_tracks.py` into `smappy/track_parts.py`, so the two fitters do not drift apart |
 | **the linker** | `smappy/tracking/link.py`, an algorithm *predicted offsets* | link by the network's offsets within k of their sigmas, in two layers by `p_still`; offered by *Link tracks* when the table has the cue columns, so a table fitted once can be linked again |
-| **the cut** | `smappy/tracking/cut.py`, an option of *Link tracks* (*split at jumps and turns*) | any linker's tracks -- to be checked on *Fit moving spots*' too |
+| **the cut** | `smappy/tracking/cut.py`, a step of the network fitter's linking | jumps on walking and still stretches, turns while walking (section 5: it adds nothing to *Fit moving spots*' tracks) |
 | **the classifier** | *Classify tracks*, a part *network state* shown only when `p_*` columns exist | per class gate and promotion (section 2.3); the still layer's tracks stuck |
 | the kinesin chain | `Analysis/Tracking/Workflow/Kinesin tracking` | a second chain with the network fitter in place of *Fit moving spots* |
 
@@ -175,3 +175,18 @@ the linker keeps two settings, layers on or off, and memory.**  And for diffusio
 at all (largest share 0.64; the jump cut alone takes it to 0.50): **the cut acts only on walking and still
 stretches**, to be built so.
 
+
+**The cut on Fit moving spots' own tracks** (`fmscut.py`; turns judged where its motion filter puts a localization on
+a walking path, a velocity recorded; *Classify tracks*):
+
+| | x1 GFP | x1 far-red | x2 GFP | x2 far-red | x4 GFP | x4 far-red | movie 6 (shuffled) |
+|---|---|---|---|---|---|---|---|
+| uncut | 0.22 / 0.50 | 0.29 / 0.64 | 0.14 / 0.36 | 0.20 / 0.54 | 0.04 / 0.20 | 0.07 / 0.30 | 29.8 (1.5) / 14.3 (0.0) |
+| jumps | 0.23 / 0.50 | 0.28 / 0.63 | 0.14 / 0.38 | 0.20 / 0.57 | 0.04 / 0.24 | 0.06 / 0.30 | 29.5 (1.5) / 12.7 (0.0) |
+| jumps + walking turns | 0.25 / 0.50 | 0.28 / 0.62 | 0.14 / 0.39 | 0.20 / 0.56 | 0.04 / 0.24 | 0.07 / 0.33 | 30.1 (1.5) / 13.3 (0.0) |
+
+Within +-0.04 everywhere -- on netfit's tracks the same cut raised GFP precision by 0.07 at every density.  The cut
+mends the offset linker's own mislinks (a walker chained onto a neighbour); Fit moving spots' small-box fits and
+nearest-neighbour linking seldom make such outlier steps.  **Decision: the cut is the network linker's companion
+step, part of the new fitter; as an option of *Link tracks* it would add nothing for the other linkers and is not
+offered there.**
