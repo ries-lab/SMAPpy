@@ -705,3 +705,34 @@ Movie 6, walkers per 100 um^2 (shuffled), GFP | far-red: as linked 89.5 (28.0) |
   *Classify tracks*: on the simulations GFP 0.50 / 0.74, 0.38 / 0.68, 0.20 / 0.63 and far-red 0.33 / 0.66, 0.26 /
   0.63, 0.17 / 0.64 against Fit moving spots' 0.22 / 0.50, 0.14 / 0.36, 0.04 / 0.20 and 0.29 / 0.64, 0.20 / 0.54,
   0.07 / 0.30.
+
+**netfit's motion state in *Classify tracks*** (`stateclass.py`; after still <= 0.4 and the cut; a track's mean
+walking probability over its localizations, `p_walk`): *gate* -- a walker stays one only at a mean of at least the
+threshold; *promote* -- a track the classifier does not call a walker becomes one at a mean of at least the
+threshold with >= 8 localizations and >= 400 nm displacement.
+
+| recall / precision | x1 GFP | x1 far-red | x2 GFP | x2 far-red | x4 GFP | x4 far-red |
+|---|---|---|---|---|---|---|
+| Fit moving spots | 0.22 / 0.50 | 0.29 / 0.64 | 0.14 / 0.36 | 0.20 / 0.54 | 0.04 / 0.20 | 0.07 / 0.30 |
+| netfit, cut, classify | 0.50 / 0.74 | 0.33 / 0.66 | 0.38 / 0.68 | 0.26 / 0.63 | 0.20 / 0.63 | 0.17 / 0.64 |
+| gate 0.3 | 0.49 / 0.82 | 0.33 / 0.68 | 0.37 / 0.74 | 0.26 / 0.66 | 0.20 / 0.70 | 0.17 / 0.67 |
+| gate 0.5 | 0.44 / 0.92 | 0.32 / 0.73 | 0.36 / 0.86 | 0.26 / 0.78 | 0.19 / 0.83 | 0.16 / 0.75 |
+| gate 0.7 | 0.29 / 0.97 | 0.23 / 0.91 | 0.25 / 0.94 | 0.20 / 0.94 | 0.15 / 0.93 | 0.12 / 0.91 |
+| promote 0.6 | 0.56 / 0.75 | 0.38 / 0.68 | 0.42 / 0.68 | 0.28 / 0.63 | 0.23 / 0.64 | 0.19 / 0.64 |
+| **gate 0.3 + promote 0.6** | **0.55 / 0.82** | **0.38 / 0.70** | **0.41 / 0.74** | **0.28 / 0.65** | **0.23 / 0.70** | **0.19 / 0.66** |
+
+Movie 6, walkers per 100 um^2 (shuffled), GFP | far-red: classify 65.2 (18.7) | 21.6 (1.8); gate 0.3 56.3 (0.0) |
+20.8 (0.0); gate 0.5 41.7 (0.0) | 16.3 (0.0); promote 0.6 82.7 (18.7) | 26.4 (1.8); **gate 0.3 + promote 0.6 73.7
+(0.0) | 25.6 (0.0)** -- against Fit moving spots' 29.8 (1.5) | 14.3 (0.0).
+
+* **The state does what the static layer does for Fit moving spots, and more.**  Every chance chain on the shuffled
+  movie carries a low walking probability: a gate of 0.3 takes the control to 0 in both halves, keeping most real
+  walkers; promotion brings back walkers the segmentation misses.  On the simulations the combination is ahead of
+  Fit moving spots in recall and precision in every cell -- GFP 2.5 / 2.9 / 6 times the walkers, far-red 1.3 / 1.4 /
+  2.7 times -- and on movie 6 it finds 2.5 (GFP) and 1.8 (far-red) times Fit moving spots' walkers with no chance
+  walkers at all.
+* The gate is a dial: 0.5 gives precision 0.73 - 0.92 at a few points of recall; 0.7 precision > 0.9.
+* **The workflow now**: netfit KD (its offsets and motion state) -> offset linking without localizations it calls
+  still (0.4) -> cut at jumps and turns -> *Classify tracks* with the state as a gate (0.3) and a promotion (0.6).
+  Next to move into SMAPpy proper: the DECODE fitter writing the cue columns, the linker and the cut as *Link
+  tracks* options, the gate and promotion in `track_classes.classify`.
