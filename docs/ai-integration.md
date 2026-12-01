@@ -299,10 +299,21 @@ Qt-free, returning JSON; the protocol layer only lists and calls them.
   below).
 * `show` -- the GUI only (a tool `needs="viewer"`, not listed headless):
   moves the user's 2D view onto a point, an ROI or everything.
-* `open_plugin` -- the GUI only (`needs="panels"`): opens a plugin's window
-  with its settings filled in, for the user to run; made in suggest mode
-  too.  Without it, "open Tracking analysis" was answered by a proposal to
-  run it and an explanation of why it could not simply be opened.
+* `open_plugin` -- the GUI only (`needs="panels"`): shows a plugin where the
+  user works -- its section in its tab where it is pinned, the tab brought
+  forward, else its window (`guide_panel.open_in_panel`) -- with its
+  settings filled in and those outlined, for the user to run; made in
+  suggest mode too.  Without it, "open Tracking analysis" was answered by a
+  proposal to run it and an explanation of why it could not simply be
+  opened.  Given a `reason` (and `look`, `check`) it is a suggestion
+  already opened: a proposal whose card says why and whose run is the
+  user's, as *Open* on a proposal does.  It answers where it opened (`the
+  Analysis tab`) for the assistant to say.  Before 2026-12 it opened a
+  window of its own even for a pinned plugin, and a user asked "what is the
+  resolution" got numbers from a run on a copy and, asked to show it, a
+  second panel beside the one in the tab with nothing said about why: the
+  GUI's note now asks the assistant to answer from the copy, offer to show
+  it, and on a yes to open it with its settings and a reason.
 
 A refused call -- an unknown setting, a file outside the output folder, a
 plugin that does not exist -- answers with why and what exists instead, as

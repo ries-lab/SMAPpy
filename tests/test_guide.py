@@ -371,3 +371,67 @@ def test_in_the_main_window_a_proposal_opens_in_its_tab_outlined(tmp_path, monke
     finally:
         render.close()
         control.close()
+
+
+# --------------------------------------- open_plugin: shown where the user works
+
+def test_open_plugin_with_a_reason_is_a_suggestion_opened_whose_run_is_the_users(controls):
+    from smappy.gui.assistant_pane import ProposalList
+    a = controls.server.assistant
+    listed = ProposalList(controls)
+    answer = a.call("open_plugin", {"path": STATS, "settings": {"bins": 60},
+                                    "reason": "the precision answers your question",
+                                    "look": "the precision's histogram"})
+    ident = answer["proposal"]
+    assert answer["where"] == "its own window"       # not pinned here: no main window
+    proposal = a.proposal(ident)
+    assert proposal.status == "opened" and [p.id for p in controls.live()] == [ident]
+    assert "the precision answers your question" in listed.why.text()
+    panel = controls._windows[STATS].panel
+    assert panel.form.value().bins == 60 and not controls.server.session.can_undo
+    panel.run()
+    assert wait_for(lambda: proposal.status == "done")
+    assert proposal.result and proposal.ran_with["bins"] == 60
+
+
+def test_a_load_proposal_names_the_file_once_its_path_in_the_tooltip(controls):
+    from smappy.gui.assistant_pane import ProposalList, describe
+    a = controls.server.assistant
+    path = "/a/long/folder/of/results/fig2a_filter0.99prob_color_assignment.h5"
+    ident = a._propose("load", {"path": path}, "the last data set")["proposed"]["id"]
+    listed = ProposalList(controls)
+    proposal = a.proposal(ident)
+    assert describe(proposal) == "Open fig2a_filter0.99prob_color_assignment.h5"
+    assert listed.text.toolTip() == path
+    assert "with:" not in listed.why.text() and "the last data set" in listed.why.text()
+
+
+def test_in_the_main_window_open_plugin_shows_the_pinned_section_in_its_tab(
+        tmp_path, monkeypatch):
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    from smappy.assistant import launch
+    from smappy.gui.app import ControlWindow, RenderWindow
+    from smappy.session import Session
+    monkeypatch.setattr(launch, "raise_terminal", lambda: False)
+    session = Session()
+    render = RenderWindow(session)
+    control = ControlWindow(session, render)
+    try:
+        controls = control._assistant()
+        a = controls.server.assistant
+        a.knowledge = tmp_path / "kb"
+        a.mode = "suggest"
+        control.tabs.setCurrentIndex(0)
+        answer = a.call("open_plugin", {"path": STATS, "settings": {"bins": 60}})
+        index, tab, instance = control._pinned(STATS)
+        assert control.tabs.currentIndex() == index
+        assert answer["where"] == f"the {control.tabs.tabText(index)} tab"
+        assert tab.slots[instance.id].ensure().form.value().bins == 60
+        assert "proposal" not in answer and not a.proposals    # only shown: nothing proposed
+        assert STATS not in (getattr(control, "_plugin_windows", None) or {})
+        assert not controls.message
+    finally:
+        render.close()
+        control.close()

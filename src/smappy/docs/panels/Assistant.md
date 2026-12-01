@@ -27,12 +27,18 @@ programs running as your user on this computer can.
 ### What to ask it for
 
 Most often you know what you want to find out, not which plugin does it.
-Tell the assistant that, in plain words, and it helps in one of three ways,
+Tell the assistant that, in plain words, and it helps in one of these ways,
 as you ask:
 
 * **It explains** how to do it in SMAPpy: which plugin, which settings and
   why, and what the numbers that come out mean.  Nothing changes; you do it
   yourself and learn where it is.
+* **It shows you**: asked a question a plugin answers -- "what is the
+  resolution?" -- it tries the plugin on a copy, tells you the answer and
+  offers to show you how.  On a yes it brings the plugin forward where you
+  would find it -- its tab, its section open -- filled in with the settings
+  it used, those outlined, and its suggestion under the *Assistant* button;
+  you press *Run*.
 * **It suggests**: it tries the plugin on a copy of the data, moves the view
   to show you where in the picture it means, and leaves the plugin with its
   settings as a proposal under the *Assistant* button: why, the values it

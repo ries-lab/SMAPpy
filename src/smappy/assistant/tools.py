@@ -209,9 +209,10 @@ class Proposal:
                              why=self.reason, look=self.look, check=self.check,
                              status="done" if self.status == "done" else "todo",
                              ran_with=self.ran_with, outcome=outcome)
+        # the arguments are the card's heading already (`assistant_pane.describe`):
+        # repeated under it, a file's path was cut off twice
         return GuideStep(title=self.tool, action=self.tool, why=self.reason,
-                         look=self.look, check=self.check, outcome=outcome,
-                         arguments={k: v for k, v in a.items() if k != "chain"})
+                         look=self.look, check=self.check, outcome=outcome)
 
 
 @dataclass
@@ -455,9 +456,9 @@ class Assistant:
     ``output`` is the folder files may be written to; ``knowledge`` the
     folder of remembered notes.  ``viewer`` is the running GUI's 2D view, or
     None headless: anything with ``frame(xrange, yrange)``, ``reset()`` and
-    ``current()`` -> ``((x0, x1), (y0, y1), pixel_nm)``.  ``panels`` opens a
-    plugin's window in the GUI filled in, ``panels(path, settings)``; None
-    headless.  ``windows`` the GUI's own windows that are not plugins, a
+    ``current()`` -> ``((x0, x1), (y0, y1), pixel_nm)``.  ``panels`` shows a
+    plugin's panel in the GUI filled in, ``panels(path, settings, fields,
+    proposal)`` -> where; None headless.  ``windows`` the GUI's own windows that are not plugins, a
     mapping of name to ``open(roi_id=None)``; None headless.  ``runner``
     makes an applied run in the GUI through the plugin's own panel --
     shown, filled in, its Run pressed -- ``runner(path, cls, settings)`` ->
@@ -1771,22 +1772,50 @@ class Assistant:
                          "y_nm": [round(y0, 1), round(y1, 1)],
                          "pixel_nm": round(pixel, 3)}}
 
-    @tool("Open a plugin in its own window in SMAPpy, its settings filled in -- "
-          "those given, the rest at their defaults -- for the user to look at "
-          "and run with its Run.  Runs nothing and changes no data, so it works "
-          "in suggest mode too.  When the user asks to open, show or set up a "
-          "plugin, this is the call; say in a few words what you opened.  A "
-          "preset or a choice is one of the names describe_plugin lists under "
-          "'options'.",
+    @tool("Show the user a plugin in SMAPpy: its section in its tab where it is "
+          "pinned (the tab brought forward), else its window, filled in with "
+          "the settings given -- the rest at their defaults -- and those "
+          "outlined, for the user to check and run with its Run.  Runs nothing "
+          "and changes no data, so any mode.  When the user asks to open, show "
+          "or set up a plugin, this is the call.  To suggest a run the user "
+          "makes in the GUI -- after answering a question from a run on a "
+          "copy, say -- give reason (and look, check): it is then a proposal "
+          "already opened, its card under the Assistant button, and the "
+          "user's run carries it out (list_proposals has its result).  Say in "
+          "a few words where it is and what to press.  A preset or a choice "
+          "is one of the names describe_plugin lists under 'options'.",
           needs="panels",
           path={"type": "string", "description": "the plugin's path"},
           settings={"type": "object",
-                    "description": "flat dotted names, as describe_plugin lists them"})
-    def open_plugin(self, path: str, settings: Optional[Dict[str, Any]] = None
-                    ) -> Dict[str, Any]:
+                    "description": "flat dotted names, as describe_plugin lists them"},
+          reason={"type": "string",
+                  "description": "a suggestion: why to run it with these settings"},
+          look={"type": "string", "description": "a suggestion: what to look at after "
+                                                 "the run"},
+          check={"type": "string",
+                 "description": "a suggestion: a condition on the result's numbers, as "
+                                "run_plugin's"})
+    def open_plugin(self, path: str, settings: Optional[Dict[str, Any]] = None,
+                    reason: str = "", look: str = "", check: str = "") -> Dict[str, Any]:
         cls = self._plugin(path)
-        self.panels(path, self.settings_for(path, settings))
-        return {"opened": cls.name or path, "settings": settings or {}}
+        values = self.settings_for(path, settings)
+        self._checkable(check)
+        ident = None
+        if reason or look or check:
+            # a suggestion, opened at once: the card says why, the run is the user's
+            proposal = Proposal(f"p{next(self._ids)}", "run_plugin",
+                                {"path": path, "settings": dict(settings or {}),
+                                 "layer": 0, "apply": True}, reason,
+                                status="opened", look=look, check=check)
+            self.proposals.append(proposal)
+            ident = proposal.id
+        where = self.panels(path, values, list(settings or {}), ident)
+        answer = {"opened": cls.name or path, "settings": settings or {}}
+        if isinstance(where, str) and where:
+            answer["where"] = where
+        if ident is not None:
+            answer["proposal"] = ident
+        return answer
 
     @tool("Open one of SMAPpy's own windows that is not a plugin: the ROI "
           "manager (on an ROI, given its number), the 3D view, the batch "
@@ -2254,8 +2283,7 @@ work on one open session.
 * Say what you did in two parts: what SMAPpy's plugins did (as a chain
   where it can be one: validate_chain, run_chain) and what your own code
   did.  Offer to make code worth keeping a plugin of the user's.
-* A larger task the user wants to learn or make themselves: write_guide,
-  after trying its steps on a copy.
+* A task to learn step by step: write_guide, its steps tried on a copy.
 * "In the ROI" means the one ROI drawn in the 2D view (set_roi), which
   every plugin run on a layer is cut to -- not the ROI manager's many,
   unless the user names one by its number.

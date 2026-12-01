@@ -119,6 +119,20 @@ def _is_table(path) -> bool:
     return kind_of(path) == LOCS
 
 
+def _file_name(path) -> str:
+    """A file as a proposal's heading names it: its name alone -- a whole path
+    has nowhere to wrap and was cut off at the overlay's edge; the card's
+    tooltip has it whole (`full_paths`)."""
+    return Path(str(path)).name or str(path)
+
+
+def full_paths(proposal) -> str:
+    """The files a proposal names, whole: the heading's tooltip."""
+    a = proposal.arguments
+    return "\n".join(str(a[k]) for k in ("path",) if a.get(k)
+                     and proposal.tool in ("load", "save"))
+
+
 def describe(proposal) -> str:
     """A proposal in a line, as the user reads it."""
     a = proposal.arguments
@@ -130,12 +144,12 @@ def describe(proposal) -> str:
     if proposal.tool == "run_chain":
         return "Run a chain of plugins"
     if proposal.tool == "load":
-        return ("Add " if a.get("append") else "Open ") + str(a.get("path"))
+        return ("Add " if a.get("append") else "Open ") + _file_name(a.get("path"))
     if proposal.tool == "undo":
         n = a.get("steps", 1)
         return f"Undo {n} step{'s' if n != 1 else ''}"
     if proposal.tool == "save":
-        return f"Save the localizations as {a.get('path')}"
+        return f"Save the localizations as {_file_name(a.get('path'))}"
     if proposal.tool == "save_chain":
         return f"Keep the chain as {a.get('name')!r}"
     if proposal.tool == "set_filter":
@@ -411,12 +425,21 @@ class AssistantControls(QObject):
             later.fail(f"did not start: {panel.status.text() or 'see its panel'}")
         return later
 
-    def show_plugin(self, path: str, settings=None) -> Optional[QWidget]:
-        """A plugin's window, its settings filled in; nothing run."""
-        window = self.open_plugin(path)
-        if window is not None and settings is not None:
-            window.panel.take_settings(settings)
-        return window
+    def show_plugin(self, path: str, settings=None, fields=(), ident=None) -> str:
+        """The assistant's `open_plugin`: the plugin's panel where the user would
+        work -- its section in its tab where it is pinned, else its window --
+        filled in, ``fields`` outlined; nothing run.  With ``ident``, a
+        proposal opened at once, whose run the panel's next one is.  Says
+        where, for the assistant to tell the user."""
+        from .guide_panel import open_in_panel
+        panel, said = open_in_panel(self, path, settings, fields)
+        if ident is not None:
+            self.server.watch(panel, ident)
+            self.reveal()
+        if said:
+            self.say(said)
+        self.changed.emit()
+        return where_is(panel)
 
     def open_proposal(self, ident: str) -> Optional[QWidget]:
         """The proposal's plugin in its window, filled in; nothing run.  Its
@@ -500,6 +523,18 @@ class AssistantControls(QObject):
             self._windows[path] = window
         window.show()
         return window
+
+
+def where_is(panel) -> str:
+    """Where a panel is, as the assistant tells the user: its tab, or its window."""
+    from .plugin_panel import PluginWindow
+    window = panel.window()
+    if isinstance(window, PluginWindow):
+        return "its own window"
+    tabs = getattr(window, "tabs", None)
+    if tabs is not None and tabs.currentIndex() >= 0:
+        return f"the {tabs.tabText(tabs.currentIndex()).replace('&', '')} tab"
+    return ""
 
 
 def _troubled(proposal) -> bool:
@@ -654,6 +689,7 @@ class ProposalList(QWidget):
         from .guide_panel import step_html
         self.text.setText(describe(proposal)
                           + {"opened": "  (opened)", "done": "  (done)"}.get(proposal.status, ""))
+        self.text.setToolTip(full_paths(proposal))
         detail = step_html(proposal.step(), fold=3, heading=False)
         self.why.setText(detail)
         self.why.setVisible(bool(detail))
