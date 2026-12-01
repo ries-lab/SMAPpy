@@ -1141,6 +1141,20 @@ def render_panels(layers: Sequence[LayerSnapshot], fov: FieldOfView,
             for spec in panels], weight
 
 
+def lacks_values(values, lut) -> bool:
+    """Whether *hide no value* would hide anything: a value the colour
+    draws grey (`_has_value`).  Checked without a mask where it can be --
+    an integer column has no NaN, and only the ids table makes a negative
+    value grey -- since the Render tab asks at every refresh."""
+    from .lut import is_ids
+    values = np.asarray(values)
+    if values.dtype.kind == "f":
+        if not np.isfinite(values.sum()):         # one pass; a NaN or inf spreads
+            return True
+        return bool(is_ids(lut) and len(values) and values.min() < 0)
+    return bool(is_ids(lut) and values.dtype.kind == "i" and len(values) and values.min() < 0)
+
+
 def _has_value(values, lut) -> np.ndarray:
     """What *hide no value* keeps: what the colour draws in colour, not
     grey -- a finite value, and with the ids table an id, 0 or above

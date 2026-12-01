@@ -1480,10 +1480,7 @@ class RenderTab(QWidget):
         self.color_auto.setToolTip("the field's 0.5-99.5% range over what the "
                                    "picture shows: filtered, in the ROI, in view")
         self.hide_missing = QCheckBox("hide no value")
-        self.hide_missing.setToolTip("leave out the localizations the colour has no "
-                                     "value for -- NaN; outside every region, for a "
-                                     "region value; no id (-1), with the ids table -- "
-                                     "instead of drawing them grey")
+        self.hide_missing.setToolTip(self.HIDE_MISSING_TIP)
         range_row = QHBoxLayout()
         range_row.setContentsMargins(0, 0, 0, 0)
         self.color_to = QLabel("to")
@@ -2159,6 +2156,28 @@ class RenderTab(QWidget):
         # the range alone: *hide no value* means as much for ids (no id, -1)
         for w in (self.color_lo, self.color_to, self.color_hi, self.color_auto):
             w.setEnabled(not ids)
+        self._grey_hide_missing(field)
+
+    HIDE_MISSING_TIP = ("leave out the localizations the colour has no value for -- NaN; "
+                        "outside every region, for a region value; no id (-1), with the "
+                        "ids table -- instead of drawing them grey")
+
+    def _grey_hide_missing(self, field) -> None:
+        """*hide no value* greyed where it would hide nothing: every
+        localization has a value for the colour.  Its tick is kept, so it
+        acts again when the column gains a NaN (a live fit, a recipe)."""
+        missing = True
+        if field is not None:
+            from ..layer_state import lacks_values
+            try:
+                values = self.layer.state.column(field)
+                missing = values is None or lacks_values(values, self.lut.currentText())
+            except Exception:           # a column that cannot be made: leave it usable
+                missing = True
+        self.hide_missing.setEnabled(missing)
+        self.hide_missing.setToolTip(self.HIDE_MISSING_TIP if missing else
+                                     "every localization has a value for this colour: "
+                                     "there is nothing to hide")
 
     def _take_lut(self) -> None:
         """The list's table onto the layer when the list changed it with its

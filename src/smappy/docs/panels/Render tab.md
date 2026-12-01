@@ -1017,7 +1017,9 @@ the background between ROIs); for an attribute, its NaNs; with the *ids*
 table, also the localizations in no id (-1).  The localizations
 stay in the table, the filter and every plugin -- only this layer's picture
 leaves them out.  Off by default, so that the regions are seen against what
-surrounds them.
+surrounds them.  Greyed where it would hide nothing: every
+localization has a value for the colour -- a coordinate, the photons, or an id
+column on a ramp, where -1 is a value like any other.
 
 ### LUT
 Red hot for intensity, rainbow for an attribute.  For several layers, one pure colour

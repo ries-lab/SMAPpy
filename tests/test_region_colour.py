@@ -245,3 +245,23 @@ def test_the_results_window_exports_the_ticked_columns_exactly_with_each_rois_pl
     window.select.setChecked(False)
     assert not model.selecting and window.table.isSortingEnabled()
     window.close()
+
+
+def test_hide_no_value_is_greyed_where_every_localization_has_a_value(qapp):
+    from smappy.gui.render_tab import RenderTab
+    from smappy.layer_state import lacks_values
+    from smappy.lut import FIELD_LUT, IDS_LUT
+    assert not lacks_values(np.array([1.0, 2.0], np.float32), FIELD_LUT)
+    assert lacks_values(np.array([1.0, np.nan]), FIELD_LUT)
+    assert lacks_values(np.array([0, -1]), IDS_LUT) and not lacks_values(np.array([0, -1]), FIELD_LUT)
+    session, truth = clusters()
+    tab = RenderTab(session)
+    for field, lut, offered in (("x_nm", FIELD_LUT, False),        # a coordinate: always a value
+                                (N_LOCS, FIELD_LUT, True),          # noise is in no region
+                                ("cluster_id", FIELD_LUT, False),   # -1 is a value on a ramp
+                                ("cluster_id", IDS_LUT, True)): # ... and no id in the table
+        state = colour_by(session, field)
+        state.display = dataclasses.replace(state.display, lut=lut)
+        tab._bind_layer(0)                           # the panel as it shows a layer
+        assert tab.lut.currentText() == lut
+        assert tab.hide_missing.isEnabled() == offered, (field, lut)
