@@ -3292,6 +3292,10 @@ def main(argv: Optional[List[str]] = None, files: Sequence[str] = (),
     # after the windows: a big file takes minutes, and says so as it goes
     start_with(control, files, handoff, workspace, restore, open_plugins)
     control.updates.start()      # once a day at most, and a few seconds in
+    if handoff is None:          # the desktop icon, asked once at the first start
+        from .desktop_icon import FirstStartOffer
+        control.desktop_icon = FirstStartOffer(control)
+        control.desktop_icon.start()
     from .. import usage_log     # every few days, if the user asked for it
     usage_log.send_in_background(
         lambda sent, error: error is not None and print(f"usage log not sent: {error}"))

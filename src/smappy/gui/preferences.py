@@ -127,13 +127,29 @@ class GeneralPage(QWidget):
         self.ask_quit.toggled.connect(config.set_ask_before_quit)
         layout.addWidget(self.ask_quit)
         self.check_updates = QCheckBox("check for a newer SMAPpy once a day")
-        self.check_updates.setToolTip("at startup, ask PyPI for the newest version and "
+        self.check_updates.setToolTip("at startup, ask PyPI for the newest version (a "
+                                      "checkout: git for new commits) and "
                                       "say so if it is newer; nothing is installed, "
                                       "and Help > Check for updates asks at any time")
         self.check_updates.setChecked(updates.automatic())
         self.check_updates.toggled.connect(updates.set_automatic)
         layout.addWidget(self.check_updates)
+        # pip cannot make it (`gui.desktop_icon`): here for whoever said no at
+        # the first start, or lost it
+        row = QHBoxLayout()
+        self.desktop_icon = QPushButton("Make desktop icon")
+        self.desktop_icon.setToolTip("put an icon on the desktop that starts SMAPpy, with "
+                                     "SMAPpy's picture (an older one is replaced)")
+        self.desktop_icon.clicked.connect(self._make_desktop_icon)
+        row.addWidget(self.desktop_icon)
+        row.addStretch(1)
+        layout.addLayout(row)
         layout.addStretch(1)
+
+    def _make_desktop_icon(self) -> None:
+        from .desktop_icon import OFFERED, make_icon
+        if make_icon(self):
+            config.set(OFFERED, True)
 
 
 class HostsPage(QWidget):

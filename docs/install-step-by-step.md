@@ -101,8 +101,9 @@ Messages that appear in the Terminal while SMAPpy runs are normal.
 
 ### 5. Optional: an icon on the desktop
 
-To start SMAPpy with a double-click instead, paste this into the Terminal and
-press **Return**:
+SMAPpy asks at its first start whether to put an icon on the desktop; if you
+said no, *Preferences > General > Make desktop icon* makes it later. Or paste
+this into the Terminal and press **Return**:
 
 ```bash
 smappy-gui --desktop-icon
@@ -185,8 +186,9 @@ are normal.
 
 ### 5. Optional: an icon on the desktop
 
-To start SMAPpy with a double-click instead, paste this into PowerShell and
-press **Enter**:
+SMAPpy asks at its first start whether to put an icon on the desktop; if you
+said no, *Preferences > General > Make desktop icon* makes it later. Or paste
+this into PowerShell and press **Enter**:
 
 ```powershell
 smappy-gui --desktop-icon

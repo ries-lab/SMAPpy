@@ -124,6 +124,38 @@ def mac_app(path: Path, python: str) -> Path:
     return path
 
 
+def where(home: Path | None = None) -> Path | None:
+    """Where `make` puts the icon on this machine's desktop, None where it cannot tell
+    without asking Windows (whose desktop may be OneDrive's): then `exists` asks."""
+    system = platform.system()
+    home = home or Path.home()
+    if system == "Darwin":
+        return home / "Desktop" / "SMAPpy.app"
+    if system == "Windows":
+        return None
+    return home / "Desktop" / "smappy.desktop"
+
+
+def exists(home: Path | None = None) -> bool:
+    """Whether the icon is there already -- made by `make`, or by hand under its name, so the
+    first start does not offer it (`gui.desktop_icon`).  On Linux the applications menu's
+    entry counts too, since a desktop folder is not always there."""
+    found = where(home)
+    if found is not None:
+        if platform.system() not in ("Darwin", "Windows"):
+            apps = Path(os.environ.get("XDG_DATA_HOME", (home or Path.home()) / ".local" / "share"))
+            return found.exists() or (apps / "applications" / "smappy.desktop").exists()
+        return found.exists()
+    import ctypes
+    try:
+        buffer = ctypes.create_unicode_buffer(260)
+        ctypes.windll.shell32.SHGetFolderPathW(None, 0x10, None, 0, buffer)   # CSIDL_DESKTOPDIRECTORY
+        desktop = Path(buffer.value) if buffer.value else (home or Path.home()) / "Desktop"
+    except (AttributeError, OSError):
+        desktop = (home or Path.home()) / "Desktop"
+    return (desktop / "SMAPpy.lnk").exists()
+
+
 def make(home: Path | None = None) -> Path:
     """Make the icon for this machine and return where it is; ``home`` stands in for the user's
     folder (on Windows, for the desktop itself), so a test writes nowhere real."""
