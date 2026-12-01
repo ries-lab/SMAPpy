@@ -559,3 +559,25 @@ _offset_tracks`), and through the shared linking:
 * Caveats: one seed per model; own-track scoring counts every localization of a track (no quality filter), so
   the two methods' own-track numbers each carry their own pipeline's choices; the walking test is
   `score_baseline`'s for both.
+
+**How long are the chance walkers?** (`real_lengths.py`; the walking test only, not *Classify tracks*; L the
+localizations of a walker in its own frames):
+
+| GFP, walkers per 100 um^2 | L >= 5 | 8 | 10 | 15 | 20 | median L |
+|---|---|---|---|---|---|---|
+| netfit own tracks | 186 | 150 | 119 | 61 | 34 | 11 |
+| netfit, shuffled | 102 | 48 | 29 | 9 | 3 | 7 |
+| Fit moving spots own tracks | 69 | 52 | 42 | 23 | 13 | 11 |
+| netfit movie / shuffled | 1.8 | 3.1 | 4.2 | 6.4 | 11 | |
+
+| far-red | L >= 5 | 8 | 10 | 15 | 20 | median L |
+|---|---|---|---|---|---|---|
+| netfit own tracks | 67 | 56 | 47 | 28 | 18 | 13 |
+| netfit, shuffled | 16 | 7 | 4 | 1 | 0.4 | 7 |
+| Fit moving spots own tracks | 28 | 20 | 16 | 10 | 4 | 10 |
+| netfit movie / shuffled | 4.2 | 7.9 | 12 | 29 | 45 | |
+
+The chance walkers are short (median 7): from L >= 10 the GFP control falls to 29 while netfit's excess stays ~90,
+the ratio 1.8 -> 4.2 (far-red 4 -> 12); netfit still finds ~2.8 / 3 times Fit moving spots' count.  Open: a
+shuffled control for Fit moving spots' own tracks, *Classify tracks* on both, and the length cut scored against the
+truth on the simulations.
