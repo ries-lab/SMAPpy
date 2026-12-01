@@ -239,7 +239,7 @@ def update_command(kind: Optional[str] = None, windows: Optional[bool] = None,
             install = f"{run} -m pip install -e ."
         else:
             return ""
-        steps = ([f"cd {_quote(source, windows)}"] if source else []) + ["git pull", install]
+        steps = ([f"cd {_quote(source, windows)}"] if source else []) + ["git pull --ff-only", install]
         return then.join(steps)
     if kind == "pixi" and pixi is not None:
         manifest = f"--manifest-path {_quote(pixi[0], windows)}"
@@ -261,6 +261,87 @@ def update_command(kind: Optional[str] = None, windows: Optional[bool] = None,
         return (f"uv pip install --upgrade --refresh-package {DISTRIBUTION} "
                 f"--python {_quote(python, windows)} {DISTRIBUTION}")
     return f"{run} -m pip install --upgrade {DISTRIBUTION}" if pip else ""
+
+
+# ------------------------------------------------------------- a checkout
+#
+# A checkout moves with main, not with PyPI's releases: its version is the
+# one pyproject.toml says until the next release, so PyPI never has anything
+# newer for it.  Its check is git's -- a fetch, then how many commits its
+# upstream has that it lacks -- and, since a landing fast-forwards the
+# checkout under a running SMAPpy, whether the files are newer than what
+# this SMAPpy started with.
+
+def checkout_source() -> Optional[Path]:
+    dist = _distribution()
+    return _checkout_dir(dist) if dist is not None else None
+
+
+def git_env(base: Optional[dict] = None) -> dict:
+    """An environment in which git never waits for a person: no password
+    prompt, ssh without asking -- a check runs with nobody watching."""
+    import os
+    env = dict(os.environ if base is None else base)
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    env.setdefault("GIT_SSH_COMMAND", "ssh -o BatchMode=yes")
+    return env
+
+
+def head(source: Optional[Path]) -> Optional[str]:
+    """The checkout's commit now; None where git cannot say."""
+    import subprocess
+    from .updater import find_git
+    git = find_git()
+    if not (git and source):
+        return None
+    try:
+        done = subprocess.run([git, "-C", str(source), "rev-parse", "HEAD"], capture_output=True,
+                              text=True, timeout=10, env=git_env(), stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return (done.stdout.strip() or None) if done.returncode == 0 else None
+
+
+_STARTED_AT: Optional[str] = None
+
+
+def note_start() -> None:
+    """Remember the commit this SMAPpy started from (a checkout only)."""
+    global _STARTED_AT
+    if how_installed() == "checkout":
+        _STARTED_AT = head(checkout_source())
+
+
+def started_at() -> Optional[str]:
+    return _STARTED_AT
+
+
+def checkout_message(behind: Optional[int], moved: bool, error: str = "",
+                     command: str = "", restart: bool = False) -> str:
+    """What the dialog says for a checkout, as rich text: ``behind`` the
+    commits upstream has that it lacks (None: the fetch failed), ``moved``
+    whether its files changed since this SMAPpy started."""
+    if behind is None:
+        head_line = f"Could not ask git for new commits: {error or 'no answer'}."
+    elif behind:
+        head_line = (f"<b>{behind} new commit{'s' if behind != 1 else ''}</b> on the "
+                     f"branch this checkout follows.")
+    elif moved:
+        head_line = ("<b>The checkout has changed since SMAPpy started</b> (a pull or a "
+                     "landing); restart to use it.")
+    else:
+        return "This checkout is up to date with its branch."
+    if behind is None and not moved:
+        return head_line
+    how = ("<i>Update and restart</i> closes SMAPpy (close any other SMAPpy windows "
+           "first), pulls (fast-forward only, so local work is never touched), "
+           "installs again and starts it. Or close SMAPpy and run this in a terminal"
+           if restart else "To update, close SMAPpy and run this in a terminal")
+    return f"{head_line}<br><br>{how}:<pre>{_escape(command)}</pre>" if command else head_line
+
+
+def _escape(text: str) -> str:
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
 # ------------------------------------------------------------- the schedule
@@ -352,7 +433,9 @@ def log_error() -> str:
         lines = log_file().read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
         return ""
-    starts = [i for i, line in enumerate(lines) if line.strip().lower().startswith("error")]
+    # git says "fatal:" where pip and uv say "error"
+    starts = [i for i, line in enumerate(lines)
+              if line.strip().lower().startswith(("error", "fatal"))]
     if not starts:
         return ""
     found = [lines[starts[-1]].strip()]
@@ -368,6 +451,14 @@ def log_error() -> str:
 UV_UPDATE = ("uv self update (if uv came from its installer; otherwise as it was "
              "installed: pip install -U uv, winget upgrade astral-sh.uv, brew upgrade uv)")
 _ADVICE = (
+    # a checkout's `git pull --ff-only` refusing (`updater.commands`): first,
+    # since its log may also hold a fetch's network words
+    (lambda log: any(text in log for text in (
+        "not possible to fast-forward", "would be overwritten", "diverging branches",
+        "have diverged", "no tracking information")),
+     "git would not fast-forward the checkout: it has commits its branch lacks, "
+     "or local changes in files the pull changes. Nothing was touched. Pull by hand "
+     "in a terminal, where you can choose what to keep."),
     (lambda log: "uv" in log and "unexpected argument" in log,
      # the update checks uv's version first (`updater.uv_too_old`); a uv that
      # still refuses an option is older than it says, or newer and changed

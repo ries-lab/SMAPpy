@@ -51,8 +51,11 @@ SMAPpy itself looks for a newer version once a day when it starts and, if
 there is one, says so at the bottom right of the control window. *Help → Check
 for updates...* asks at any time. Its *Update and restart* closes SMAPpy,
 installs the new version with pip (or uv, or pixi) and starts SMAPpy again; *Copy
-command* gives the command for your installation instead, and a checkout is
-always updated by hand. The daily check is turned off in the *General* tab of
+command* gives the command for your installation instead. A checkout is asked
+of git instead of PyPI -- new commits on its branch, or files changed since
+SMAPpy started -- and updated by a fast-forward-only `git pull` and an install
+again, so a checkout with local commits or changes in the way is left as it
+is and SMAPpy says why. The daily check is turned off in the *General* tab of
 *Preferences...*.
 
 ## Start

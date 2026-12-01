@@ -39,18 +39,41 @@ PLAN_PREFIX = "smappy-update-"
 def commands(kind: str, python: str, uv: Optional[str] = None, pixi: Optional[str] = None,
              workspace: Optional[Tuple[Path, str]] = None, pip: bool = True,
              version: Optional[str] = None, prefix: Optional[Path] = None,
-             torch: Optional[str] = "?") -> Optional[List[List[str]]]:
+             torch: Optional[str] = "?", source: Optional[Path] = None,
+             installer: str = "", git: Optional[str] = None) -> Optional[List[List[str]]]:
     """The install, as argument lists, for a kind of installation
     (`smappy.updates.how_installed`); None where the GUI only gives the
-    command -- a checkout, whose ``git pull`` may meet local changes, and
-    ``uvx``, which fetches the newest on its own when asked for ``@latest``
-    -- or none would work: no pip, no uv, no pixi.  ``workspace`` is a pixi
+    command -- ``uvx``, which fetches the newest on its own when asked for
+    ``@latest`` -- or none would work: no pip, no uv, no pixi, no git.
+
+    A checkout (its folder ``source``, installed by ``installer``) is
+    pulled with ``--ff-only`` and installed again by the tool that had
+    installed it.  ``--ff-only`` is what makes this safe to run unwatched:
+    git refuses, touching nothing, where the branch has commits upstream
+    lacks or local changes are in the way, and the next start shows the
+    refusal.  Until December 2026 a checkout was given the command alone
+    for that fear; with ``--ff-only`` the fear is git's.  ``workspace`` is a pixi
     environment's manifest and name (`smappy.updates.pixi_environment`);
     the commands are `smappy.updates.update_command`'s, which says why.
     ``version`` is the release to install (the newest where None),
     ``prefix`` a uv tool's environment and ``torch`` the torch in it, None
     for none (`tool_install`); both this process's by default."""
     uv = uv if uv is not None else shutil.which("uv")
+    if kind == "checkout":
+        git = git if git is not None else find_git()
+        if not (git and source):
+            return None
+        pull = [git, "-C", str(source), "pull", "--ff-only"]
+        if workspace is not None:
+            pixi = pixi if pixi is not None else find_pixi()
+            if not pixi:
+                return None
+            manifest, environment = workspace
+            return [pull, [pixi, "reinstall", "--manifest-path", str(manifest),
+                           "-e", environment, DISTRIBUTION]]
+        if installer == "uv":
+            return [pull, [uv, "pip", "install", "--python", python, "-e", str(source)]] if uv else None
+        return [pull, [python, "-m", "pip", "install", "-e", str(source)]] if pip else None
     if kind == "pixi":
         pixi = pixi if pixi is not None else find_pixi()
         if not (pixi and workspace):
@@ -69,6 +92,18 @@ def commands(kind: str, python: str, uv: Optional[str] = None, pixi: Optional[st
     if kind == "uv" and uv:
         return [[uv, "pip", "install", "--upgrade", "--refresh-package", DISTRIBUTION,
                  "--python", python, DISTRIBUTION]]
+    return None
+
+
+def find_git() -> Optional[str]:
+    """git: the PATH's, else where macOS and Homebrew put it -- SMAPpy
+    started from the Dock or a shortcut has a PATH of the system's alone."""
+    found = shutil.which("git")
+    if found:
+        return found
+    for candidate in ("/usr/bin/git", "/opt/homebrew/bin/git", "/usr/local/bin/git"):
+        if Path(candidate).exists():
+            return candidate
     return None
 
 
@@ -308,12 +343,15 @@ def pids_to_wait_for() -> List[int]:
 
 def write_plan(folder: Path, install: List[List[str]], relaunch: List[str],
                result: Path, log: Path, version: str,
-               checks: Optional[List[List[str]]] = None) -> Path:
+               checks: Optional[List[List[str]]] = None,
+               from_commit: Optional[str] = None) -> Path:
     """``checks`` are commands that must still work after the install
-    (`torch_check`); one that fails makes the update's result ``lost``."""
+    (`torch_check`); one that fails makes the update's result ``lost``.
+    ``from_commit`` is a checkout's commit before, handed to the result:
+    a checkout's version does not move with every commit."""
     plan = {"wait_for": pids_to_wait_for(), "commands": install, "relaunch": relaunch,
             "result": str(result), "log": str(log), "from_version": version,
-            "checks": checks or []}
+            "checks": checks or [], "from_commit": from_commit}
     path = Path(folder) / "plan.json"
     path.write_text(json.dumps(plan, indent=1), encoding="utf-8")
     return path
@@ -429,7 +467,8 @@ def _run(command: List[str], log) -> int:
 def run_plan(plan: Dict, retry_pause_s: float = RETRY_PAUSE_S) -> Dict:
     log_path = Path(plan["log"])
     log_path.parent.mkdir(parents=True, exist_ok=True)
-    result = {"ok": True, "from_version": plan.get("from_version"), "log": str(log_path),
+    result = {"ok": True, "from_version": plan.get("from_version"),
+              "from_commit": plan.get("from_commit"), "log": str(log_path),
               "command": " ".join(plan["commands"][-1]) if plan["commands"] else ""}
     with open(log_path, "w", encoding="utf-8", errors="replace") as log:
         log.write(f"SMAPpy update, {time.strftime('%Y-%m-%d %H:%M:%S')}\n")

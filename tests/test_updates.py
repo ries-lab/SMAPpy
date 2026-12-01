@@ -124,10 +124,10 @@ def test_a_checkout_is_pulled_where_it_is_and_installed_again(tmp_path):
     command = updates.update_command(windows=False, python="/v/bin/python", dist=dist,
                                      prefix=tmp_path, pip=True)
     if sys.platform != "win32":             # there the file URL is a Windows path, \home\me
-        assert command == "cd /home/me/SMAPpy && git pull && /v/bin/python -m pip install -e ."
-    assert command.endswith(" && git pull && /v/bin/python -m pip install -e .")
+        assert command == "cd /home/me/SMAPpy && git pull --ff-only && /v/bin/python -m pip install -e ."
+    assert command.endswith(" && git pull --ff-only && /v/bin/python -m pip install -e .")
     # Windows PowerShell 5.1 has no &&
-    assert "; git pull; " in updates.update_command(windows=True, python="py.exe", dist=dist,
+    assert "; git pull --ff-only; " in updates.update_command(windows=True, python="py.exe", dist=dist,
                                                     prefix=tmp_path, pip=True)
 
 
@@ -138,11 +138,11 @@ def test_a_checkout_is_installed_again_by_the_tool_that_installed_it(tmp_path):
     pixi = _pixi_env(tmp_path / "env", manifest, "smlm")
     command = updates.update_command(windows=False, python="/v/bin/python",
                                      dist=_editable(installer="uv-pixi"), prefix=pixi, pip=False)
-    assert command.endswith(f" && git pull && pixi reinstall --manifest-path "
+    assert command.endswith(f" && git pull --ff-only && pixi reinstall --manifest-path "
                             f"{shlex.quote(str(manifest))} -e smlm smappy-smlm")
     command = updates.update_command(windows=False, python="/v/bin/python",
                                      dist=_editable(installer="uv"), prefix=tmp_path, pip=False)
-    assert command.endswith(" && git pull && uv pip install --python /v/bin/python -e .")
+    assert command.endswith(" && git pull --ff-only && uv pip install --python /v/bin/python -e .")
     # installed by something else, and no pip to fall back on: no command at all
     assert updates.update_command(windows=False, dist=_editable(installer="hatch"),
                                   prefix=tmp_path, pip=False) == ""
@@ -301,8 +301,11 @@ def test_a_newer_release_puts_a_button_in_the_status_bar(own_config, monkeypatch
     window.deleteLater()
 
 
-def test_startup_offers_what_an_earlier_check_found_without_asking_again(own_config):
+def test_startup_offers_what_an_earlier_check_found_without_asking_again(own_config, monkeypatch):
     _app()
+    # a release install: a checkout is asked of git, not PyPI (and the tests
+    # often run from one)
+    monkeypatch.setattr(updates, "how_installed", lambda *a, **k: "pip")
     from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QMainWindow
     from smappy.gui.updates import Updates
@@ -327,7 +330,7 @@ def test_update_and_restart_is_offered_where_pip_or_uv_can_do_it(tmp_path):
     assert updater.commands("uv tool", py, uv="/bin/uv", prefix=tmp_path / "none") is None
     assert updater.commands("uv", py, uv="/bin/uv")[0][:3] == ["/bin/uv", "pip", "install"]
     assert updater.commands("uv tool", py, uv="") is None          # no uv on the PATH
-    assert updater.commands("checkout", py) is None                # git pull is the user's
+    assert updater.commands("checkout", py, git="/bin/git") is None   # no folder to pull
     assert updater.commands("uvx", py) is None
 
 
@@ -605,4 +608,95 @@ def test_update_and_restart_starts_the_helper_and_quits_only_if_the_window_agree
     assert plan["commands"] == [["pip", "install"]] and plan["relaunch"][-2:] == ["-m", "smappy.cli.gui"]
     assert plan["result"] == str(updates.result_file())
     assert plan["checks"] == updater.torch_check(sys.executable)
+    window.deleteLater()
+
+
+# ---------------------------------------------------------------- a checkout
+
+def test_a_checkout_is_pulled_fast_forward_only_and_installed_by_its_own_tool(tmp_path):
+    from smappy import updater
+    py, src = "/v/bin/python", tmp_path / "SMAPpy"
+    pull = ["/bin/git", "-C", str(src), "pull", "--ff-only"]
+    assert updater.commands("checkout", py, git="/bin/git", source=src) == [
+        pull, [py, "-m", "pip", "install", "-e", str(src)]]
+    assert updater.commands("checkout", py, git="/bin/git", source=src, installer="uv",
+                            uv="/bin/uv") == [pull, ["/bin/uv", "pip", "install", "--python", py,
+                                                     "-e", str(src)]]
+    assert updater.commands("checkout", py, git="/bin/git", source=src,
+                            workspace=(tmp_path / "pixi.toml", "smlm"), pixi="/bin/pixi")[1][:2] \
+        == ["/bin/pixi", "reinstall"]
+    assert updater.commands("checkout", py, git="", source=src) is None      # no git
+    assert updater.commands("checkout", py, git="/bin/git", source=src, pip=False) is None
+
+
+def test_the_commit_a_checkout_started_from_reaches_the_result(tmp_path):
+    from smappy import updater
+    plan = updater.write_plan(tmp_path, [], [], tmp_path / "r.json", tmp_path / "u.log",
+                              "0.7.11", from_commit="abc123")
+    written = json.loads(plan.read_text())
+    assert written["from_commit"] == "abc123"
+    written["wait_for"] = []                     # it would wait for this very process
+    result = updater.run_plan(written, retry_pause_s=0)
+    assert result["ok"] and result["from_commit"] == "abc123"
+
+
+def test_a_refused_fast_forward_is_explained_and_its_fatal_line_quoted(own_config):
+    updates.log_file().write_text(
+        "SMAPpy update\n\n$ git -C /me/SMAPpy pull --ff-only\n"
+        "hint: Diverging branches can't be fast-forwarded\n"
+        "fatal: Not possible to fast-forward, aborting.\n\nthe update failed\n")
+    assert updates.log_error() == "fatal: Not possible to fast-forward, aborting."
+    assert "Nothing was touched" in updates.failure_advice()
+
+
+def test_the_checkout_message_says_new_commits_a_moved_checkout_or_up_to_date():
+    assert "3 new commits" in updates.checkout_message(3, False, command="git pull --ff-only")
+    assert "1 new commit</b>" in updates.checkout_message(1, False, command="x")
+    assert "restart to use it" in updates.checkout_message(0, True, command="x")
+    assert updates.checkout_message(0, False) == "This checkout is up to date with its branch."
+    assert "Could not ask git" in updates.checkout_message(None, False, "offline")
+    assert "Update and restart" in updates.checkout_message(2, False, command="x", restart=True)
+
+
+def _git(*args, cwd):
+    import subprocess
+    subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True,
+                   env=updates.git_env({**__import__("os").environ,
+                                        "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
+                                        "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}))
+
+
+@pytest.mark.skipif(__import__("shutil").which("git") is None, reason="needs git")
+def test_a_checkout_behind_its_branch_is_counted_and_offered(own_config, monkeypatch, tmp_path):
+    _app()
+    from PySide6.QtCore import QEventLoop, QTimer
+    from PySide6.QtWidgets import QMainWindow
+    from smappy.gui import updates as gui_updates
+    upstream, clone = tmp_path / "upstream", tmp_path / "clone"
+    upstream.mkdir()
+    _git("init", "-q", "-b", "main", cwd=upstream)
+    (upstream / "a").write_text("1")
+    _git("add", "a", cwd=upstream)
+    _git("commit", "-qm", "one", cwd=upstream)
+    _git("clone", "-q", str(upstream), str(clone), cwd=tmp_path)
+    for n in (2, 3):
+        (upstream / "a").write_text(str(n))
+        _git("commit", "-qam", str(n), cwd=upstream)
+    monkeypatch.setattr(updates, "checkout_source", lambda: clone)
+    monkeypatch.setattr(updates, "how_installed", lambda *a, **k: "checkout")
+    window = QMainWindow()
+    found = gui_updates.Updates(window)
+    assert isinstance(found.checker, gui_updates.CheckoutChecker)
+    got = []
+    loop = QEventLoop()
+    found.checker.answered.connect(lambda n, e: (got.append((n, e)), loop.quit()))
+    QTimer.singleShot(20000, loop.quit)
+    found.checker.check()
+    loop.exec()
+    assert got and got[0] == (2, ""), got
+    assert found.button.text() == "2 new commits"
+    # a landing fast-forwards the checkout under the running SMAPpy: restart
+    monkeypatch.setattr(updates, "_STARTED_AT", updates.head(clone))
+    _git("pull", "-q", "--ff-only", cwd=clone)
+    assert gui_updates.checkout_moved()
     window.deleteLater()
