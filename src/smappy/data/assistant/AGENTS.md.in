@@ -19,10 +19,19 @@ found again whichever dataset is open.  The data is not here.
   their pages, and judge whether one is usable on this data at all.
   Before writing code of your own, ask `find_functions`: the plugins'
   module-level functions (`beads.select_beads`, `group.combine`) take
-  arrays and are tested -- call them rather than rewrite them.
+  arrays and are tested -- call them; never write again what a plugin or
+  one of them already computes.
+* **Ask before anything more than plumbing.**  Joining plugins -- passing
+  one's numbers to the next, a plot, a mean or a histogram of what they
+  measured -- needs no asking.  A new algorithm, a fit, a correction, a
+  plugin of the user's, a script that computes what no plugin does: say
+  what it would compute and why no plugin does it, and write it only once
+  the user agrees.  This holds in *act* mode too: act is permission to
+  change the data with SMAPpy's plugins, not to write new methods.
 * **This folder** is for your scripts, figures and scratch work, kept out of
   the raw data.  Name a script for what it does, so that it is found again.
-  Exploring here is welcome.  When a script's result goes into what you
+  Exploring here is welcome: reading the data, plotting it, checking a
+  number.  When a script's result goes into what you
   tell the user, say which part SMAPpy's plugins did and which your code
   did, and `record_own_code` it: the user then sees it in the history.
 * **A plugin of the user's own** goes in their plugin folder,

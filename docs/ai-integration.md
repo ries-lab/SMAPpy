@@ -516,9 +516,15 @@ in its description, and a test keeps the three under the limit.
 A coding agent has Python against `smappy` at hand, and in use (2026-11)
 it often computed in numpy what a plugin already gives -- the analysis an
 AI without SMAPpy would have written, untested and recorded nowhere.  Its
-own code is wanted -- to explore, to combine plugins' results, for a
-figure or a method SMAPpy lacks -- so there is no rule against it; three
-things lean it towards the plugins and make the rest visible:
+own code is wanted where it joins what SMAPpy does -- to explore, to pass
+one plugin's numbers to the next, for a plot or a summary statistic -- and
+that needs no asking.  Anything more is the user's to decide (2026-12):
+a new algorithm, a fit, a correction, a plugin of the user's, is proposed
+-- what it would compute and why no plugin does -- and written only on a
+yes, in *act* mode too, since *act* lets it change the data with SMAPpy's
+plugins, not write new methods; and what a plugin or one of SMAPpy's
+functions computes is never written again.  The rest leans it towards the
+plugins and makes its own code visible:
 
 * the instructions (`INSTRUCTIONS`, and the assistant folder's AGENTS.md)
   say to ask `find_plugins` first and to build on the plugins' numbers, and

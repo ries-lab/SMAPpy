@@ -1036,7 +1036,9 @@ class Assistant:
           "against the question and the data; take none that does not fit, and "
           "say why you chose one over a close alternative.  Ask it before "
           "computing something with code of your own: a plugin is tested, "
-          "recorded and runs again in the GUI.",
+          "recorded and runs again in the GUI.  What no plugin does, beyond "
+          "plumbing, a plot or a summary statistic, is proposed to the user "
+          "before you write it.",
           queries={"type": "array", "items": {"type": "string"},
                    "description": "two to five phrasings, e.g. ['drift from selected "
                                   "origamis', 'drift correction fiducial markers', "
@@ -2141,7 +2143,9 @@ class Assistant:
 
     @tool("Record a step you computed with code of your own instead of a "
           "plugin -- an analysis, a fit, a statistic, a figure from the data.  "
-          "Your own code is welcome; recording it keeps the analysis honest: "
+          "Plumbing, a plot or a statistic needs no asking; a new algorithm, "
+          "fit or correction is written only after the user agreed to it.  "
+          "Recording it keeps the analysis honest: "
           "it goes into the session's history beside the plugins' runs, where "
           "the user sees it, and into a log of steps no plugin made.  Call it "
           "once per such step, without asking; not for scratch work you threw "
@@ -2274,12 +2278,12 @@ work on one open session.
 * Try with run_plugin (apply=false, the default) and judge the numbers and
   figures against the page before applying.  Unsure a method suits the
   data: check it on simulated data with a known truth (File/Simulate).
-* Plugins first: before computing something yourself, see whether a
-  plugin does it or most of it -- it is tested, recorded and runs again in
-  the GUI and a batch.  Code of your own is welcome on top (to explore,
-  combine plugins' numbers, draw a figure, or what no plugin does), built
-  on SMAPpy's own functions (find_functions) rather than redoing them;
-  record_own_code each step of it that went into a result.
+* Plugins first: what a plugin or SMAPpy's functions (find_functions)
+  compute, use; never rewrite it.  Plumbing between plugins, a plot or a
+  summary statistic needs no asking.  More -- a new algorithm, fit or
+  correction, a plugin of the user's -- propose first, in either mode:
+  what it would compute and why no plugin does; write it only on a yes.
+  record_own_code each step of your code that went into a result.
 * Say what you did in two parts: what SMAPpy's plugins did (as a chain
   where it can be one: validate_chain, run_chain) and what your own code
   did.  Offer to make code worth keeping a plugin of the user's.
