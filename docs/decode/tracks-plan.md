@@ -591,6 +591,17 @@ each method's own tracks through *Classify tracks* version 3 (`density_compare.p
 ``KINESIN_WALK_TEST=classify``) -- Fit moving spots' linker; netfit KB linked by *Link tracks*' linker with Fit moving
 spots' settings; netfit KD's offset tracks -- the class walker scored against the truth:
 
+| density | method | how | GFP true / 100 um2 | GFP recall / precision / called | far-red true / 100 um2 | far-red recall / precision / called |
+|---|---|---|---|---|---|---|
+| x1 | fms | own tracks, classified | 154 | 0.22 / 0.50 / 208 | 96 | 0.29 / 0.64 / 106 |
+| x1 | netfit_KB0_s0 | own tracks, classified | 154 | 0.43 / 0.50 / 399 | 96 | 0.28 / 0.55 / 111 |
+| x1 | netfit_KD0_s0 | own tracks, classified | 154 | 0.52 / 0.50 / 598 | 96 | 0.55 / 0.40 / 415 |
+| x2 | fms | own tracks, classified | 311 | 0.14 / 0.36 / 330 | 203 | 0.20 / 0.54 / 167 |
+| x2 | netfit_KB0_s0 | own tracks, classified | 311 | 0.27 / 0.44 / 591 | 203 | 0.20 / 0.60 / 166 |
+| x2 | netfit_KD0_s0 | own tracks, classified | 311 | 0.41 / 0.46 / 981 | 203 | 0.43 / 0.38 / 672 |
+| x4 | fms | own tracks, classified | 629 | 0.04 / 0.20 / 337 | 398 | 0.07 / 0.30 / 182 |
+| x4 | netfit_KB0_s0 | own tracks, classified | 629 | 0.10 / 0.28 / 662 | 398 | 0.10 / 0.38 / 231 |
+| x4 | netfit_KD0_s0 | own tracks, classified | 629 | 0.21 / 0.35 / 1207 | 398 | 0.24 / 0.28 / 929 |
 
 * **GFP: netfit KD finds 2.4 / 2.9 / 5 times Fit moving spots' walkers at equal or better precision** (0.52 / 0.41 /
   0.21 against 0.22 / 0.14 / 0.04).  The classifier costs Fit moving spots more than netfit (its own-track recall
