@@ -277,6 +277,17 @@ def own_counts(locs):
         area = np.pi * (r * compare.PX / 1000) ** 2
         out[ch] = {"walkers_per_100um2": 100 * len(walk) / area, "walkers": len(walk),
                    "tracks": int((np.asarray(runs.n) >= SB.MIN_RUN).sum()), "localizations": int(sel.sum())}
+        if SB.CLASS_OF is not None:
+            # each class's share of the localizations and its tracks (>= MIN_RUN) per 100 um^2
+            cl = SB.CLASS_OF(tid[sel], x[sel], y[sel], f[sel] // 2, np.asarray(locs["xy_err_nm"])[sel])
+            called = np.array([cl.get(int(t), "unlinked") if t >= 0 else "unlinked" for t in tid[sel]])
+            names, counts = np.unique(called, return_counts=True)
+            out[ch]["class_share"] = {str(n): float(c / max(len(called), 1)) for n, c in zip(names, counts)}
+            long_ids = {int(i) for i, n in zip(runs.ids, runs.n) if n >= SB.MIN_RUN and i >= 0}
+            per = {}
+            for i in long_ids:
+                per[cl.get(i, "unlinked")] = per.get(cl.get(i, "unlinked"), 0) + 1
+            out[ch]["class_tracks_per_100um2"] = {n: 100 * c / area for n, c in per.items()}
     return out
 
 

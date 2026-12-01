@@ -133,6 +133,32 @@ def walking_of(tid, x, y, k):
 WALK_TEST = os.environ.get("KINESIN_WALK_TEST", "walking")
 
 
+#: each track's class for the class table (`class_table`): a callable ``(tid, x, y, k, err) -> {id: class name}``
+#: (`classes_of`, or `stateclass.classes_with_state`); None: no table
+CLASS_OF = None
+
+
+def classes_of(tid, x, y, k, err):
+    """*Classify tracks*' class of every track, by name (the kinesin preset's timing)."""
+    from smappy.track_classes import CLASSES, classify
+    rows = classify(tid, k, x, y, err, own_frame_s=0.1, exposure_s=0.05)
+    return {int(i): CLASSES[int(c)] for i, c in zip(rows["id"], rows["class"])}
+
+
+def class_table(state, tid, classes):
+    """Localizations by true state (rows: `STATES`, then ``unmatched``) and called class (columns: *Classify
+    tracks*' `CLASSES`, then ``unlinked``) -- whether the molecules end up in the right class, not only the
+    walkers.  ``state`` per localization (-1 unmatched), ``tid`` its track (-1 none), ``classes`` by track id."""
+    from smappy.track_classes import CLASSES
+    cols = list(CLASSES) + ["unlinked"]
+    rows = list(STATES) + ["unmatched"]
+    tab = np.zeros((len(rows), len(cols)), int)
+    called = np.array([classes.get(int(t), "unlinked") if t >= 0 else "unlinked" for t in tid])
+    for i, st in enumerate(state):
+        tab[st if st >= 0 else len(STATES), cols.index(called[i])] += 1
+    return {"rows": rows, "cols": cols, "table": tab.tolist()}
+
+
 def classified_walkers(tid, x, y, k, err):
     """The runs of ``tid`` and the indices of those *Classify tracks* calls walkers (own frames
     100 ms apart, 50 ms exposure, the kinesin preset's)."""
@@ -187,6 +213,11 @@ def score_half(locs, truth, ch, parity, centre, radius_px, h, track_ids=None, fi
         match[rows[ok]] = cand[j[ok]]
     fit_mol = np.where(match >= 0, ts["mol"][np.maximum(match, 0)], -1)
     fit_state = np.where(match >= 0, ts["state"][np.maximum(match, 0)], -1)
+
+    classes = None
+    if CLASS_OF is not None and track_ids is not None:
+        tk = np.asarray(track_ids)[keep]
+        classes = class_table(fit_state, tk, CLASS_OF(tk, x, y, k, g["xy_err_nm"][keep]))
 
     # the truth's walkers and how far each got
     runs = [w for w in walking_runs(ts) if w[2] - w[1] + 1 >= MIN_RUN
@@ -381,6 +412,7 @@ def score_half(locs, truth, ch, parity, centre, radius_px, h, track_ids=None, fi
         "frames": n_frames,
         "walker_stage_by_mol": {int(m): s for m, s in stage.items()},
         "errors": errors,
+        "classes": classes,
     }
 
 

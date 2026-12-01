@@ -80,6 +80,19 @@ def with_state(pw, gate, promote):
     return walkers
 
 
+def classes_with_state(pw, gate, promote):
+    """Every track's class (`score_baseline.classes_of`) with the network's state as gate and promotion
+    (`with_state`): a walker below the gate becomes *unclear*, a promoted track a walker."""
+    def classes(tid, x, y, k, err):
+        base = SB.classes_of(tid, x, y, k, err)
+        r, walk = with_state(pw, gate, promote)(tid, x, y, k, err)
+        walkers = {int(r.ids[j]) for j in walk}
+        out = {i: ("unclear" if c == "walker" else c) for i, c in base.items()}
+        out.update({i: "walker" for i in walkers})
+        return out
+    return classes
+
+
 if __name__ == "__main__":
     from smappy.io.formats import load
     SB.WALK_TEST = "classify"
