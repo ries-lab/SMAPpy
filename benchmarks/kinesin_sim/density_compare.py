@@ -105,6 +105,107 @@ def netfit(name, model0, model1, device="cuda"):
     return _score_both(name, locs, np.asarray(locs["track_id"]) if has_tracks else None, NETFIT_FILTER, tag)
 
 
+def classified(name, tag):
+    """The whole workflow through *Classify tracks* (version 3, `score_baseline.classified_walkers`): each method's
+    own tracks -- Fit moving spots' linker, netfit KD's offsets, netfit KB linked by *Link tracks*' linker with Fit
+    moving spots' settings (300 nm, memory 3, minimum 5) -- every localization of a track counted, the class
+    walker scored against the truth.  -> NAME.TAG.classify.json"""
+    from smappy.io.formats import load
+    SB.WALK_TEST = "classify"
+    locs = load(str(OUT / f"{name}.{tag}.hdf5"))
+    locs = locs[0] if isinstance(locs, tuple) else locs
+    tid = np.asarray(locs["track_id"]) if "track_id" in locs.columns else np.full(len(locs), -1)
+    if not (tid >= 0).any():
+        tid = linked_ids(locs, NETFIT_FILTER)
+    out = SB.score(recipe_of(name), locs, track_ids=tid, filt=NO_FILTER)
+    with open(OUT / f"{name}.{tag}.classify.json", "w") as fh:
+        json.dump(out, fh, indent=1, default=float)
+    print(f"--- {name} {tag}, classified"); print(SB.report(out))
+    return out
+
+
+def linked_ids(locs, filt):
+    """*Link tracks*' linker (300 nm, memory 3, minimum 5) per half and laser parity on the rows passing ``filt``;
+    -1 elsewhere."""
+    from smappy.tracking.link import link_tracks
+    g = {k: np.asarray(locs[k]) for k in ("x_nm", "y_nm", "frame", "xy_err_nm", "sigma_nm", "camera_channel")}
+    ok = (g["xy_err_nm"] <= filt["xy_err_nm"]) & (g["sigma_nm"] <= filt["sigma_nm"])
+    tid = np.full(len(g["x_nm"]), -1)
+    nxt = 0
+    for ch in (0, 1):
+        for parity in (0, 1):
+            rows = np.flatnonzero(ok & (g["camera_channel"] == ch) & (g["frame"] % 2 == parity))
+            if len(rows) < 2:
+                continue
+            t, _ = link_tracks(g["x_nm"][rows], g["y_nm"][rows], g["frame"][rows] // 2, max_jump_nm=300.0, memory=3,
+                               min_length=5)
+            t = np.asarray(t)
+            tid[rows] = np.where(t >= 0, t + nxt, -1)
+            nxt = int(tid.max()) + 1
+    return tid
+
+
+def shuffled_movie(movie, seed=0):
+    """Movie 6 with each laser's frames (even, odd) in a random order among themselves, as a plain TIFF beside the
+    others: the control for a method that links in time.  The camera's metadata are not carried over -- give the
+    fitter the Fusion BT's values (`fms_camera`) and add the ROI's corner back (`compare.ROI`)."""
+    import tifffile
+    out = OUT / f"movie6_shuffled_s{seed}.tif"
+    if out.exists():
+        return out
+    with tifffile.TiffFile(str(movie)) as tf:
+        frames = np.stack([pg.asarray() for pg in tf.pages])
+    idx = np.arange(len(frames))
+    rng = np.random.default_rng(seed)
+    for parity in (0, 1):
+        sel = idx[parity::2]
+        idx[parity::2] = rng.permutation(sel)
+    tifffile.imwrite(str(out), frames[idx])
+    return out
+
+
+def fms_camera(s):
+    """The Fusion BT's values as the camera database gives them for movie 6."""
+    s.camera.conversion, s.camera.offset, s.camera.em_on = 0.24, 100.0, False
+    s.camera.pixelsize_um, s.camera.read_noise_e, s.camera.frame_time_ms = 0.1056, 5.6, 50.0
+    return s
+
+
+def real_fms_own(movie, seed=0):
+    """Fit moving spots' own tracks on movie 6 and on its shuffled control, counted as `real_own` counts netfit's
+    (`own_counts`, the walking test or *Classify tracks* by ``KINESIN_WALK_TEST``)."""
+    from smappy.io.formats import load, save
+    from smappy.plugins import Context
+    from smappy.plugins.fit_tracks import FitTracks
+    out = {}
+    for label, path in (("movie", Path(movie)), ("shuffled", shuffled_movie(movie, seed))):
+        cache = OUT / f"real_own.{label}.fms.hdf5"
+        if cache.exists():
+            locs = load(str(cache)); locs = locs[0] if isinstance(locs, tuple) else locs
+        else:
+            s = FitTracks.Settings()
+            s.source.path = str(path)
+            s.channels.split = "two channels"
+            s.channels.layout, s.channels.main_channel = "right-left mirrored", "left"
+            s.excitation.mode = "auto"
+            s.beads.source = "none"
+            s.output.save = False
+            if label == "shuffled":
+                fms_camera(s)
+            locs = FitTracks().run(Context(), s).locs
+            if label == "shuffled":                       # a plain TIFF has no ROI: put the chip's corner back
+                locs.columns["x_nm"] = np.asarray(locs["x_nm"]) + compare.ROI[0] * compare.PX
+                locs.columns["y_nm"] = np.asarray(locs["y_nm"]) + compare.ROI[1] * compare.PX
+            save(locs, str(cache))
+        out[label] = own_counts(locs)
+    with open(OUT / f"real_own.fms.{SB.WALK_TEST}.json", "w") as fh:
+        json.dump(out, fh, indent=1, default=float)
+    for ch in (0, 1):
+        print(f"real, Fit moving spots' own tracks ({SB.WALK_TEST}), half {ch}: {out['movie'][ch]['walkers_per_100um2']:.1f}"
+              f" walkers per 100 um2, shuffled {out['shuffled'][ch]['walkers_per_100um2']:.1f}")
+    return out
+
+
 def real(movie, model0=None, model1=None, device="cuda"):
     """Movie 6 counted as RESULTS.md counts it (`compare.real_stats`: walkers per 100 um^2 in the lit discs, and
     the same with the frames shuffled): netfit's localizations with its filter, or Fit moving spots' without
@@ -167,7 +268,10 @@ def own_counts(locs):
         parity = (0 if left_even else 1) if ch == 0 else (1 if left_even else 0)
         inside = np.hypot(x / compare.PX - compare.ROI[0] - cx, y / compare.PX - compare.ROI[1] - cy) <= r
         sel = (c == ch) & (f % 2 == parity) & inside
-        runs, walk = SB.walking_of(tid[sel], x[sel], y[sel], f[sel] // 2)
+        if SB.WALK_TEST == "classify":
+            runs, walk = SB.classified_walkers(tid[sel], x[sel], y[sel], f[sel] // 2, np.asarray(locs["xy_err_nm"])[sel])
+        else:
+            runs, walk = SB.walking_of(tid[sel], x[sel], y[sel], f[sel] // 2)
         area = np.pi * (r * compare.PX / 1000) ** 2
         out[ch] = {"walkers_per_100um2": 100 * len(walk) / area, "walkers": len(walk),
                    "tracks": int((np.asarray(runs.n) >= SB.MIN_RUN).sum()), "localizations": int(sel.sum())}
@@ -275,6 +379,23 @@ if __name__ == "__main__":
         baseline(sys.argv[2])
     elif cmd == "netfit":
         netfit(sys.argv[2], sys.argv[3], sys.argv[4])
+    elif cmd == "classify":
+        for tag in sys.argv[3:]:
+            classified(sys.argv[2], tag)
+    elif cmd == "real_fms_own":
+        real_fms_own(sys.argv[2])
+    elif cmd == "recount":                    # saved real_own tables counted again (KINESIN_WALK_TEST)
+        from smappy.io.formats import load
+        res = {}
+        for name in sys.argv[2:]:
+            for label in ("movie", "shuffled"):
+                locs = load(str(OUT / f"real_own.{label}.{name}.hdf5")); locs = locs[0] if isinstance(locs, tuple) else locs
+                if not (np.asarray(locs["track_id"]) >= 0).any():
+                    locs.columns["track_id"] = linked_ids(locs, NETFIT_FILTER)
+                res[f"{name}.{label}"] = own_counts(locs)
+                print(name, label, {ch: round(v["walkers_per_100um2"], 1) for ch, v in res[f"{name}.{label}"].items()})
+        with open(OUT / f"real_own.recount.{SB.WALK_TEST}.json", "w") as fh:
+            json.dump(res, fh, indent=1, default=float)
     elif cmd == "real_own":
         real_own(sys.argv[2], sys.argv[3], sys.argv[4])
     elif cmd == "real":

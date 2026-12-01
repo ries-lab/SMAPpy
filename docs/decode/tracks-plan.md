@@ -581,3 +581,40 @@ The chance walkers are short (median 7): from L >= 10 the GFP control falls to 2
 the ratio 1.8 -> 4.2 (far-red 4 -> 12); netfit still finds ~2.8 / 3 times Fit moving spots' count.  Open: a
 shuffled control for Fit moving spots' own tracks, *Classify tracks* on both, and the length cut scored against the
 truth on the simulations.
+
+### The whole workflow through *Classify tracks* (experiment 1, 2026-12-01 afternoon)
+
+Jonas: what counts is the entire workflow -- the fitter's localizations and outputs, a linker that uses them, and
+*Classify tracks* classifying again; which parts sit in the linker and which in the classifier is ours to choose,
+and the classifier may grow to join, split, and take localizations from other tracks at crossings.  Experiment 1:
+each method's own tracks through *Classify tracks* version 3 (`density_compare.py classify`, `score_baseline`'s
+``KINESIN_WALK_TEST=classify``) -- Fit moving spots' linker; netfit KB linked by *Link tracks*' linker with Fit moving
+spots' settings; netfit KD's offset tracks -- the class walker scored against the truth:
+
+
+* **GFP: netfit KD finds 2.4 / 2.9 / 5 times Fit moving spots' walkers at equal or better precision** (0.52 / 0.41 /
+  0.21 against 0.22 / 0.14 / 0.04).  The classifier costs Fit moving spots more than netfit (its own-track recall
+  0.35 -> 0.22 at x1, netfit KD's 0.61 -> 0.52) and raises both precisions to ~0.5 at x1.
+* **Far-red: netfit KD finds twice the walkers at lower precision** (0.55 / 0.43 / 0.24 at 0.40 / 0.38 / 0.28,
+  against 0.29 / 0.20 / 0.07 at 0.64 / 0.54 / 0.30): its offset tracks hand the classifier more false walkers.
+  netfit KB with *Link tracks* matches Fit moving spots at x2 and beats it at x4.
+
+**Movie 6**, each method's own tracks through *Classify tracks*, Fit moving spots now with its own control (the
+movie with each laser's frames shuffled, `shuffled_movie`, `real_fms_own`), walkers per 100 um^2 (shuffled):
+
+| | GFP, L >= 5 | GFP, L >= 15 | far-red, L >= 5 | far-red, L >= 15 |
+|---|---|---|---|---|
+| Fit moving spots | 29.8 (1.5) | 14.1 (0.5) | 14.3 (0.0) | 6.1 (0.0) |
+| netfit KD | 127.5 (68.8) | 58.0 (14.2) | 55.3 (8.1) | 31.1 (2.2) |
+
+(`real_classified_lengths.py`; the walking test alone gave Fit moving spots 69.2 (23.5) and 27.9 (1.4).)  Above
+chance netfit has ~59 against ~28 in GFP and ~47 against ~14 in far-red, but **its GFP chance count stays high
+through the classifier and is long** (52.9 at L >= 10): Fit moving spots works on the dynamic layer, where the
+running median takes out the stuck molecules and the static background, while netfit localizes everything --
+2.5 times the localizations in GFP -- and the offsets chain chance neighbours through that crowd into long walks.
+
+**What it asks of the linker and the classifier** (next): (a) netfit's own motion state and the static spots used --
+still localizations kept out of walker linking, or a static layer as Fit moving spots has (netfit on the dynamic
+layer, or its still molecules as their own layer); (b) the classifier's thresholds for netfit's tracks, matched on
+the simulations where precision is known; (c) the classifier taking a share of the joining (regluing pieces,
+cutting at implausible class changes) and of the crossings (a localization shared by two tracks).
