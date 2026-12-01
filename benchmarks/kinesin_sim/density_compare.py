@@ -292,7 +292,8 @@ def netfit_locs(path, model0, model1, device="cuda", origin=(0, 0), shuffle=None
     halves = [photons[:, :, :W], photons[:, :, W:]]
     own, _ = own_frames(brightness(halves))
     cols = {k: [] for k in ("x_nm", "y_nm", "frame", "xy_err_nm", "logl_rel", "sigma_nm", "camera_channel",
-                            "photons", "background", "prob", "track_id")}
+                            "photons", "background", "prob", "track_id", "own_index", "off_dx_px", "off_dy_px",
+                            "off_sx_px", "off_sy_px", "p_still", "p_walk", "p_diff")}
     next_id = 0
     for ch, model in enumerate((model0, model1)):
         p = Predictor(model, device)
@@ -310,7 +311,19 @@ def netfit_locs(path, model0, model1, device="cuda", origin=(0, 0), shuffle=None
         rec = record_of_file(ts.calibration)
         sigma = z + (rec["sigma_ref_nm"] if rec else 0.0)
         err = np.hypot(np.asarray(out["x_err_pix"]), np.asarray(out["y_err_pix"])) / np.sqrt(2) * compare.PX
-        tid = _offset_tracks(p, halves[ch][frames[order]], out, f_own) if p.model.layout.track_off else None
+        if p.model.layout.track_off:
+            off, sig, state = _cues(p, halves[ch][frames[order]], out)
+            xy = np.c_[np.asarray(out["x_pix"]), np.asarray(out["y_pix"])]
+            tid = link_offsets(np.asarray(out["frame"], int), xy, off, sig)
+        else:
+            tid, off, sig = None, np.full((len(x_px), 2), np.nan), np.full((len(x_px), 2), np.nan)
+            state = np.full((len(x_px), 3), np.nan)
+        if state.shape[1] < 3:
+            state = np.full((len(x_px), 3), np.nan)
+        cols["own_index"].append(np.asarray(out["frame"], int))
+        cols["off_dx_px"].append(off[:, 0]); cols["off_dy_px"].append(off[:, 1])
+        cols["off_sx_px"].append(sig[:, 0]); cols["off_sy_px"].append(sig[:, 1])
+        cols["p_still"].append(state[:, 0]); cols["p_walk"].append(state[:, 1]); cols["p_diff"].append(state[:, 2])
         cols["x_nm"].append((x_px + (W if ch == 1 else 0) + origin[0]) * compare.PX)
         cols["y_nm"].append((y_px + origin[1]) * compare.PX)
         cols["frame"].append(np.asarray(frames)[f_own])
@@ -327,36 +340,48 @@ def netfit_locs(path, model0, model1, device="cuda", origin=(0, 0), shuffle=None
     return Localizations({k: np.concatenate(v) for k, v in cols.items()})
 
 
-def _offset_tracks(p, frames, out, f_own, gate=3.0):
-    """Link each own frame's detections to the previous own frame's by the predicted offset to t - 1, one to one
-    within ``gate`` of its sigmas (`movie_eval.link`'s gated mode), as tracks: ids per detection, -1 unlinked
-    singletons dropped to -1."""
+def _cues(p, frames, out):
+    """Each detection's track outputs at its cell: offsets to t - 1 (dx, dy, pixels), their sigmas, and the motion
+    state's probabilities (still, walking, diffusing) where the model has them -- the network run once more over
+    ``frames``, keeping its raw maps."""
     import torch
-    from scipy.optimize import linear_sum_assignment
     lay = p.model.layout
     k = p.window
-    # the offsets at each detection's cell: run the network once more, keeping the raw maps
     x = torch.as_tensor(frames)
     r0, c0, hh, ww = p.crop(*frames.shape[-2:])
     x = (x[..., r0:r0 + hh, c0:c0 + ww] - p.scaling.input_offset) / p.scaling.input_scale
     n = len(frames) - 2 * k
-    off, sig = np.zeros((len(f_own), 2)), np.ones((len(f_own), 2))
+    fo = np.asarray(out["frame"], int)
+    off, sig = np.zeros((len(fo), 2)), np.ones((len(fo), 2))
+    S = lay.track_state
+    state = np.full((len(fo), max(S, 1)), np.nan)
     col = np.clip(np.round(np.asarray(out["x_pix"]) - c0).astype(int), 0, ww - 1)
     row = np.clip(np.round(np.asarray(out["y_pix"]) - r0).astype(int), 0, hh - 1)
-    fo = np.asarray(out["frame"], int)
     with torch.no_grad():
         for a in range(0, n, 16):
             b = min(a + 16, n)
             y = p.model(x[a:b + 2 * k][None].to(p.device), b - a).cpu().numpy()
             sel = (fo >= a) & (fo < b)
-            ii = fo[sel] - a
-            off[sel] = np.stack([y[ii, lay.trk, row[sel], col[sel]], y[ii, lay.trk + 1, row[sel], col[sel]]], 1)
-            sig[sel] = np.stack([y[ii, lay.trk + 4, row[sel], col[sel]], y[ii, lay.trk + 5, row[sel], col[sel]]], 1)
-    xy = np.c_[np.asarray(out["x_pix"]), np.asarray(out["y_pix"])]
+            ii, rr, cc = fo[sel] - a, row[sel], col[sel]
+            off[sel] = np.stack([y[ii, lay.trk, rr, cc], y[ii, lay.trk + 1, rr, cc]], 1)
+            sig[sel] = np.stack([y[ii, lay.trk + 4, rr, cc], y[ii, lay.trk + 5, rr, cc]], 1)
+            if S:
+                logits = np.stack([y[ii, lay.trk_state + s, rr, cc] for s in range(S)], 1)
+                e = np.exp(logits - logits.max(1, keepdims=True))
+                state[sel] = e / e.sum(1, keepdims=True)
+    return off, sig, state
+
+
+def link_offsets(fo, xy, off, sig, use=None, gate=3.0):
+    """Each own frame's detections linked to the previous own frame's by the predicted offset to t - 1, one to one
+    within ``gate`` of its sigmas (`movie_eval.link`'s gated mode); ``use`` (bool per detection) the ones linked at
+    all, the rest -1.  Track ids, singletons -1."""
+    from scipy.optimize import linear_sum_assignment
+    use = np.ones(len(fo), bool) if use is None else np.asarray(use, bool)
     tid = np.arange(len(fo))
-    by = {f: np.flatnonzero(fo == f) for f in np.unique(fo)}
+    by = {f: np.flatnonzero((fo == f) & use) for f in np.unique(fo[use])}
     for f in sorted(by):
-        if f - 1 not in by:
+        if f - 1 not in by or not len(by[f - 1]):
             continue
         a, b = by[f], by[f - 1]
         guess = xy[a] + off[a]
@@ -367,8 +392,30 @@ def _offset_tracks(p, frames, out, f_own, gate=3.0):
         for u, v in zip(i, j):
             if c[u, v] < 1e6:
                 tid[a[u]] = tid[b[v]]
+    tid = np.where(use, tid, -1)
     _, inv, counts = np.unique(tid, return_inverse=True, return_counts=True)
-    return np.where(counts[inv] >= 2, inv, -1)
+    return np.where((counts[inv] >= 2) & use, inv, -1)
+
+
+def relinked(locs, max_still=None):
+    """``locs`` (with the cue columns of `netfit_locs`) linked again by `link_offsets`, per half: with ``max_still``
+    the localizations whose still probability exceeds it left out of the linking (track -1) -- a stuck molecule or a
+    pause is never chained into a walk."""
+    g = {k: np.asarray(locs[k]) for k in ("x_nm", "y_nm", "camera_channel", "own_index", "off_dx_px", "off_dy_px",
+                                          "off_sx_px", "off_sy_px", "p_still")}
+    tid = np.full(len(g["x_nm"]), -1)
+    nxt = 0
+    for ch in (0, 1):
+        rows = np.flatnonzero(g["camera_channel"] == ch)
+        use = np.ones(len(rows), bool) if max_still is None else ~(g["p_still"][rows] > max_still)
+        t = link_offsets(g["own_index"][rows].astype(int), np.c_[g["x_nm"][rows], g["y_nm"][rows]] / compare.PX,
+                         np.c_[g["off_dx_px"][rows], g["off_dy_px"][rows]], np.c_[g["off_sx_px"][rows], g["off_sy_px"][rows]],
+                         use)
+        tid[rows] = np.where(t >= 0, t + nxt, -1)
+        nxt = int(tid.max()) + 1 if (tid >= 0).any() else nxt
+    out = type(locs)({k: np.asarray(locs[k]) for k in locs.columns})
+    out.columns["track_id"] = tid
+    return out
 
 
 if __name__ == "__main__":
@@ -396,6 +443,28 @@ if __name__ == "__main__":
                 print(name, label, {ch: round(v["walkers_per_100um2"], 1) for ch, v in res[f"{name}.{label}"].items()})
         with open(OUT / f"real_own.recount.{SB.WALK_TEST}.json", "w") as fh:
             json.dump(res, fh, indent=1, default=float)
+    elif cmd == "still":                      # relink without still localizations, classify, score: NAME TAG TAU ...
+        from smappy.io.formats import load, save
+        SB.WALK_TEST = "classify"
+        name, tag = sys.argv[2], sys.argv[3]
+        for tau in sys.argv[4:]:
+            if name == "real":
+                res = {}
+                for label in ("movie", "shuffled"):
+                    locs = load(str(OUT / f"real_own.{label}.{tag}.hdf5")); locs = locs[0] if isinstance(locs, tuple) else locs
+                    res[label] = own_counts(relinked(locs, float(tau)))
+                print(f"real {tag} still <= {tau}:", {ch: f"{res['movie'][ch]['walkers_per_100um2']:.1f} "
+                      f"({res['shuffled'][ch]['walkers_per_100um2']:.1f})" for ch in (0, 1)})
+                with open(OUT / f"real_own.{tag}.still{tau}.json", "w") as fh:
+                    json.dump(res, fh, indent=1, default=float)
+            else:
+                locs = load(str(OUT / f"{name}.{tag}.hdf5")); locs = locs[0] if isinstance(locs, tuple) else locs
+                rl = relinked(locs, float(tau))
+                s = SB.score(recipe_of(name), rl, track_ids=np.asarray(rl["track_id"]), filt=NO_FILTER)
+                with open(OUT / f"{name}.{tag}_still{tau}.classify.json", "w") as fh:
+                    json.dump(s, fh, indent=1, default=float)
+                print(f"{name} {tag} still <= {tau}:", {ch: f"{s[ch]['recall_in_focus']:.2f} / {s[ch]['precision']:.2f}"
+                      for ch in s})
     elif cmd == "real_own":
         real_own(sys.argv[2], sys.argv[3], sys.argv[4])
     elif cmd == "real":

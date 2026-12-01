@@ -629,3 +629,13 @@ still localizations kept out of walker linking, or a static layer as Fit moving 
 layer, or its still molecules as their own layer); (b) the classifier's thresholds for netfit's tracks, matched on
 the simulations where precision is known; (c) the classifier taking a share of the joining (regluing pieces,
 cutting at implausible class changes) and of the crossings (a localization shared by two tracks).
+
+**Static context for netfit** (Jonas: give it the moving and static layers, or let it learn them?).  It has seen
+the raw frames only.  It should learn what it can, but it reads 7 own frames (0.7 s) where Fit moving spots' static
+layer is a median of +-40 own frames (~8 s); within 0.7 s a stuck molecule, a paused walker, a slow walker and a
+static patch of autofluorescence look alike.  Three ways, cheapest first: (1) use the motion state it predicts
+(still right for 98 %) -- still localizations kept out of walker linking (`density_compare.relinked`, ``max_still``),
+no training; (2) the static layer as one more input map, as the field's u, v maps go in (`network`'s ``aux``),
+drawn in training as background + the still molecules' spots with the noise a median of N frames leaves; (3) a
+memory over the whole movie -- the ConvGRU streamed with its state carried -- so the network builds the static
+picture itself (the "learn it" way; long training movies).  (1) is being tried first.
