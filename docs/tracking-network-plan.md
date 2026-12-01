@@ -160,8 +160,7 @@ the tracks its localizations are spread over and the largest share in one):
   their blinking; to be read from the truth before the integration (a stuck dimer's two dyes, detachment, or
   neighbours).
 
-**Still to come**: the pruned retraining (KC0, KC1, queued after the static-layer session's KS models), the static
-input's result, movies 1 - 7.
+**Still to come**: movies 1 - 7; the pruned retraining's second seed (below).
 
 **Soft layers tried and dropped** (Jonas: still and diffusing have no boundary -- a stuck molecule is confined
 diffusion below the precision -- so only directed against not directed should steer the linking; still against
@@ -207,3 +206,43 @@ against KD0's 0.55 / 0.82, 0.41 / 0.74, 0.23 / 0.70; movie 6 GFP 55.3 (0.0) agai
 static input cut movie 6's GFP chance walkers 18.7 -> 2.8; with the network's state in the classifier that is
 already ~0, and the static input then only costs walkers.  **Decision: no static input for these movies**; the
 motion state does the static layer's job.
+
+**Judged by the classes, not the walkers alone** (Jonas: the proportions of walking, stuck and diffusing matter more
+than the lateral error).  `classshare.py`: for every true state, the share of its localizations that *Classify
+tracks* puts in each class (`score_baseline.class_table`); on movie 6 each class's share beside the shuffled
+control.  And the ceiling: the same localizations on perfect links, each molecule's matches cut at gaps of more than
+2 own frames (`score_baseline.oracle_ids`), classified as they are.  The right class's share, x1 / x2 / x4:
+
+| true state → class | half | netfit, perfect links | netfit, the workflow | FMS, perfect links | FMS, its own |
+|---|---|---|---|---|---|
+| walking → walker | GFP | 0.54 / 0.45 / 0.27 | 0.34 / 0.28 / 0.19 | 0.30 / 0.18 / 0.04 | 0.38 / 0.33 / 0.19 |
+| | far-red | 0.60 / 0.51 / 0.30 | 0.23 / 0.20 / 0.15 | 0.36 / 0.32 / 0.13 | 0.56 / 0.48 / 0.28 |
+| stuck → stopped | GFP | 0.63 / 0.56 / 0.47 | 0.51 / 0.46 / 0.40 | 0.07 / 0.03 / 0.01 | 0.34 / 0.24 / 0.15 |
+| | far-red | 0.73 / 0.68 / 0.56 | 0.72 / 0.63 / 0.54 | 0.07 / 0.02 / 0.02 | 0.30 / 0.22 / 0.23 |
+| diffusing → diffusing | GFP | 0.32 / 0.27 / 0.19 | 0.15 / 0.12 / 0.10 | 0.25 / 0.15 / 0.05 | 0.42 / 0.40 / 0.37 |
+| | far-red | 0.15 / 0.14 / 0.11 | 0.06 / 0.06 / 0.05 | 0.22 / 0.16 / 0.09 | 0.32 / 0.34 / 0.31 |
+
+(*stuck* is 0 throughout: *Classify tracks* calls a track stuck only when told it is the static layer's; the
+network's still layer will be passed as ``static`` in the plugin, as *Fit moving spots*' static layer is.)
+
+* **The network finds 3 times the localizations** of every kind (true walking at x1: 13847 against 4906), so a share
+  covers far more molecules: at x1 the workflow puts 4700 walking localizations in walker tracks, *Fit moving spots*
+  1900.
+* **Stuck molecules are at the ceiling**; *Fit moving spots* calls 16 - 24 % of theirs diffusing and 6 - 11 % of
+  stuck and diffusing walker; the workflow 0 - 4 % and 0 - 2 %.
+* **Diffusers are short in the truth**, not only in the links: on perfect links 43 - 65 % of their localizations are
+  still in short tracks -- passages through focus.  The workflow reaches half the ceiling (GFP), 40 % (far-red).
+  *Fit moving spots*' 31 - 42 % is above its own ceiling: chains of several molecules called diffusing.  It is not a
+  target.
+* **Walkers reach 60 % of the ceiling (GFP), 40 - 50 % (far-red)**: the rest is in short pieces (0.43 against 0.31 at
+  x1).  The gate and the memory of 1 trade them for precision; *together, memory 2* reaches 0.40 / 0.35 at x1 at
+  walker precision 0.74 / 0.57 against 0.81 / 0.70.  That is where linking can still gain.
+* **No linking variant keeps diffusers whole** (layers memory 3, together memory 1 or 2: 0.13 - 0.17 at x1, GFP).
+  Even perfect links leave the classifier calling 9 - 20 % of diffusers stopped: slow diffusion and confinement are
+  not told apart (Jonas: no boundary).
+
+**The pruned outputs (KC: offsets and state only)** score as KD on the test set (J 0.851 / 0.798 against 0.845 /
+0.791) and in every row of the class table within 0.03.  Walkers through the workflow: far-red as KD or better
+(0.42 / 0.70 against 0.37 / 0.70 at x1; movie 6 29.3 (0.0) against 26.2 (0.0)), GFP mixed (0.49 / 0.82 against
+0.56 / 0.81 at x1, more precision at x2 and x4; movie 6 70.0 (0.0) against 80.1 (0.5)).  A second seed of each GFP
+model (KC0_s1, KD0_s1, training) tells whether that is the seed.

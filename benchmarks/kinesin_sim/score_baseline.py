@@ -145,6 +145,25 @@ def classes_of(tid, x, y, k, err):
     return {int(i): CLASSES[int(c)] for i, c in zip(rows["id"], rows["class"])}
 
 
+#: the class table on perfect links (`oracle_ids`) instead of the tracks given: the ceiling linking can reach
+ORACLE = False
+#: the longest gap, own frames, a perfect link bridges
+ORACLE_GAP = 2
+
+
+def oracle_ids(mol, k):
+    """Tracks from the truth: each molecule's matched localizations, cut where it was not found for more than
+    `ORACLE_GAP` own frames; -1 where unmatched."""
+    tid = np.full(len(mol), -1, np.int64)
+    ok = np.flatnonzero(mol >= 0)
+    o = ok[np.lexsort((k[ok], mol[ok]))]
+    if not len(o):
+        return tid
+    new = np.r_[True, (mol[o][1:] != mol[o][:-1]) | (np.diff(k[o]) > ORACLE_GAP)]
+    tid[o] = np.cumsum(new) - 1
+    return tid
+
+
 def class_table(state, tid, classes):
     """Localizations by true state (rows: `STATES`, then ``unmatched``) and called class (columns: *Classify
     tracks*' `CLASSES`, then ``unlinked``) -- whether the molecules end up in the right class, not only the
@@ -216,7 +235,7 @@ def score_half(locs, truth, ch, parity, centre, radius_px, h, track_ids=None, fi
 
     classes = None
     if CLASS_OF is not None and track_ids is not None:
-        tk = np.asarray(track_ids)[keep]
+        tk = oracle_ids(fit_mol, k) if ORACLE else np.asarray(track_ids)[keep]
         classes = class_table(fit_state, tk, CLASS_OF(tk, x, y, k, g["xy_err_nm"][keep]))
 
     # the truth's walkers and how far each got
