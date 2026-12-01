@@ -906,14 +906,14 @@ class PluginPanel(QWidget):
         self._worker.stopped.connect(self._on_stopped)
         for sig in (self._worker.done, self._worker.failed, self._worker.stopped):
             sig.connect(self._thread.quit)
-        if stop is not None:
+        if job != "follow":
             # said in the control window's status bar too (`gui.activity`):
             # this panel may be folded or on another tab.  Ended when the
-            # thread is, whichever way the run ended.
-            from .activity import activity
-            key = ("run", id(self._thread))
-            activity().begin(key, self._runner.name)
-            self._thread.finished.connect(lambda key=key: activity().end(key))
+            # thread is, whichever way the run ended.  A Preview too (a
+            # fitter's takes seconds), but not a follow-ROI step, many a second
+            from .activity import while_running
+            while_running(self._thread, self._runner.name
+                          + (": preview" if job == "preview" else ""))
         self._thread.start()
         return True
 

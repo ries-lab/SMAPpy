@@ -9,8 +9,10 @@ carries one indicator for all of them: a turning arc and the task's name on
 the palette's highlight, with a clock.  It is there only while something
 runs, so its appearing is the signal.
 
-Previews and follow-ROI steps do not register: they are over in a moment and
-an indicator flashing on every drag is noise.
+A Preview registers (a fitter's takes seconds); follow-ROI steps do not:
+they are over in a moment and an indicator flashing on every drag is noise.
+Nor does what runs in a process of its own and blocks nothing here -- a
+batch, a DECODE training on its host: their windows have their own clocks.
 """
 
 from __future__ import annotations
@@ -55,6 +57,13 @@ def activity() -> Activity:
     if _ACTIVITY is None:
         _ACTIVITY = Activity()
     return _ACTIVITY
+
+
+def while_running(thread, name: str) -> None:
+    """Shown from now until ``thread`` (a QThread) finishes, however it ends."""
+    key = ("thread", id(thread))
+    activity().begin(key, name)
+    thread.finished.connect(lambda key=key: activity().end(key))
 
 
 def _clock(seconds: int) -> str:

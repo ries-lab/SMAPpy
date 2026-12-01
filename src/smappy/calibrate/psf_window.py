@@ -114,6 +114,11 @@ def _chosen(box):
     return box.isChecked() if isinstance(box, QCheckBox) else box.currentText()
 
 
+# what the control window's running mark calls each job of this window's
+PSF_WORK = {"detected": "PSF calibration: detect", "result": "PSF calibration",
+            "halves": "PSF calibration: halves"}
+
+
 class _Worker(QObject):
     done = Signal(str, object)
     progress = Signal(object)
@@ -1083,6 +1088,8 @@ class PSFCalibrationWindow(QMainWindow):
         self._worker.progress.connect(self._progress)
         self._worker.done.connect(self._finished)
         self._worker.done.connect(self._thread.quit)
+        from ..gui.activity import while_running   # the control window's running mark
+        while_running(self._thread, PSF_WORK.get(kind, "PSF calibration"))
         self._thread.start()
 
     def _progress(self, entry) -> None:
@@ -1656,6 +1663,9 @@ class PSFCalibrationWindow(QMainWindow):
         process.readyReadStandardOutput.connect(self._installer_output)
         process.finished.connect(self._installer_finished)
         self._installer = process
+        from ..gui.activity import activity
+        activity().begin(("install", id(process)), "installing PyTorch")
+        process.finished.connect(lambda *_a, key=("install", id(process)): activity().end(key))
         self.install_button.setText("Stop installing")
         self.status_bar.showMessage("installing " + torch_install.described() + "...")
         process.start(program, arguments)

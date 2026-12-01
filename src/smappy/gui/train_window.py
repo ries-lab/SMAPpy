@@ -153,6 +153,11 @@ def _where_choices():
     return [("here", "this computer")] + [(h.name, h.name) for h in jobs.hosts()]
 
 
+# what the control window's running mark calls the jobs that compute here
+LOCAL_WORK = {"prefit": "DECODE: prefit", "simulated": "DECODE: simulating frames",
+              "try": "DECODE: trying the model"}
+
+
 @dataclass
 class TwoChannelPrepare:
     """A two-channel calibration's training (docs/decode/gui-plan.md, step 4): shown for one alone."""
@@ -1785,6 +1790,11 @@ class TrainWindow(QWidget):
         self._worker.progress.connect(lambda entry: self.status_bar.showMessage(entry.get("message", "")))
         self._worker.done.connect(self._finished)
         self._worker.done.connect(self._thread.quit)
+        if kind in LOCAL_WORK:
+            # the control window's running mark, for what computes here; the training
+            # itself is a process of its own, often on another machine, and blocks nothing
+            from .activity import while_running
+            while_running(self._thread, LOCAL_WORK[kind])
         self._thread.start()
 
     def _finished(self, kind: str, value) -> None:
