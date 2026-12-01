@@ -1,0 +1,149 @@
+{
+ "protocol": "benchmarks/kinesin_sim/blind_netfit.py, seed 1: 10 netfit-only, 3 both, 3 Fit-moving-spots-only GFP walkers of movie 6 (Classify tracks; netfit KD offset tracks, still <= 0.4), kymograph and position along the line, called blind by Jonas 2026-12-01; W walker, P walker with a pause, S stuck, D diffusing, N nothing clear, ? unsure",
+ "panels": {
+  "1": {
+   "found by": "netfit only",
+   "localizations": 45,
+   "first_frame": 24,
+   "last_frame": 112,
+   "x_px": 106.3301388210721,
+   "y_px": 138.0467366536458,
+   "call": "P"
+  },
+  "2": {
+   "found by": "netfit only",
+   "localizations": 21,
+   "first_frame": 60,
+   "last_frame": 100,
+   "x_px": 148.5437651134673,
+   "y_px": 181.52299935477117,
+   "call": "W"
+  },
+  "3": {
+   "found by": "netfit only",
+   "localizations": 12,
+   "first_frame": 44,
+   "last_frame": 66,
+   "x_px": 170.2630615234375,
+   "y_px": 247.96724446614584,
+   "call": "W"
+  },
+  "4": {
+   "found by": "netfit only",
+   "localizations": 12,
+   "first_frame": 186,
+   "last_frame": 208,
+   "x_px": 80.87826220194498,
+   "y_px": 106.57436625162758,
+   "call": "W"
+  },
+  "5": {
+   "found by": "Fit moving spots only",
+   "localizations": 8,
+   "first_frame": 98,
+   "last_frame": 120,
+   "x_px": 96.70768391002309,
+   "y_px": 147.1857417713512,
+   "call": "?"
+  },
+  "6": {
+   "found by": "netfit only",
+   "localizations": 16,
+   "first_frame": 6,
+   "last_frame": 36,
+   "x_px": 145.61851978302002,
+   "y_px": 164.04256534576413,
+   "call": "W"
+  },
+  "7": {
+   "found by": "netfit only",
+   "localizations": 9,
+   "first_frame": 208,
+   "last_frame": 224,
+   "x_px": 106.75668334960936,
+   "y_px": 80.55613030327689,
+   "call": "W"
+  },
+  "8": {
+   "found by": "netfit only",
+   "localizations": 10,
+   "first_frame": 254,
+   "last_frame": 272,
+   "x_px": 77.90300521850587,
+   "y_px": 130.53436355590813,
+   "call": "? (walk, but strange curve and changing speed; maybe mislinked static ones)"
+  },
+  "9": {
+   "found by": "Fit moving spots only",
+   "localizations": 31,
+   "first_frame": 140,
+   "last_frame": 212,
+   "x_px": 173.62088707768208,
+   "y_px": 189.39062929572944,
+   "call": "P (might be mislinked at the beginning; crowded; unclear or mislinked at the end)"
+  },
+  "10": {
+   "found by": "both",
+   "localizations": 12,
+   "first_frame": 12,
+   "last_frame": 34,
+   "x_px": 129.93743387858078,
+   "y_px": 93.17218907674152,
+   "call": "W"
+  },
+  "11": {
+   "found by": "netfit only",
+   "localizations": 9,
+   "first_frame": 112,
+   "last_frame": 128,
+   "x_px": 98.54969872368704,
+   "y_px": 136.53420681423611,
+   "call": "?"
+  },
+  "12": {
+   "found by": "netfit only",
+   "localizations": 23,
+   "first_frame": 102,
+   "last_frame": 146,
+   "x_px": 75.62302465024203,
+   "y_px": 123.8548852671747,
+   "call": "W (probably a short mislink towards the end, or a gap, or two stitched)"
+  },
+  "13": {
+   "found by": "both",
+   "localizations": 19,
+   "first_frame": 248,
+   "last_frame": 284,
+   "x_px": 80.6666038914731,
+   "y_px": 121.32307675010277,
+   "call": "P"
+  },
+  "14": {
+   "found by": "both",
+   "localizations": 12,
+   "first_frame": 216,
+   "last_frame": 238,
+   "x_px": 122.2180767059326,
+   "y_px": 154.3642400105794,
+   "call": "W"
+  },
+  "15": {
+   "found by": "Fit moving spots only",
+   "localizations": 11,
+   "first_frame": 218,
+   "last_frame": 248,
+   "x_px": 222.42601967383354,
+   "y_px": 192.30032760578086,
+   "call": "?"
+  },
+  "16": {
+   "found by": "netfit only",
+   "localizations": 11,
+   "first_frame": 258,
+   "last_frame": 278,
+   "x_px": 57.42909864945845,
+   "y_px": 86.66771004416724,
+   "call": "W"
+  }
+ }
+}

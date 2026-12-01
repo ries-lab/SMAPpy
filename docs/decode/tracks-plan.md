@@ -659,3 +659,24 @@ far-red, against Fit moving spots' 29.8 (1.5) | 14.3 (0.0).  Above chance ~62 ag
 treat the two alike: shuffled frames make every spot jump, so few of netfit's read still and the cut removes little,
 while Fit moving spots' running median loses most spots on a shuffled movie.  To settle by eye (kymographs of the
 walkers netfit alone finds in GFP) or with the static layer as an input (2).
+
+**Movie 6 by eye** (Jonas, 2026-12-01; `blind_netfit.py`, key and calls in `blind_netfit_movie6.json`): 16 GFP
+walkers as *Classify tracks* calls them -- 10 only netfit finds (KD, offset tracks, still <= 0.4; a pool of 467),
+3 both find (112), 3 only Fit moving spots finds (94) -- shuffled, each a kymograph along its line without fits
+beside the track's position along the line against time:
+
+| found by | n | calls | walkers (W, P) | unsure | not walkers |
+|---|---|---|---|---|---|
+| netfit only | 10 | P W W W W W ? ? W W | 8 | 2 | 0 |
+| both | 3 | W P W | 3 | 0 | 0 |
+| Fit moving spots only | 3 | ? P ? | 1 | 2 | 0 |
+
+* **The walkers only netfit finds are walkers** -- 8 of 10, none called something else -- so the high GFP count in
+  the shuffled control overstates netfit's chance walkers: the control is not fair to it (on a shuffled movie every
+  spot jumps, few read still, and the offsets chain them), where Fit moving spots' running median loses most spots.
+  With a pool of 467 netfit-only against 94 Fit-moving-spots-only, netfit finds several times the real GFP walkers.
+* Jonas's remarks point at the linker and the classifier, not the localizations: #8 a walk with a strange curve and
+  changing speed, perhaps static spots mislinked; #9 (Fit moving spots) mislinked at the start in a crowd, unclear
+  at the end; #12 a short mislink near the end, a gap, or two walks stitched.  Cutting at implausible changes of
+  direction or speed and regluing (the classifier taking a share of the joining) is the next lever.
+* Small numbers: 10, 3, 3.
