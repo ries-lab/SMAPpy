@@ -16,8 +16,8 @@ from smappy.netfit.network import Scaling
 from smappy.netfit.settings import SimulationSettings, TrainingSettings
 from smappy.netfit.train import METHOD, trained_on
 from smappy.plugins import Context
-from smappy.training import model_file
 from smappy.track_net import CUE_COLUMNS, LinkOptions, link_table
+from smappy.training import model_file
 
 SCALING = Scaling(input_offset=100.0, input_scale=100.0, phot_max=10000.0, z_max=1000.0, bg_max=200.0)
 PATH = "Localize/Track fit network"

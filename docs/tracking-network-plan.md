@@ -169,7 +169,7 @@ the tracks its localizations are spread over and the largest share in one):
   their blinking; to be read from the truth before the integration (a stuck dimer's two dyes, detachment, or
   neighbours).
 
-**Still to come**: movies 1 - 7; the pruned retraining's second seed (below).
+**Still to come** (then): movies 1 - 7 and the pruned retraining's second seed -- both done, below.
 
 **Soft layers tried and dropped** (Jonas: still and diffusing have no boundary -- a stuck molecule is confined
 diffusion below the precision -- so only directed against not directed should steer the linking; still against
@@ -268,3 +268,76 @@ class tables of all four agree within 0.03 in every row (true walking -> walker 
 0.51 - 0.56, diffusing -> diffusing 0.14 - 0.17), and the test set too (J 0.849 KC0_s1, 0.846 KD0_s1).  **The
 pruning costs nothing the tracks show**: the plugin's model is KC, offsets and state only.  Seed spread on walker
 recall is about 0.05 and on movie 6's walkers about 15 %; a difference smaller than that is not a result.
+
+## 6. The night of 2026-12-01: the last checks, then the integration
+
+**Movies 1 - 7** (`density_compare.py real_own` / `real_fms_own` with ``KINESIN_REAL``, `classshare.py`; KC0_s0 and
+KC1_s0, two layers, still memory 10, cut, *Classify tracks* with the state's gate and promotion).  Walkers per
+100 um^2 of the lit disc, the shuffled control in brackets:
+
+| movie | network GFP | network far-red | Fit moving spots GFP | Fit moving spots far-red |
+|---|---|---|---|---|
+| 1 | 12.2 (0.0) | 4.4 (0.0) | 9.3 (0.0) | 3.6 (0.0) |
+| 2 | 6.3 (0.0) | 1.6 (0.0) | 6.3 (0.2) | 1.0 (0.0) |
+| 3 | 27.0 (0.2) | 11.7 (0.0) | 9.4 (0.3) | 6.1 (0.0) |
+| 4 | 15.8 (0.0) | 4.4 (0.0) | 6.5 (0.3) | 4.4 (0.0) |
+| 5 | 18.2 (0.2) | 7.5 (0.0) | 13.4 (0.3) | 5.6 (0.0) |
+| 6 | 70.0 (0.0) | 29.3 (0.0) | 29.8 (1.5) | 14.3 (0.0) |
+| 7 | 36.2 (0.0) | 17.0 (0.0) | 18.5 (0.9) | 9.3 (0.0) |
+
+* **On every movie the network finds as many walkers as Fit moving spots or more** -- 1.0 - 2.9 times (GFP), 1.0 -
+  2.0 times (far-red) -- **with its control at 0 - 0.2** (Fit moving spots' up to 1.5).  Movie 6, the one the
+  thresholds were set on, is the walker-richest by far (twice movie 7, ten times movie 2): its ratios are not the
+  rule, the others' 1 - 2.9 are.
+* **The shuffled control speaks for the walkers only.**  Shuffling a laser's frames leaves a stuck molecule stuck,
+  so the control's *stopped* tracks are real ones; and it turns the crowded field into chance chains the classifier
+  calls *diffusing* -- the network's control has 1.3 - 2.4 times the movie's diffusing tracks per area (Fit moving
+  spots' fewer, its unlinked share 0.64 - 0.90).  The diffusing and stopped densities on real data need another
+  control (a diffusion-only simulation with the movie's density; section 4, item 6), not this one.
+* The network leaves 9 - 13 % of its localizations unlinked, Fit moving spots 39 - 80 %: it localizes and links
+  far more of what is there; the classes per localization are not comparable between the two for that reason.
+
+**Stuck molecules' fragments, read from the truth** (`stuckcheck.py`, KC0_s0, x1): a true stuck molecule is spread
+over a median of 4 (GFP) or 3 (far-red) tracks.  Where its track changes from one localization to the next: refused
+links 0.36 / 0.51 (same layer, within the memory, yet not linked), unlinked singletons 0.30 / 0.26, a change of
+layer 0.18 / 0.11, a mislink taking the next one 0.05, a gap beyond the memory 0.02 - 0.03.  The refused links lie
+at a median 3.3 / 3.0 offset sigmas -- beyond the gate of 3: the network's offset sigmas for a still molecule have
+the right median (consecutive pairs: 1.13 / 1.06 against a Gaussian's 1.18) but ten times a Gaussian's tail (11 % /
+6 % beyond 3, against 1 %).  **The still layer's own gate of 5** (`link_layers`' ``still_gate``, the plugin's
+default): stuck -> stopped +3 - 4 points at every density and colour (x1 0.55 -> 0.58 GFP, 0.67 -> 0.71 far-red;
+x4 0.41 -> 0.45, 0.53 -> 0.55), the walkers and the diffusers unchanged; 6 adds about a point more.
+
+**Integrated** (claude/netfit-tracks, not yet landed):
+
+* `netfit.predict.Predictor` hands every detection's cues (`extract._values`: offsets and sigmas at its cell, the
+  state's softmax) -- no second pass of the network, as `density_compare._cues` needed.
+* `smappy/track_net.py`: `NetTrackEngine` (each half in its own frames through its network, the cues onto the chip,
+  the lit area), `link_cues` / `link_table` (two layers, or one, then the cut), `moved_with_offsets` (the beads'
+  overlay moves the offsets with the positions: the second half's map mirrors x, and offsets left as they were
+  broke every colour-2 track).
+* `tracking/offsets.py`: candidates within the gate from a k-d tree, each connected group assigned on its own (the
+  same tracks as the dense matrix on x1, 5.4 s against 9.0 s); a group too large for the Hungarian method linked
+  greedily.  `tracking/cut.py`: no jump judged between two diffusing localizations (section 5's decision).
+* *Fit moving spots (network)* (`plugins/fit_tracks_net.py`, `Localize/Track fit network`, in the Tracking tab):
+  its page, tests, and on movie 6 with KC0_s0 / KC1_s0 70.6 / 27.0 walkers per 100 um^2 against the benchmark's
+  70.0 / 29.3, the whole movie in 18 s on the H100.
+* *Classify tracks* 5: the part *network state* (gate 0.3, promotion 0.6), shown where the table has ``p_walk``;
+  the still layer's tracks, ``layer`` 1, are *stuck* as Fit moving spots' static layer's are.
+* The training window's *molecules move* (`gui/train_window.MotionPrepare`, `netfit.job.from_physical`): speeds in
+  um/s, diffusion in um^2/s, shares (presets *walking, stuck, diffusing* and *diffusing and stuck*), lit every
+  frame or every other; the job gets the motion and the KC track outputs.  *Train a model...* opens it with
+  *molecules move* on.
+* *Kinesin tracking (network)*, the second chain, tested end to end with a stand-in network.
+
+**Not done, for later**:
+* A model per half from the training window: it trains on a movie, so a split camera's two dyes train one model on
+  the whole chip unless a movie of one half is given.  The kinesin models were one per half; whether one model for
+  both loses on these data is not measured.
+* The prefit under alternating excitation reads every frame, lit and dark; its photon and background ranges for a
+  tracking job were not checked against the hand-set ones the kinesin models trained with.
+* netfit's pruning in code (presence, lag 2, anchor, slots, the joint loss): the outputs are off in every new job,
+  but the code that reads them stays, so the KD models of the evidence still load.
+* *Link tracks*' *predicted offsets* algorithm (a table fitted once linked again): the network fitter links itself,
+  so it is a convenience; not added.
+* The per-class gate and promotion (section 2.3) for diffusing and still: no evidence yet that they help.
+* Pretrained 2D models (section 3), diffusion in fewer dimensions (section 3).
