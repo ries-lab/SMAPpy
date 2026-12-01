@@ -420,6 +420,10 @@ cost no detection, but **the second slot finds no more crossing partners** -- as
 gain is not in the slot.  Its offsets are less exact than the detached arm's: joint training, even light,
 trains them worse.
 
+**Seeds**: Bg_s1 reproduces Bg_s0 -- Jaccard B7g / M7g 0.861 / 0.905 (0.862 / 0.904), walkers 26.0 nm (25.5),
+close moving pairs 49 / 71 / 81 % (48 / 70 / 81 %), association 0.936 / 0.905 (0.935 / 0.905), movie links
+identical to the third decimal.  The spread between seeds is far below the effects reported here.
+
 ## Conclusions of the night (2026-12-01, 05:30; seeds pending)
 
 1. **Moving molecules in the training data are the large, cheap gain.**  The same network trained on
