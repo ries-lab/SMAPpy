@@ -63,6 +63,10 @@ and window shows is read and its fields set generically by `gui/gui_read.py`
 (`read_gui`, `set_gui`, `focus_gui`): a control is named by its label, so a
 new window needs no code there, but a control without a label reads as
 "choice" or "number" -- give it one (`tests/test_gui_read.py` reads them all).
+A larger task the assistant teaches is a *guide* (`smappy/guide.py`, the
+window `gui/guide_panel.py`, the tools `write_guide` / `read_guide`): steps
+the user makes, each opened filled in by *Do next*, its run checked, the
+whole saved as a chain.
 
 ## Before you edit anything: a worktree of your own
 

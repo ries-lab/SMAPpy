@@ -566,6 +566,9 @@ class ControlWindow(QMainWindow):
         self._action(assistant, "Proposals", None,
                      lambda: self._assistant().show_proposals()).setToolTip(
             "what the assistant proposed, under its button in the picture's window")
+        self._action(assistant, "Guide", None,
+                     lambda: self._assistant().guides.open_window()).setToolTip(
+            "the steps the assistant wrote for a task, for you to make one by one")
         settings = self._action(assistant, "Settings...", None,
                                 lambda: self._assistant().show_settings())
         settings.setToolTip("which assistant to start and where, the folder it may "

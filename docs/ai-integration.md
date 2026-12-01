@@ -293,6 +293,10 @@ Qt-free, returning JSON; the protocol layer only lists and calls them.
   of distinct values, which answers "how many clusters in the ROI" from
   `cluster_id`; `plot=true` draws the histograms.  Before it, "a histogram
   of the frames in the ROI" had no answer but a plugin that did not ask.
+* **guiding** -- the GUI only (`needs="guides"`): `write_guide` shows a
+  larger task as steps the user makes, `read_guide` reads back where they
+  are, what they changed and what the checks said ("Guided suggestions"
+  below).
 * `show` -- the GUI only (a tool `needs="viewer"`, not listed headless):
   moves the user's 2D view onto a point, an ROI or everything.
 * `open_plugin` -- the GUI only (`needs="panels"`): opens a plugin's window
@@ -325,11 +329,13 @@ One switch, `mode`:
 
 Headless, the default is *act*: there is nobody to propose to.
 
-### Guided suggestions (planned)
+### Guided suggestions
 
-Decided in 2026-11, not built; it builds on the assistant's read and write
-access to the open GUI (`read_gui`, `set_gui`, and `focus_gui`, which
-outlines the fields a step explains).  A proposal today is one
+Decided in 2026-11, built in 2026-12 (`smappy/guide.py`, the plan and its
+checks, Qt-free; `gui/guide_panel.py`, the window; the tools `write_guide`
+and `read_guide`; `tests/test_guide.py`).  It builds on the assistant's
+read and write access to the open GUI (`read_gui`, `set_gui`, and
+`focus_gui`, which outlines the fields a step explains).  A proposal is one
 change, accepted or not.  A larger task -- "analyse this DNA-PAINT
 measurement" -- is several plugins and GUI actions in a row, each with
 settings, and is better learnt by doing it in the GUI than by accepting a
@@ -383,6 +389,44 @@ change makes a later step clash, the user asks the assistant, which reads
 the guide's state -- the steps run, their values, what differs from its
 suggestion -- through the GUI tools and explains it.  References between
 steps (`step2.precision_nm * 2`) come only if such links prove common.
+
+**As built**, where it says more than the plan or departs from it:
+
+* *The file* is `smappy-guide-v1`: a title, a description and steps, each a
+  title and one of `plugin` (with `values`), `action` (with `arguments`) or
+  `window` (a look: brought forward, `focus_gui`'s outline, done once
+  shown), and `why`, `look`, `good`, `check`, `fields` (outlined; by default
+  the values' names) and `needs`.  Where the user is -- `status`,
+  `ran_with`, `outcome`, `made`, `result` -- is kept in the same dict, so a
+  guide written out holds its progress.  `write_guide` refuses a step whose
+  plugin, setting, field, action or window does not exist, naming the step,
+  and writes a loosely named choice or preset as the entry it means.
+* *What a step needs* is declared, not worked out: plugins do not say which
+  columns they read, so the assistant, which knows, lists them in `needs`;
+  SMAPpy checks them against the table when the step is opened and names
+  the earlier step whose run added the column (`made`, the columns a run
+  added), or the plugin and action steps before it that are not done.
+* *The result's numbers* for a condition are `Result.values` and the
+  scalars of `Result.data`, one level of a nested mapping as `a.b`
+  (`guide.numbers_of`).  A condition naming what the result lacks is not
+  checked, and says what the result has instead.
+* *Ask the assistant* cannot send: MCP has no way to wake the model.  It
+  puts a question on the clipboard -- the step, its failed check and
+  warnings, the values the user changed -- and brings the assistant's
+  terminal forward (`launch.raise_terminal`, a Mac); the assistant then
+  reads the rest with `read_guide`.  The same holds for a guide finished:
+  nothing tells the assistant, which learns of it when it next asks.
+* *The warnings* a step shows are what its run's `ctx.warn` said
+  (`PluginPanel.run_warnings`), and its notice the panel's after the run.
+* *A guide is held by the window that shows it*, one at a time; a new one
+  replaces it (`write_guide` says so).  It is not kept across a restart, and
+  *Save as chain...* is the way to keep what it did.
+
+Open: a guide saved and reopened as a guide (the file format holds it,
+nothing reads it back yet); the suggested values shown by the form's labels
+rather than their dotted names; a step that is a chain or a block; telling
+the assistant when a step's check fails, should a client one day take
+messages (step 5).
 
 ## The plugin index
 
@@ -565,8 +609,9 @@ the repository.
    control as it stands, read in any mode, set where only a form changes,
    a field pointed at -- `read_gui`, `set_gui`, `focus_gui`
    (`gui/gui_read.py`, "what the windows show" under "The tools").
-7. **Guided suggestions**: the assistant's plan as a guided chain the GUI
-   runs step by step ("Guided suggestions (planned)" above), after 6.
+7. **Guided suggestions** (built, 2026-12): the assistant's plan as a guide
+   the GUI runs step by step, the user making each step
+   ("Guided suggestions" above).
 
 ## Using it now
 

@@ -187,6 +187,10 @@ class AssistantControls(QObject):
         self._reconnect_check.setInterval(6000)
         self._reconnect_check.timeout.connect(self._check_reconnected)
         server.changed.connect(self._server_changed)
+        # the assistant's guide, beside the panels (`gui.guide_panel`)
+        from .guide_panel import GuideControls
+        self.guides = GuideControls(self, self)
+        server.assistant.guides = self.guides
         self._about_connecting = False      # `message` says a client is awaited
 
     # ---------------------------------------------------------------- state

@@ -466,6 +466,9 @@ class Assistant:
         self.runner = None
         self.window = None
         self.gui = None
+        # the guide the GUI shows (`gui.guide_panel.GuideControls`: ``show(guide)``,
+        # ``current()``); None headless, where a guide has nobody to walk through it
+        self.guides = None
         self._gui_results: Dict[int, str] = {}     # a panel's last run, kept once: id -> r<n>
         self.missing_tools = Path(missing_tools or knowledge.missing_tools_file()).expanduser()
         self.own_code = Path(own_code or knowledge.own_code_file()).expanduser()
@@ -554,6 +557,11 @@ class Assistant:
             except Exception:           # a chain's settings are not flat values
                 proposal.ran_with = None
         return kept.id
+
+    def keep_run(self, path: str, result) -> str:
+        """A run the user made from a guide's step, kept as any run's result is,
+        so `figure` can show it.  Returns its id."""
+        return self._keep(path or "guide", True, result).id
 
     def carry_out(self, ident: str):
         """Do what a proposal proposed, as the user's decision: the call is
@@ -1823,6 +1831,83 @@ class Assistant:
     def focus_gui(self, name: str, fields: Optional[List[str]] = None) -> Dict[str, Any]:
         return self.gui.focus(name, fields or [])
 
+    @tool("Write a guide: a larger task (\"analyse this DNA-PAINT measurement\") "
+          "as steps the user makes in SMAPpy one by one, with your suggested "
+          "values, why, and what to look at -- shown as a list beside the "
+          "panels.  SMAPpy runs it without you: Do next opens a step's panel "
+          "filled in with the fields outlined, the user runs it there, and its "
+          "checks show; a failed one offers to ask you.  For teaching a "
+          "workflow, not for one change (that is a proposal).  Changes nothing, "
+          "so any mode.  The guide is YAML: title, description, steps; a step "
+          "is title and ONE of plugin (with values: run_plugin's dotted names; "
+          "leave a setting that follows from the data on auto), action "
+          "(do_action's name, with arguments) or window (read_gui's name, to "
+          "look at); and why (a sentence or two), look (what to look at "
+          "afterwards), good (what a good result looks like), fields (what to "
+          "outline; default the values' names), needs (columns it reads that "
+          "an earlier step makes) and check (a condition on the result's "
+          "numbers in Filter ROIs' syntax, e.g. 'drift_max_nm < 50' -- only "
+          "names you saw in a run on a copy).  A step is a unit of meaning, "
+          "not one per field.  read_guide says where the user is.",
+          needs="guides",
+          guide={"type": "string", "description": "the guide's YAML"})
+    def write_guide(self, guide: str) -> Dict[str, Any]:
+        from .. import guide as guides
+        try:
+            written = guides.parse(guide)
+        except guides.GuideError as error:
+            raise ToolError(str(error)) from None
+        for number, step in enumerate(written.steps, 1):
+            where = f"step {number} ({step.title})"
+            try:
+                if step.plugin:
+                    cls = self._plugin(step.plugin)
+                    step.values = self._named(cls, step.values)
+                    self.settings_for(step.plugin, step.values)      # refuses an unknown name
+                    self._outlinable(cls, step.fields)
+                elif step.action:
+                    if self.actions is not None:
+                        actions = self.actions()
+                        step.action = _pick("action", step.action, [(n, n) for n in actions])
+                        unknown = sorted(set(step.arguments) - set(actions[step.action].arguments))
+                        if unknown:
+                            raise ToolError(f"{step.action} has no argument "
+                                            f"{', '.join(unknown)}")
+                elif self.gui is not None:
+                    step.window = self.gui.find(step.window).name
+            except ToolError as error:
+                raise ToolError(f"{where}: {error}") from None
+        replaced = self.guides.current()
+        self.guides.show(written)
+        answer = {"shown": written.title, "steps": len(written.steps),
+                  "note": "The guide is beside the panels; the user makes the steps.  "
+                          "read_guide says where they are and what they changed."}
+        if replaced is not None and not replaced.finished():
+            answer["replaced"] = replaced.title
+        return answer
+
+    def _outlinable(self, cls, names: Sequence[str]) -> None:
+        """Every name in ``names`` a field or a part of ``cls``'s form."""
+        from ..batch import _flat_specs
+        known = list(_flat_specs(cls.specs()))
+        for name in names:
+            if not any(k == name or k.startswith(name + ".") for k in known):
+                raise ToolError(f"{cls.name or cls.path} has no field {name!r} to outline; "
+                                "describe_plugin lists them")
+
+    @tool("Where the user is in the guide: each step's status (todo, opened, "
+          "done, skipped), what they ran it with where it differs from your "
+          "suggestion, its checks' outcome -- the condition, the plugin's "
+          "warnings and notice -- the columns it added and its result (an id "
+          "for figure).  Read it when the user asks about the guide, before "
+          "explaining a failed check or a later step that clashes.",
+          needs="guides")
+    def read_guide(self) -> Dict[str, Any]:
+        current = self.guides.current()
+        if current is None:
+            return {"guide": None, "note": "no guide is shown; write_guide writes one"}
+        return current.state()
+
     @tool("What SMAPpy's menus and buttons do, by name -- File/Open, File/Add "
           "(the Load plugin's buttons), the Render tab's layer buttons, the "
           "tabs, View, Edit, and the controls inside the bead and PSF "
@@ -2105,6 +2190,8 @@ work on one open session.
 * Say what you did in two parts: what SMAPpy's plugins did (as a chain
   where it can be one: validate_chain, run_chain) and what your own code
   did.  Offer to make code worth keeping a plugin of the user's.
+* A larger task the user wants to learn or make themselves: write_guide,
+  after trying its steps on a copy.
 * "In the ROI" means the one ROI drawn in the 2D view (set_roi), which
   every plugin run on a layer is cut to -- not the ROI manager's many,
   unless the user names one by its number.

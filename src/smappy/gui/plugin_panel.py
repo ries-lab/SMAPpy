@@ -325,6 +325,8 @@ class PluginPanel(QWidget):
         self._show_figures = True
         self._live_figures = False
         self._warnings = 0
+        # what the last run's ctx.warn said, for a guide's checks (`gui.guide_panel`)
+        self.run_warnings: List[str] = []
         self._follow_timer = QTimer(self, singleShot=True, interval=120)
         self._follow_timer.timeout.connect(self._follow_step)
         # A clock beside "running...", every second: a fit's progress line
@@ -596,6 +598,7 @@ class PluginPanel(QWidget):
             # a line of its own that progress does not overwrite: the next
             # progress line goes below it
             self._warnings += 1
+            self.run_warnings.append(str(payload))
             self.output.appendPlainText(f"warning: {payload}")
             self._progress_lines = 0
             self._status_text = (f"running... ({self._warnings} warning"
@@ -889,6 +892,7 @@ class PluginPanel(QWidget):
         self.status.setToolTip("")
         self.details_button.hide()
         self._warnings = 0
+        self.run_warnings = []
         self._progress_lines = 0
         self._thread = QThread()
         # Qt's default thread stack (512 kB on macOS) is too small for HDF5 and

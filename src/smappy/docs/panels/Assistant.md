@@ -2,7 +2,7 @@
 title: Assistant
 summary: Starts your own AI assistant connected to the open session, shows in the render toolbar whether it is connected and what it may do, and lists what it proposed for you to open or dismiss.
 widget: smappy.gui.assistant_pane.AssistantSettings
-covers: [smappy.gui.assistant_pane.AssistantSettings, smappy.gui.assistant_pane.AssistantControls, smappy.gui.assistant_pane.ProposalList, smappy.gui.assistant_pane.AssistantButton, smappy.gui.assistant_server.AssistantServer, smappy.gui.assistant_server.RenderViewer, smappy.assistant.launch.start, smappy.assistant.attach.forward, smappy.assistant.attach.choose, smappy.assistant.tools.Assistant]
+covers: [smappy.gui.assistant_pane.AssistantSettings, smappy.gui.assistant_pane.AssistantControls, smappy.gui.assistant_pane.ProposalList, smappy.gui.assistant_pane.AssistantButton, smappy.gui.assistant_server.AssistantServer, smappy.gui.assistant_server.RenderViewer, smappy.assistant.launch.start, smappy.assistant.attach.forward, smappy.assistant.attach.choose, smappy.assistant.tools.Assistant, smappy.gui.guide_panel.GuideControls, smappy.guide.Guide]
 ---
 
 ## What it does
@@ -39,6 +39,38 @@ as you ask:
   plugin's window; your Run carries it out.
 * **It does it** for you, in *act* mode: each change applied at once, and
   undone with *Edit > Undo*.  Only you switch to *act*.
+
+### A guide through a task
+
+For a larger task -- "analyse this DNA-PAINT measurement", "correct the
+drift and find the clusters" -- ask the assistant to **guide you**.  It
+tries the steps on a copy first, then writes them as a *guide*: a list in a
+window of its own beside the panels (*Assistant > Guide*), one step per
+thing to do, each with its suggested values, why, what to look at
+afterwards and what a good result looks like.  You make the steps; the
+assistant is not needed while you do.
+
+* *Do next* brings the step forward: a plugin's panel -- in its tab where
+  it is pinned, else its window -- filled in with the suggested values, the
+  fields the step explains outlined for a few seconds.  Change any value,
+  then press the panel's own *Run*: that run is the step's.  A step that is
+  a menu item is done at the click; a step that only shows something (a
+  tab, a window) is done once it is shown.
+* After the run the step's **checks** show: the plugin's own warnings and
+  notice, and, where the assistant knew what the numbers should be, a
+  condition on them (`precision_median_nm < 10`), green when it holds and
+  red when it does not.  A step that needs an attribute the table has not
+  got yet says which step before it makes it.
+* *Ask the assistant*, offered when a check failed or the plugin warned,
+  puts a question about the step on the clipboard and brings the
+  assistant's window forward: paste it there.  The assistant reads the
+  whole guide -- which steps you made, what you changed from its
+  suggestions, what came out -- and helps from there.
+* *skip* passes over a step; *Again* makes a done one again.
+* *Save as chain...* keeps the steps, with the values you ran them with, as
+  a chain under *Analysis > Chains*: the same analysis runs again in one go,
+  on this file or a batch of files, without guidance.  Steps that were a
+  menu item or only showed something are not a chain's and are left out.
 
 The tutorial [An AI assistant](https://ries-lab.github.io/SMAPpy/assistant/)
 shows it on simulated nuclear pores: starting it, its proposals, suggest and
