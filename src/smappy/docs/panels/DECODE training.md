@@ -2,7 +2,7 @@
 title: DECODE training
 summary: Prepares a DECODE training from a movie -- a short Spline 3D fit of it sets what the training simulates -- writes it as a job folder beside the movie, trains it on this computer or a workstation over ssh, follows its curves and tries the model on the data.
 widget: smappy.gui.train_window.TrainWindow
-covers: [smappy.gui.train_window.run_prefit, smappy.gui.train_window.run_prefit_two, smappy.netfit.prefit_two.prefit_two, smappy.netfit.prefit_two.dye_shares, smappy.netfit.prefit_two.kind_of, smappy.netfit.job.two_channel_settings, smappy.gui.train_window.two_channel_problem, smappy.gui.train_window.netfit_params, smappy.netfit.job.settings_from_estimates, smappy.netfit.job.train_folder, smappy.netfit.metrics.outliers_and_inliers, smappy.gui.train_window.prepared_by_hand, smappy.gui.train_window.write_job, smappy.gui.train_window.default_folder, smappy.gui.train_window.start_here, smappy.gui.train_window.stop, smappy.gui.train_window.draw_progress, smappy.gui.train_window.try_on_data, smappy.gui.train_window.start_on_host, smappy.gui.train_window.HostFollower, smappy.training.jobs.status, smappy.training.remote, smappy.training.remote.others, smappy.training.remote.adopt, smappy.training.progress.converged, smappy.training.progress.stop_status, smappy.training.reference.robust_width, smappy.training.reference.subpixel_histogram, decode_smlm.training.test_crlbs, smappy.training.joint_crlb.bounds, smappy.gui.train_window._split_panel, smappy.gui.train_window.rule_line, smappy.training.jobs.Status, smappy.gui.preferences.HostsPage, smappy.gui.train_window.simulated_frames, smappy.gui.train_window.simulated_frames_two, smappy.gui.train_window.channels_side_by_side, smappy.netfit.bounds.drawn_crlb, smappy.training.prefit.prefit, decode_smlm.prefit.estimates, smappy.gui.train_window.in_the_sample, smappy.calibrate.depth.for_sample, smappy.gui.train_window.psf_kind, smappy.gui.train_window.model_choices, smappy.gui.train_window.on_time_range, smappy.gui.train_window.prefit_blocks, smappy.gui.train_window.frames_read, smappy.gui.train_window.run_prefit_4pi, smappy.gui.train_window.fourpi_params, smappy.gui.train_window.fourpi_job_calibration, smappy.gui.train_window.simulated_frames_4pi, smappy.gui.train_window.fourpi_side_by_side, smappy.netfit.fourpi.prefit, smappy.netfit.fourpi.cavity_motion, smappy.netfit.fourpi.settings_from_prefit, smappy.gui.train_window.run_prefit_gaussian, smappy.gui.train_window.gaussian_drawn, smappy.calibrate.gaussian_psf.gaussian_calibration, smappy.calibrate.gaussian_psf.sigma_range, smappy.calibrate.gaussian_psf.as_widths, smappy.calibrate.gaussian_psf.dual_calibration, smappy.calibrate.gaussian_psf.width_ratio, smappy.netfit.prefit_two.prefit_two_gaussian, smappy.gui.train_window.run_prefit_gaussian_two, smappy.gui.train_window.gaussian_transform]
+covers: [smappy.gui.train_window.run_prefit, smappy.gui.train_window.run_prefit_two, smappy.netfit.prefit_two.prefit_two, smappy.netfit.prefit_two.dye_shares, smappy.netfit.prefit_two.kind_of, smappy.netfit.job.two_channel_settings, smappy.gui.train_window.two_channel_problem, smappy.gui.train_window.netfit_params, smappy.netfit.job.settings_from_estimates, smappy.netfit.job.train_folder, smappy.netfit.metrics.outliers_and_inliers, smappy.gui.train_window.prepared_by_hand, smappy.gui.train_window.write_job, smappy.gui.train_window.default_folder, smappy.gui.train_window.start_here, smappy.gui.train_window.stop, smappy.gui.train_window.draw_progress, smappy.gui.train_window.try_on_data, smappy.gui.train_window.start_on_host, smappy.gui.train_window.HostFollower, smappy.training.jobs.status, smappy.training.remote, smappy.training.remote.others, smappy.training.remote.adopt, smappy.training.progress.converged, smappy.training.progress.stop_status, smappy.training.reference.robust_width, smappy.training.reference.subpixel_histogram, decode_smlm.training.test_crlbs, smappy.training.joint_crlb.bounds, smappy.gui.train_window._split_panel, smappy.gui.train_window.rule_line, smappy.training.jobs.Status, smappy.gui.preferences.HostsPage, smappy.gui.train_window.simulated_frames, smappy.gui.train_window.simulated_frames_two, smappy.gui.train_window.channels_side_by_side, smappy.netfit.bounds.drawn_crlb, smappy.training.prefit.prefit, decode_smlm.prefit.estimates, smappy.gui.train_window.in_the_sample, smappy.calibrate.depth.for_sample, smappy.gui.train_window.psf_kind, smappy.gui.train_window.model_choices, smappy.gui.train_window.on_time_range, smappy.gui.train_window.prefit_blocks, smappy.gui.train_window.frames_read, smappy.gui.train_window.run_prefit_4pi, smappy.gui.train_window.fourpi_params, smappy.gui.train_window.fourpi_job_calibration, smappy.gui.train_window.simulated_frames_4pi, smappy.gui.train_window.fourpi_side_by_side, smappy.netfit.fourpi.prefit, smappy.netfit.fourpi.cavity_motion, smappy.netfit.fourpi.settings_from_prefit, smappy.gui.train_window.run_prefit_gaussian, smappy.gui.train_window.gaussian_drawn, smappy.calibrate.gaussian_psf.gaussian_calibration, smappy.calibrate.gaussian_psf.sigma_range, smappy.calibrate.gaussian_psf.as_widths, smappy.calibrate.gaussian_psf.dual_calibration, smappy.calibrate.gaussian_psf.width_ratio, smappy.netfit.prefit_two.prefit_two_gaussian, smappy.gui.train_window.run_prefit_gaussian_two, smappy.gui.train_window.gaussian_transform, smappy.gui.train_window.motion_settings, smappy.netfit.job.from_physical]
 ---
 
 ## What it does
@@ -446,6 +446,30 @@ trained and followed as any other, and its model fitted by the DECODE fitter,
 which then runs 4Pi z after the fit.  On simulations such a network reached
 the phase's CRLB, and on the Nup96 it found a third more pores than Spline
 4Pi, the two rings as far apart.
+
+### molecules move
+Trains a tracking model, for
+[Fit moving spots (network)](plugin:Localize/Track fit network), whose *Train
+a model...* opens this window with it on.  Beside the blinking molecules the
+training then draws molecules that live for 5 to 60 frames and stay still,
+walk in a line with pauses, or diffuse -- in the shares *kind* names
+(walking, stuck and diffusing as the kinesin models trained: 0.35, 0.35,
+0.3; or diffusing and stuck, half each; or typed) -- each frame drawn along
+its path, blurred as the molecule moves.  The network then also learns, for
+each molecule, where it was in the frame before and whether it is still,
+walking or diffusing.
+
+*speeds* and *diffusion* are turned into pixels per frame with the movie's
+pixel and frame time, which the microscope part must give.  *lit* every
+other frame (alternating excitation): the colour's own frames are twice the
+frame time apart and the exposure half of that, so a walker moves twice as
+far between frames and blurs half as much.  For a split camera, train on
+the whole chip (*channels*: the chip whole): one model learns both dyes'
+spots, and *Fit moving spots (network)* runs it on each half; a model per
+dye -- which did better for the kinesin movies, GFP and far-red differing in
+brightness and background -- is trained from a movie of one half each.  A
+two-channel model with moving molecules is refused, and so is DECODE's own
+network (*model*, under *more*).
 
 ### Prefit
 Fits *prefit frames* of the movie (under the form's *more*: 500 by default,

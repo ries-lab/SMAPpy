@@ -583,3 +583,35 @@ def test_the_form_shows_a_gaussians_widths_and_for_two_channels_their_registrati
     finally:
         w.close()
         w.timer.stop()
+
+
+def test_molecules_move_trains_a_tracking_model_with_speeds_and_diffusion_in_pixels_per_own_frame(movie):
+    """*molecules move* (docs/tracking-network-plan.md): the motion settings in the job, from µm/s and µm²/s at
+    the camera's pixel and frame time, and the track outputs Fit moving spots (network) reads."""
+    from dataclasses import replace
+
+    from smappy.gui.train_window import EstimateSettings, MotionPrepare, netfit_params, prepared_by_hand
+    from smappy.plugins.fit import CameraSettings
+    path, cal_path = movie
+    s = _prepare_settings(path, cal_path, model="optimised")
+    s = replace(s, camera=CameraSettings(conversion=0.5, offset=100.0, pixelsize_um=0.1, em_on=False,
+                                         frame_time_ms=50.0),
+                motion=MotionPrepare(on=True, excitation="alternating", speed_min_um_s=0.2, speed_max_um_s=1.0,
+                                     diffusion_min=0.01, diffusion_max=0.1))
+    prepared = prepared_by_hand(s, EstimateSettings(photons=3000.0, photons_sd=500.0, background_min=10.0,
+                                                    background_max=60.0, z_min_nm=-300.0, z_max_nm=300.0))
+    params = netfit_params(prepared, prepared.estimates)
+    m = params["simulation"]["motion"]
+    # own frames 100 ms apart (every other 50 ms frame), pixels of 0.1 µm: 0.2 µm/s is 0.2 px an own frame
+    assert m["speed_px"] == pytest.approx([0.2, 1.0])
+    assert m["step_px"] == pytest.approx([np.sqrt(2 * 0.01 * 0.1) / 0.1, np.sqrt(2 * 0.1 * 0.1) / 0.1])
+    assert m["kinds"] == pytest.approx([0.35, 0.35, 0.3]) and m["exposure"] == 0.5
+    assert params["parts"]["backbone"]["settings"]["track"] == {"offsets": True, "state": 3, "sigma_floor_px": 0.05}
+    # off: no motion and no track outputs
+    plain = netfit_params(prepared_by_hand(replace(s, motion=MotionPrepare()), EstimateSettings()), prepared.estimates)
+    assert plain["simulation"]["motion"] is None and "track" not in plain["parts"]["backbone"]["settings"]
+    # the frame time is needed
+    with pytest.raises(ValueError, match="frame time"):
+        netfit_params(prepared_by_hand(replace(s, camera=CameraSettings(conversion=0.5, offset=100.0,
+                                                                        pixelsize_um=0.1, em_on=False)),
+                                       EstimateSettings()), prepared.estimates)

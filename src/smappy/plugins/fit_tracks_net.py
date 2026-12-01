@@ -80,9 +80,9 @@ class NetTracksSettings:
                               "for slow diffusers, which the network often calls still")
     max_still: float = param(0.4, label="still above", min=0.0, max=1.0, advanced=True,
                              help="the still probability above which a localization is in the still layer")
-    memory: int = param(1, label="memory", unit="own frames", min=0,
-                        help="own frames a moving track may skip")
-    still_memory: int = param(10, label="still memory", unit="own frames", min=0,
+    memory: int = param(1, label="memory", unit="frames", min=0,
+                        help="own frames (the frames its colour was lit in) a moving track may skip")
+    still_memory: int = param(10, label="still memory", unit="frames", min=0,
                               help="own frames a still track may skip")
     gate: float = param(3.0, label="gate", unit="sigmas", min=0.5, advanced=True,
                         help="no link further from where the offset puts the molecule than this many of its sigmas")

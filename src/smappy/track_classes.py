@@ -75,6 +75,14 @@ class ClassOptions:
     min_score: float = 6.0
     min_pause: int = 5
     stuck_s: float = 2.0
+    # a tracking network's state (`classify`'s ``p_walk``, docs/tracking-network-plan.md): a walker whose mean
+    # walking probability is below ``state_gate`` is unclear; a moving track that is no walker becomes one where
+    # its mean reaches ``state_promote``, it holds ``promote_min_locs`` and moves ``promote_min_nm`` from start
+    # to end.  None: not used
+    state_gate: Optional[float] = None
+    state_promote: Optional[float] = None
+    promote_min_locs: int = 8
+    promote_min_nm: float = 400.0
 
 
 @dataclass
@@ -132,7 +140,7 @@ def track_sigma(tid, own, x, y, floor) -> np.ndarray:
 
 def classify(tid, own, x, y, err, own_frame_s: float, exposure_s: float,
              options: Optional[ClassOptions] = None, static=None,
-             static_step: int = 1) -> Dict[str, np.ndarray]:
+             static_step: int = 1, p_walk=None) -> Dict[str, np.ndarray]:
     """One row per track (``tid`` >= 0): ``id``, ``class`` (a `CLASSES` code), ``n_locs``,
     ``span_s``, ``sigma_nm``, ``walking_score``, ``longest_walk_nm``, ``walk_speed_nm_s``
     and the shares ``walking_share``, ``paused_share``, ``diffusing_share``.
@@ -141,7 +149,13 @@ def classify(tid, own, x, y, err, own_frame_s: float, exposure_s: float,
     frame's exposure (the motion blur of diffusion).  ``err`` is the fits' precision, the floor
     of each track's own (`track_sigma`; NaN taken as 30 nm, at least 5 nm).  ``static`` marks
     the static layer's spots: their tracks are ``stuck`` or ``short`` by duration alone, each
-    spot standing for ``static_step`` own frames."""
+    spot standing for ``static_step`` own frames.
+
+    ``p_walk``: a tracking network's walking probability per localization (*Fit moving spots (network)*);
+    with the options' ``state_gate`` and ``state_promote`` its mean over each moving track checks the walkers
+    and adds those the segmentation missed.  On the kinesin simulations and movie 6 the gate (0.3) took out
+    every chance walker of the shuffled control, and the promotion (0.6) gave back the walkers' recall
+    (docs/decode/tracks-plan.md); ``p_walk_mean`` is then a column."""
     from .traces import runs
     from .tracking.processive import DIFFUSE, PAUSE, WALK, segment_tracks
     o = options or ClassOptions()
@@ -198,6 +212,18 @@ def classify(tid, own, x, y, err, own_frame_s: float, exposure_s: float,
     cls[out["diffusing_share"] > o.majority] = DIFFUSING
     cls[out["longest_walk_nm"] >= o.min_walk_nm] = WALKER
     cls[(out["n_locs"] < o.min_locs) | (span < o.min_span_s)] = SHORT
+    if p_walk is not None:
+        pw = np.nan_to_num(np.asarray(p_walk, np.float64))
+        mean = r.sums(pw[r.order]) / np.maximum(r.n, 1)
+        out["p_walk_mean"] = mean
+        if o.state_gate is not None:
+            cls[(cls == WALKER) & (mean < o.state_gate)] = UNCLEAR
+        if o.state_promote is not None:
+            xs, ys = x[r.order], y[r.order]
+            disp = np.hypot(r.last(xs) - r.first(xs), r.last(ys) - r.first(ys))
+            up = ((cls != WALKER) & ~is_static & (mean >= o.state_promote) & (r.n >= o.promote_min_locs)
+                  & (disp >= o.promote_min_nm))
+            cls[up] = WALKER
     cls[is_static] = np.where(span[is_static] >= o.stuck_s, STUCK, SHORT)
     return out
 

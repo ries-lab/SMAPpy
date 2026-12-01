@@ -69,10 +69,33 @@ def two_channel_settings(two, *, main="auto", dyes="independent", typed=(), spre
     return out, fuse
 
 
+#: the shares (still, walking, diffusing) of the training window's presets (*molecules move*)
+PRESETS = {"kinesin": (0.35, 0.35, 0.3), "diffusing and stuck": (0.5, 0.0, 0.5)}
+
+
+def from_physical(speed_um_s, diffusion_um2_s, kinds, own_frame_s: float, pixel_um: float,
+                  exposure: float = 1.0, per_um2: float = 1.4) -> dict:
+    """The motion settings (`motion.DEFAULTS`' keys) from what an experimenter knows: walkers' speeds (um/s, a range),
+    diffusion coefficients (um^2/s, a range), the shares ``kinds`` (still, walking, diffusing), the time between
+    a colour's own frames (s), the pixel (um), the exposure as a share of that time, and the tracked molecules
+    per um^2.  The rest are the kinesin models' (docs/tracking-network-plan.md): lives of 5 - 60 frames, dark
+    in 5 % of them, pauses 3 - 10 % a frame, planted crossings in 30 % of the movies."""
+    lo, hi = sorted(float(v) for v in speed_um_s)
+    dlo, dhi = sorted(float(v) for v in diffusion_um2_s)
+    to_px = own_frame_s / pixel_um
+    step = lambda d: (2.0 * d * own_frame_s) ** 0.5 / pixel_um       # sd of a step on each axis, pixels
+    k = [max(float(v), 0.0) for v in kinds]
+    total = sum(k) or 1.0
+    area_40px_um2 = (40 * pixel_um) ** 2
+    return {"density_per_40px": float(per_um2) * area_40px_um2, "track_frames": [5.0, 60.0], "blink_off": 0.05,
+            "kinds": [v / total for v in k], "speed_px": [lo * to_px, hi * to_px], "pause": [0.03, 0.1],
+            "step_px": [step(dlo), step(dhi)], "exposure": float(exposure), "cross_share": 0.3, "margin_px": 8.0}
+
+
 def settings_from_estimates(est, camera_section: dict, density, calibration: str = "calibration.h5",
                             window: int | None = None, seed: int = 0, channels=None, fuse: str = "early",
                             uneven: bool = True, lifetime: tuple | None = None,
-                            max_samples: float | None = None) -> TrainingSettings:
+                            max_samples: float | None = None, motion: dict | None = None) -> TrainingSettings:
     """A training's settings from the prefit's estimates (`decode_smlm.prefit.Estimates`) and the
     movie's camera (`decode_smlm.prefit.camera`'s section); everything else netfit's defaults.  With
     ``channels`` (`two_channel_settings`) a two-channel training: the calibration a two-channel one, the
@@ -81,7 +104,10 @@ def settings_from_estimates(est, camera_section: dict, density, calibration: str
     background (*uneven backgrounds*), else all flat.  ``window``: the frames the network reads (None:
     `GMN7C_WINDOW` for one channel, 3 for two, the studies'); ``lifetime``: the (shortest, longest) mean
     on-time each sample is drawn with (None: one channel 1 -- 3, two channels 1); ``max_samples``: the
-    samples it trains on at most (None: netfit's 6 M)."""
+    samples it trains on at most (None: netfit's 6 M); ``motion``: moving molecules beside the blinkers
+    (`motion.from_physical`'s dict) and the track outputs a tracking model needs -- offsets to the frame
+    before and the motion state, the detached loss, the sigmas' floor (*Fit moving spots (network)*,
+    docs/tracking-network-plan.md); one channel only."""
     from decode_smlm.prefit import density_per_frame
     per_40px = density_per_frame(density)          # a name (LD, HD, UHD) or emitters in 40 x 40 typed
     s = TrainingSettings()
@@ -143,6 +169,14 @@ def settings_from_estimates(est, camera_section: dict, density, calibration: str
                                              "lifetime_max_frames": hi if hi > lo else 0.0})
     if max_samples:
         s.parts.schedule.settings["max_samples"] = float(max_samples)
+    if motion is not None:
+        if channels is not None:
+            raise ValueError("moving molecules are trained for one channel: train a model per half of the split camera")
+        # as the kinesin models KC trained (docs/tracking-network-plan.md, "The pruned outputs"): offsets and the
+        # state only, the track factors detached from detection, the sigmas at least 0.05 px
+        s.simulation = SimulationSettings(**{**s.simulation.__dict__, "motion": dict(motion)})
+        s.parts.backbone.settings["track"] = {"offsets": True, "state": 3, "sigma_floor_px": 0.05}
+        s.parts.loss.settings["track"] = {"joint": False}
     return s
 
 

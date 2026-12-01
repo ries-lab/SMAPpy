@@ -1,5 +1,5 @@
 ---
-version: "4"
+version: "5"
 covers: [smappy.plugins.classify_tracks.ClassifyTracks.run, smappy.plugins.classify_tracks.own_frames_of, smappy.plugins.classify_tracks.colours_of, smappy.plugins.classify_tracks.draw_classes, smappy.track_classes.track_sigma, smappy.track_classes.classify, smappy.track_classes.pair_tracks, smappy.track_classes.chance_pairs, smappy.track_classes.classes_in_time, smappy.track_classes.own_index, smappy.tracking.processive.segment_tracks, smappy.dual_colour.link_traces, smappy.dual_colour.co_movement]
 ---
 
@@ -22,7 +22,9 @@ Each track gets one **class**:
 * **short** -- fewer than 8 localizations, or under 0.8 s: too little to
   say;
 * **stuck** -- a molecule *Fit moving spots* found in the static layer (what
-  stays put over many seconds) that lasts at least 2 s.
+  stays put over many seconds), or one the network of
+  [Fit moving spots (network)](plugin:Localize/Track fit network) called
+  still (its still layer), that lasts at least 2 s.
 
 With two colours, each track of one colour is joined to the track of the
 other colour that goes with it.  Two levels are reported: **together** --
@@ -45,6 +47,19 @@ judged not to.  In simulations with a known truth, about half the walking
 tracks were called walkers and three quarters of those called walkers
 walked, for motors at 0.6 µm/s.  For slow motors (0.2 µm/s) it is poor:
 a fifth were found.
+
+**With the network's state.**  A table from *Fit moving spots (network)*
+says for every localization how likely the network thinks its molecule is
+still, walking or diffusing (`p_still`, `p_walk`, `p_diff`).  Then a part
+*network state* appears, and the mean walking probability of each track
+does two things: a track called a walker whose mean is below 0.3 is made
+*unclear* -- this took out every chance walker of movie 6's shuffled control
+-- and a moving track that is no walker becomes one where its mean reaches
+0.6, it holds 8 localizations and it ends at least 400 nm from where it
+started -- walkers the segmentation missed.  On the kinesin simulations the
+two together raised the share of true walkers found and the share of called
+walkers that walk in every case (the GFP half at the lowest density: 0.50 to
+0.55 and 0.74 to 0.82).
 
 **Which layers it reads.**  With more than one localization
 [layer](plugin:Panels/Glossary) visible, *layer* chooses: all visible layers
@@ -244,6 +259,14 @@ of its 2–98 % range.  A track counts toward a density when its first
 localization is lit.  With an ROI drawn, the ROI's area is used and every
 track in it counts.
 
+**The network's state** (`track_classes.classify`'s `p_walk`): per track
+the mean of `p_walk` over its localizations, `p_walk_mean` in the region
+table.  The gate is applied after the classes above, the promotion after
+the gate and after *short*, so a promoted track is a walker even if it lasts
+less than *lasting*; the still layer's tracks are never promoted.  The
+thresholds were set on one kinesin preset and one movie; a project of other
+motors may want other values.
+
 **The classes in time** count the tracks present in each window of *in
 time per*: a track is present in a window when it has a localization there.
 
@@ -292,6 +315,20 @@ a second do not matter.
 ### classes.stuck_s
 2 s: the static layer keeps only molecules present for about 4 s of its
 ±40-frame window, so most stuck tracks are far longer.
+
+### network.on
+Off to classify a network's tracks by their motion alone, as a table from
+*Fit moving spots* is classified.
+
+### network.gate
+0.3 removed every chance walker on the shuffled control of movie 6.  It is a
+dial: on the simulations 0.5 made 0.73–0.92 of the called walkers true ones
+for a few points of the walkers found, 0.7 more than 0.9 for a third to a
+half of them.
+
+### network.promote
+0.6 gave back the walkers the segmentation missed without taking diffusers;
+lower promotes diffusers that the network calls walking for a while.
 
 ### pairing.on
 Off for a two-colour table where only the classes are wanted.

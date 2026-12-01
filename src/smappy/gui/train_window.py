@@ -206,6 +206,59 @@ def _dye_choices():
     return DYES
 
 
+#: *molecules move*: the kinds of moving molecules a training draws (`netfit.job.PRESETS`), or shares typed
+MOTION_KINDS = (("kinesin", "walking, stuck, diffusing"), ("diffusing and stuck", "diffusing and stuck"),
+                ("typed", "shares typed"))
+MOTION_EXCITATION = (("simultaneous", "every frame"), ("alternating", "every other frame"))
+
+
+@dataclass
+class MotionPrepare:
+    """Moving molecules in the training (docs/tracking-network-plan.md): the network also learns where each
+    molecule was in the frame before and whether it is still, walking or diffusing, for *Fit moving spots
+    (network)*.  One channel; off by default."""
+    on: bool = param(False, label="molecules move",
+                     help="train a tracking model: molecules that walk, diffuse or stay, and the network's "
+                          "offsets to the frame before and motion state (Fit moving spots (network))")
+    kind: str = param("kinesin", label="kind", choices=MOTION_KINDS,
+                      help="the shares of still, walking and diffusing molecules drawn")
+    still: float = param(0.35, label="shares: still", min=0.0, max=1.0,
+                         help="typed shares: still molecules (stuck, or a walker's pause)")
+    walking: float = param(0.35, label="walking", min=0.0, max=1.0, beside=True, help="typed shares: walkers")
+    diffusing: float = param(0.3, label="diffusing", min=0.0, max=1.0, beside=True, help="typed shares: diffusers")
+    speed_min_um_s: float = param(0.15, label="speeds", unit="µm/s", min=0.0,
+                                  help="the slowest walker drawn")
+    speed_max_um_s: float = param(1.3, label="to", min=0.0, beside=True, help="the fastest walker drawn")
+    diffusion_min: float = param(0.005, label="diffusion", unit="µm²/s", min=0.0,
+                                 help="the slowest diffuser drawn (its diffusion coefficient)")
+    diffusion_max: float = param(0.12, label="to", min=0.0, beside=True, help="the fastest diffuser drawn")
+    excitation: str = param("simultaneous", label="lit", choices=MOTION_EXCITATION,
+                            help="how often this colour is lit: every other frame under alternating excitation, "
+                                 "which doubles the time between its own frames and halves the blur")
+    per_um2: float = param(1.4, label="moving molecules", unit="per µm²", min=0.0, advanced=True,
+                           help="the moving molecules alive in a frame, beside the blinkers")
+
+
+def motion_settings(m: MotionPrepare, camera) -> Optional[dict]:
+    """*molecules move* as netfit's motion settings (`netfit.job.from_physical`), None when off: the speeds and
+    diffusion in pixels per own frame, from the camera's pixel and frame time."""
+    if not m.on:
+        return None
+    from ..netfit.job import PRESETS, from_physical
+    frame_ms = getattr(camera, "frame_time_ms", None)
+    if not frame_ms:
+        raise ValueError("moving molecules need the frame time, for their speeds: type it in the microscope part")
+    alternating = m.excitation == "alternating"
+    own_s = frame_ms / 1000.0 * (2 if alternating else 1)
+    (px, py), _ = camera.pixelsize_nm_or_default
+    kinds = PRESETS.get(m.kind, (m.still, m.walking, m.diffusing))
+    if sum(kinds) <= 0:
+        raise ValueError("molecules move: the shares of still, walking and diffusing are all 0")
+    return from_physical((m.speed_min_um_s, m.speed_max_um_s), (m.diffusion_min, m.diffusion_max), kinds,
+                         own_s, float(np.sqrt(px * py)) / 1000.0, exposure=0.5 if alternating else 1.0,
+                         per_um2=m.per_um2)
+
+
 @dataclass
 class PrepareSettings:
     """What a job is prepared from: the movie, its camera, the calibration, the density to train at."""
@@ -240,6 +293,7 @@ class PrepareSettings:
     two_channels: TwoChannelPrepare = param(default_factory=TwoChannelPrepare, label="two channels",
                                             collapsed=True)
     fourpi: FourPiPrepare = param(default_factory=FourPiPrepare, label="4Pi", collapsed=True)
+    motion: MotionPrepare = param(default_factory=MotionPrepare, label="molecules move", collapsed=True)
     model: str = param("optimised", label="model", choices=MODELS, advanced=True,
                        help="the network trained, as the calibration allows: one channel DECODE, optimised "
                             "(SMAPpy's, the default) or the original DECODE's; two channels transformed "
@@ -927,8 +981,9 @@ def netfit_params(prepared: Prepared, est, seed: int = 0, on_time: Optional[tupl
         t = s.two_channels
         channels, fuse = two_channel_settings(prepared.two, main=t.main, dyes=t.dyes, typed=typed_shares(t.typed),
                                               spread=t.spread, fuse="late" if s.model == "plexlike" else "early")
+    motion = motion_settings(s.motion, prepared.camera)
     return settings_from_estimates(est, camera_section(prepared.camera), training_density(s, prepared.camera), seed=seed,
-                                   channels=channels, fuse=fuse,
+                                   channels=channels, fuse=fuse, motion=motion,
                                    uneven=uneven_on(s.uneven_background, prepared.two is not None),
                                    window=frames_read(s, channels_of(prepared)),
                                    lifetime=on_time or on_time_range(est, channels_of(prepared)),
@@ -973,6 +1028,9 @@ def write_job(prepared: Prepared, est, folder, params: Optional[dict] = None, se
     from ..training import jobs
     s = prepared.settings
     method = method_of(s)
+    if s.motion.on and method != NETFIT:
+        raise ValueError("moving molecules are trained by SMAPpy's network only: choose DECODE, optimised (model, "
+                         "under more), or turn molecules move off")
     if method == NETFIT:
         params = params or netfit_params(prepared, est, seed, on_time)
     else:
@@ -1656,6 +1714,12 @@ class TrainWindow(QWidget):
         if camera is not None:
             from dataclasses import asdict
             values.update({f"camera.{k}": v for k, v in asdict(camera).items() if v not in (None, "")})
+        tracks = getattr(settings, "tracks", None)
+        if tracks is not None and hasattr(tracks, "still_memory"):
+            # *Fit moving spots (network)*: a tracking model, lit as its excitation says
+            values["motion.on"] = True
+            mode = getattr(getattr(settings, "excitation", None), "mode", "simultaneous")
+            values["motion.excitation"] = "simultaneous" if mode == "simultaneous" else "alternating"
         if values:
             self.prepare_form.set_values(values)
         run_on = getattr(model, "run_on", None)

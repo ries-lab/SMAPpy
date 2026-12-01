@@ -78,6 +78,23 @@ class ClassSettings:
 
 
 @dataclass
+class NetworkStateSettings:
+    """A tracking network's motion state per localization (*Fit moving spots (network)*'s ``p_walk``): its
+    mean over a track checks the walkers and adds those the segmentation missed."""
+    on: bool = param(True, label="use the network's state",
+                     help="check the walkers and promote tracks by the network's walking probability")
+    gate: float = param(0.3, label="walkers from", min=0.0, max=1.0,
+                        help="a walker whose mean walking probability is below this: unclear")
+    promote: float = param(0.6, label="promoted from", min=0.0, max=1.0,
+                           help="a moving track whose mean walking probability reaches this: a walker, if "
+                                "long enough and it moves far enough")
+    promote_min_locs: int = param(8, label="promoted with", unit="localizations", min=2, advanced=True,
+                                  help="a promoted track's fewest localizations")
+    promote_min_nm: float = param(400.0, label="promoted moving", unit="nm", min=0.0, advanced=True,
+                                  help="a promoted track's least distance from start to end")
+
+
+@dataclass
 class PairSettings:
     """The two colours' tracks joined into molecules, and whether they move as one."""
     on: bool = param(True, label="pair the colours",
@@ -122,6 +139,7 @@ class ClassifyTracksSettings:
     timing: TimingSettings = param(default_factory=TimingSettings, label="timing",
                                    collapsed=True)
     classes: ClassSettings = param(default_factory=ClassSettings, label="classes")
+    network: NetworkStateSettings = param(default_factory=NetworkStateSettings, label="network state")
     pairing: PairSettings = param(default_factory=PairSettings, label="two colours")
     time_bin_s: float = param(10.0, label="in time per", unit="s", min=0.1,
                               help="the classes counted in windows of this, for the figure "
@@ -133,7 +151,11 @@ def options_of(settings: ClassifyTracksSettings):
     c, p = settings.classes, settings.pairing
     return (ClassOptions(min_locs=int(c.min_locs), min_span_s=c.min_span_s,
                          min_walk_nm=c.min_walk_nm, majority=c.majority, min_score=c.min_score,
-                         min_pause=int(c.min_pause), stuck_s=c.stuck_s),
+                         min_pause=int(c.min_pause), stuck_s=c.stuck_s,
+                         state_gate=settings.network.gate if settings.network.on else None,
+                         state_promote=settings.network.promote if settings.network.on else None,
+                         promote_min_locs=int(settings.network.promote_min_locs),
+                         promote_min_nm=float(settings.network.promote_min_nm)),
             PairOptions(max_dt_s=p.max_dt_ms / 1000.0, max_distance_nm=p.max_distance_nm,
                         min_matched=int(p.min_matched), min_fraction=p.min_fraction,
                         window_s=p.window_s, min_speed_nm_s=p.min_speed_nm_s,
@@ -185,8 +207,9 @@ class ClassifyTracks(Plugin):
     Settings = ClassifyTracksSettings
     changes_locs = True
     grouping = "ungrouped"
-    version = "4"
+    version = "5"
     # 4: from all visible layers together, or the one *layer* names, where it read layer 1
+    # 5: a tracking network's state as gate and promotion (*network state*), where the table has it
 
     def describe(self, ctx: Optional[Context], settings: ClassifyTracksSettings) -> FormState:
         state = FormState()
@@ -195,8 +218,12 @@ class ClassifyTracks(Plugin):
                      "min_speed_nm_s", "max_angle_deg", "max_ratio", "comove_distance_nm",
                      "min_travel_nm", "min_points", "comoving_share", "chance_shift_nm"):
             state.active[f"pairing.{name}"] = on
+        for name in ("gate", "promote", "promote_min_locs", "promote_min_nm"):
+            state.active[f"network.{name}"] = settings.network.on
+        state.shown["network"] = False
         if ctx is None or ctx.session is None or not len(ctx.locs):
             return state
+        state.shown["network"] = "p_walk" in ctx.locs
         from ..tracking.columns import track_column_choices
         state.choices["id_column"] = track_column_choices(ctx.locs)
         two = len(np.unique(colours_of(ctx.locs))) > 1
@@ -247,7 +274,9 @@ class ClassifyTracks(Plugin):
         y = np.asarray(locs["y_nm"], np.float64)
         copts, popts = options_of(settings)
         ctx.report("classifying")
-        table = TC.classify(tid, own, x, y, err, own_s, exposure_s, copts, static, static_step)
+        p_walk = (np.asarray(locs["p_walk"], np.float64) if settings.network.on and "p_walk" in locs
+                  else None)
+        table = TC.classify(tid, own, x, y, err, own_s, exposure_s, copts, static, static_step, p_walk)
         ids, cls = table["id"], table["class"]
 
         # per track: its colour, whether it is lit, static
@@ -345,6 +374,10 @@ class ClassifyTracks(Plugin):
         counts = {}
         names = ("GFP", "far-red") if two else ("",)
         lines.append(f"{len(ids)} tracks of {column}; own frames {how}, {own_s * 1000:.0f} ms apart")
+        if p_walk is not None:
+            nw = settings.network
+            lines.append(f"the network's state: walkers from a mean walking probability of {nw.gate:g}, "
+                         f"tracks promoted from {nw.promote:g}")
         for c in sorted(np.unique(track_colour).astype(int)):
             m = track_colour == c
             if lit is not None and area_how == "lit":

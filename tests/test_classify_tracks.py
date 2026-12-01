@@ -191,3 +191,19 @@ def test_a_walk_whose_last_three_fits_lie_together_ends_without_a_stop():
     out = TC.classify(tid, own, x, y, err, OWN_S, 0.05)
     assert TC.ClassOptions().min_pause == 5
     assert out["class"][0] == TC.WALKER and out["paused_share"][0] == 0.0
+
+
+def test_the_network_state_turns_a_walker_it_doubts_unclear_and_promotes_a_track_it_calls_walking():
+    rng = np.random.default_rng(1)
+    tid, own, x, y, err, static, kinds = _tracks(rng)
+    # the network doubts the walker (1) and calls the diffuser (3) walking
+    p_walk = np.where(tid == 3, 0.9, np.where(tid == 1, 0.1, 0.0))
+    opts = TC.ClassOptions(state_gate=0.3, state_promote=0.6)
+    out = TC.classify(tid, own, x, y, err, OWN_S, 0.05, opts, static=static, static_step=5, p_walk=p_walk)
+    got = {int(i): TC.CLASSES[c] for i, c in zip(out["id"], out["class"])}
+    assert got[1] == "unclear" and got[3] == "walker"
+    assert got[5] == "stuck" and got[4] == "short"
+    assert out["p_walk_mean"][list(out["id"]).index(3)] == pytest.approx(0.9)
+    # without the options the state changes nothing
+    plain = TC.classify(tid, own, x, y, err, OWN_S, 0.05, static=static, static_step=5, p_walk=p_walk)
+    assert {int(i): TC.CLASSES[c] for i, c in zip(plain["id"], plain["class"])} == kinds
