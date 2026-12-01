@@ -17,6 +17,7 @@ walkers, the still layer's tracks of at least 20 localizations (stuck molecules)
     python benchmarks/kinesin_sim/linkcheck.py NAME ...     NAME: x1 x2 x4 real
 """
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -31,6 +32,8 @@ import stateclass as SC  # noqa: E402
 from smappy.tracking.cut import cut_tracks  # noqa: E402
 from smappy.tracking.offsets import bridge_pauses, link_by_offsets, link_layers  # noqa: E402
 
+#: the model whose tables are linked (`density_compare.py netfit` / `real_own` with its models)
+MODEL = os.environ.get("KINESIN_MODEL", "KD0_s0")
 VARIANTS = ("dropped, memory 1", "dropped, memory 3", "layers", "layers + pauses", "together, memory 1",
             "together, memory 2", "layers, still memory 10")
 
@@ -86,7 +89,7 @@ if __name__ == "__main__":
         if name == "real":
             tables = {}
             for label in ("movie", "shuffled"):
-                t = load(str(DC.OUT / f"real_own.{label}.KD0_s0.hdf5")); tables[label] = t[0] if isinstance(t, tuple) else t
+                t = load(str(DC.OUT / f"real_own.{label}.{MODEL}.hdf5")); tables[label] = t[0] if isinstance(t, tuple) else t
             for v in VARIANTS:
                 r = {}
                 for label, locs in tables.items():
@@ -99,7 +102,7 @@ if __name__ == "__main__":
                       f"({r['shuffled'][ch]['walkers_per_100um2']:.1f})" for ch in (0, 1)},
                       "stuck tracks", r["movie"]["stuck_tracks"], flush=True)
         else:
-            t = load(str(DC.OUT / f"{name}.netfit_KD0_s0.hdf5")); locs = t[0] if isinstance(t, tuple) else t
+            t = load(str(DC.OUT / f"{name}.netfit_{MODEL}.hdf5")); locs = t[0] if isinstance(t, tuple) else t
             for v in VARIANTS:
                 tid, layer = link(locs, v)
                 SB.classified_walkers = SC.with_state(SC.mean_walk(tid, np.asarray(locs["p_walk"], float)), 0.3, 0.6)
@@ -110,5 +113,5 @@ if __name__ == "__main__":
                       f"(fragments {s[ch].get('tracks_per_called_walker', float('nan')):.2f})" for ch in (0, 1)},
                       "stuck tracks", s["stuck_tracks"], flush=True)
         SB.classified_walkers = SC._classified
-        with open(DC.OUT / f"linkcheck.{name}.json", "w") as fh:
+        with open(DC.OUT / f"linkcheck.{name}.{MODEL}.json", "w") as fh:
             json.dump(res, fh, indent=1, default=float)

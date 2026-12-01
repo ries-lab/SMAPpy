@@ -77,6 +77,15 @@ For a **diffusion project** (stuck and diffusing, one colour, simultaneous excit
 0; *Fit moving spots (network)* on the whole chip; two-layer linking gives stuck and diffusing tracks; *Classify
 tracks* gates them by state; *Tracking analysis* (jumps, D spectrum, HMM) reads `track_id` as it does now.
 
+**Pretrained models for 2D (Jonas, 2026-12-01, for later).**  Most data are 2D, with a Gaussian PSF (molecules in
+3D, no astigmatism; the Gaussian calibration's z is the width).  For these, ship one or a few pretrained models: one
+colour, and two colours on a split camera (Gaussian 2D 2C's arrangement).  Each spans wide photon, background and
+width ranges, with motion presets such as *kinesin* and *diffusing and stuck*.  A user then only runs inference, and
+the training window is needed for 3D (a bead calibration) only.  Still open, before deciding:
+* how wide one model's ranges can be before it loses to a model trained for the data;
+* where the model files live (a download on first use, not in the wheel);
+* which ranges and presets cover the projects at hand.
+
 ## 4. Before integrating
 
 1. **Confirm the pruning**: train KD again with offsets and state only (no presence, lag 2, anchor), both halves;
