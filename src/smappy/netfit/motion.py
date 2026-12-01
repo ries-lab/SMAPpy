@@ -15,7 +15,9 @@ move while they do:
   as on a coverslip or a microtubule in TIRF.
 * **Blur**: each frame drawn as ``substeps`` spots along the path, each with that share of the photons, as
   `simulate.molecules` draws its walkers; the molecule's position in a frame is the mean of its substeps,
-  what a localizer estimates and the target.
+  what a localizer estimates and the target.  With ``exposure`` below 1 the substeps are drawn that much
+  closer to the frame's mean: the path during the exposure only, as in one colour's own frames under
+  alternating excitation.
 * **Crossings on purpose**: in a share ``cross_share`` of the movies, ``cross_pairs`` planted pairs -- a
   still molecule (or, with ``cross_walkers``, a second walker) and a walker passing it at a closest
   approach uniform in 0 - ``cross_px`` at a frame of the movie's middle windows.  Placed at random,
@@ -46,6 +48,10 @@ DEFAULTS = {
     "pause": [0.1, 0.3],           # a walker's chance to stop, and a paused one's to go on, per frame
     "step_px": [0.2, 1.2],         # a diffuser's step a frame on each axis, its sd, pixels
     "substeps": 5,                 # spots a frame along the path (motion blur)
+    # the share of the interval between frames the exposure lasts: 1 the whole of it; alternating excitation
+    # read in one colour's own frames is 0.5 or less (a 50 ms exposure every 100 ms) -- the blur that much
+    # shorter than the step
+    "exposure": 1.0,
     "margin_px": 8.0,              # tracked molecules placed this far beyond the frame: they move in
     "cross_share": 0.5,            # the share of movies with planted crossings
     "cross_pairs": [1, 3],         # how many a movie, uniform
@@ -154,6 +160,9 @@ def tracked(m: dict, sim, n: int, L: int, g: torch.Generator, device, cross_fram
     origin = mean[torch.arange(N, device=device), r]                                   # (N, 2)
     sub = path - origin[:, None, None, :] + torch.stack([x0, y0], 1)[:, None, None, :]
     xy = sub.mean(2)
+    e = float(m.get("exposure", 1.0))
+    if e != 1.0:
+        sub = xy[:, :, None] + e * (sub - xy[:, :, None])
     flux = _flux(sim, N, g, device)
     z = _u(*sim.z_nm, N, g, device)
     return {"sample": sample, "z": z, "flux": flux, "sub": sub, "xy": xy, "alive": alive, "lit": lit,
