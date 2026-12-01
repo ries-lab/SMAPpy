@@ -1,5 +1,5 @@
 ---
-version: "2"
+version: "3"
 covers: [smappy.plugins.classify_tracks.ClassifyTracks.run, smappy.plugins.classify_tracks.own_frames_of, smappy.plugins.classify_tracks.colours_of, smappy.plugins.classify_tracks.draw_classes, smappy.track_classes.track_sigma, smappy.track_classes.classify, smappy.track_classes.pair_tracks, smappy.track_classes.chance_pairs, smappy.track_classes.classes_in_time, smappy.track_classes.own_index, smappy.tracking.processive.segment_tracks, smappy.dual_colour.link_traces, smappy.dual_colour.co_movement]
 ---
 
@@ -39,8 +39,8 @@ half that was lit, which *Fit moving spots* measures.
 Use it after *Fit moving spots*.  It works on any table of linked tracks --
 from [Link tracks](plugin:Analysis/Tracking/Link tracks), say -- but then
 there is no stuck class (no static layer), no lit area, and each colour's
-own frames are found from the localizations.  On M5's movie 6 it called
-11 of 16 tracks Jonas judged by eye to walk walkers, and none of the 6 he
+own frames are found from the localizations.  On M5's movie 6 version 2
+(pauses from 3 localizations) called 11 of 16 tracks Jonas judged by eye to walk walkers, and none of the 6 he
 judged not to.  In simulations with a known truth, about half the walking
 tracks were called walkers and three quarters of those called walkers
 walked, for motors at 0.6 µm/s.  For slow motors (0.2 µm/s) it is poor:
@@ -110,9 +110,10 @@ fig.tight_layout()
 walking in a straight line, paused, or diffusing -- by
 `tracking.processive.segment_tracks`, with that precision: the number and
 kinds of pieces that explain the track best, a penalty for each piece
-keeping it from cutting too finely.  Walks are kept only where they explain
-the track much better than any cutting without walks (a *walking score* of
-at least 6).
+keeping it from cutting too finely.  A pause must hold at least *pauses
+from* (5) localizations: fewer go with the walk or the diffusion beside
+them.  Walks are kept only where they explain the track much better than
+any cutting without walks (a *walking score* of at least 6).
 
 **4. The class.**  From the pieces: a walk of at least *walks* (400 nm)
 makes a **walker**; else more than half of the localizations paused make it
@@ -128,7 +129,8 @@ from smappy.tracking.processive import segment_tracks
 rng2 = np.random.default_rng(4)
 t = np.arange(50) * own_s
 pos = np.where(t < 1.5, 0.0, 600.0 * (t - 1.5)) + rng2.normal(0, noise, 50)
-seg = segment_tracks(np.ones(50, np.int64), t, pos, rng2.normal(0, noise, 50), noise, exposure=0.05)
+seg = segment_tracks(np.ones(50, np.int64), t, pos, rng2.normal(0, noise, 50), noise, exposure=0.05,
+                     min_pause=5)
 fig.set_size_inches(5.0, 2.6)
 ax = fig.subplots()
 ax.plot(t, pos, ".", color="0.5", ms=4)
@@ -187,7 +189,22 @@ a point (pause) or a random walk with a diffusion coefficient along and one
 across the track (diffusion, blurred by its motion over the *exposure*,
 Berglund 2010), the best set of stretches found exactly by dynamic
 programming, with a penalty of $2 \log n$ per parameter.  Its walking score
-is how much worse, in $-2 \log L$, the best cutting without walks is.  The
+is how much worse, in $-2 \log L$, the best cutting without walks is.
+
+**Why a pause needs 5 localizations.**  The segmentation holds a walker to
+a continuous path: a pause after a walk starts where the walk ended, so its
+place costs nothing.  A pause at a track's end therefore costs one unit of
+penalty ($2 \log n$) more than the walk alone, a pause inside a walk four
+(the walk after it pays for its speed again).  With the segmentation's own
+3 localizations, the first or last few fits of a walk that happen to lie
+close together read as a stop: straight walks with the scatter of movie 6
+got a stop at an end in 10–14 % of tracks, inside in 1 %.  Compared with
+the true motion in the kinesin simulation, a third of the walkers' stops at
+their ends were such noise, a third another molecule the track carried on
+onto, and a third the walker's own pause; 5 localizations take the walkers
+with a stop from 45 to 24 % there and from 36 to 23 % on movie 6's GFP half,
+and make 0.04–0.05 more of the called walkers true ones, at the cost of 1
+in 100 walkers.  Pauses shorter than 0.5 s are no longer told apart.  The
 times are own frames times their spacing, so a speed is in nm/s.
 
 **Stuck** tracks last from their first static spot to their last plus one
@@ -258,6 +275,12 @@ At 0.5, a track half paused and half diffusing is unclear.
 
 ### classes.min_score
 6 is the segmentation's own default.  Higher calls fewer walkers.
+
+### classes.min_pause
+5 at 10 own frames a second is half a second.  3, the segmentation's own
+minimum, makes many short stops at the ends of walks that are noise or
+another molecule (see *In detail*); raise it further only if pauses under
+a second do not matter.
 
 ### classes.stuck_s
 2 s: the static layer keeps only molecules present for about 4 s of its

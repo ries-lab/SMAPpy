@@ -24,6 +24,15 @@ below the fit's own ``xy_err_nm``.
   least ``stuck_s``; a shorter one is ``short``.  Static tracks are not segmented: they are the
   running median's spots, which do not move by construction.
 
+**A pause needs** ``min_pause`` **localizations** (5; `segment_tracks`' own default is 3).  The
+segmentation charges a pause at a track's end a quarter of what one inside costs (continuity
+makes the stop's start free), so with 3 the last or first few fits of a walk that happen to lie
+close together read as a stop: straight walks got one in 10-14 % of tracks, an inner pause in
+1 %.  On the kinesin simulation 5 took the walkers with an end stop from 45 to 24 % (GFP),
+precision 0.45 -> 0.50 at a recall cost of 0.01, and on movie 6 from 36 | 51 % to 23 | 24 %
+(GFP | far-red); pauses under 0.5 s at 10 own frames a second are no longer told apart
+(benchmarks/kinesin_sim/RESULTS.md §9).
+
 What it scored (2026-11-29, the prototypes in the kinesin notes): on movie 6 against Jonas's
 blind calls, 11 of 16 walkers called walkers and 0 of 6 non-walkers; on the simulated kinesin
 preset walker recall 0.46-0.52 at precision 0.71-0.75 for walkers at 0.6 um/s, poor for slow
@@ -64,6 +73,7 @@ class ClassOptions:
     min_walk_nm: float = 400.0
     majority: float = 0.5
     min_score: float = 6.0
+    min_pause: int = 5
     stuck_s: float = 2.0
 
 
@@ -163,7 +173,7 @@ def classify(tid, own, x, y, err, own_frame_s: float, exposure_s: float,
 
     if (moving >= 0).any():
         seg = segment_tracks(moving, own * own_frame_s, x, y, sig, exposure=exposure_s,
-                             min_score=o.min_score)
+                             min_score=o.min_score, min_pause=o.min_pause)
         sg, tr = seg.segments, seg.tracks
         disp = np.hypot(sg["x_end_nm"] - sg["x_start_nm"], sg["y_end_nm"] - sg["y_start_nm"])
         where = {int(t): k for k, t in enumerate(ids)}

@@ -170,3 +170,24 @@ def test_the_plugin_writes_classes_and_pairs_and_counts_per_lit_area():
     assert result.data["areas_um2"] == {0: 100.0, 1: 50.0} and result.data["area_from"] == "lit"
     assert "track_id" in result.id_regions and "pair_id" in result.id_regions
     assert "own frames the fit's record" in result.text
+
+
+def test_a_walk_whose_last_three_fits_lie_together_ends_without_a_stop():
+    # a walk at 600 nm/s whose last three fits stand within noise of each other: with the
+    # segmentation's own three localizations that end reads as a pause, with five it stays walk
+    rng = np.random.default_rng(3)
+    n = 25
+    own = np.arange(n)
+    along = 600.0 * own * OWN_S
+    along[-3:] = along[-3]
+    tid = np.ones(n, np.int64)
+    x = 5000 + along + rng.normal(0, 20, n)
+    y = 3000 + rng.normal(0, 20, n)
+    err = np.full(n, 20.0)
+    from smappy.tracking.processive import PAUSED, segment_tracks
+    sig = TC.track_sigma(tid, own, x, y, err)
+    three = segment_tracks(tid, own * OWN_S, x, y, sig, exposure=0.05, min_pause=3)
+    assert (three.state[-3:] == PAUSED).all()
+    out = TC.classify(tid, own, x, y, err, OWN_S, 0.05)
+    assert TC.ClassOptions().min_pause == 5
+    assert out["class"][0] == TC.WALKER and out["paused_share"][0] == 0.0

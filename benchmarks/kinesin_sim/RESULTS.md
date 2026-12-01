@@ -355,9 +355,10 @@ the 40 nm bound as well, 0.16 | 0.10, 0.18 | 0.07, 0.30 | 0.20 in the simulation
 walkers' own pauses (18 of 59 GFP stops), other molecules (17), noise (12) and diffusers (12), and on movie 6
 **0.13 | 0.27** -- 14 of 108 GFP walkers, 12 of them start stops.
 
-**Proposed fix** (not made; shipped code unchanged):
+**Proposed fix** (1 made: *Classify tracks* version 3, *pauses from*; the rest not):
 
-1. **`min_pause` 5 in *Classify tracks*' segmentation** -- a field of `ClassOptions`, passed to `segment_tracks`.
+1. **`min_pause` 5 in *Classify tracks*' segmentation** -- `ClassOptions.min_pause`, passed to `segment_tracks`
+   (the plugin's *pauses from*, under *more*).
    Takes movie 6's stops from 0.36 | 0.51 to 0.23 | 0.24 and raises GFP precision 0.04 - 0.05 at a recall cost of
    0.01; pauses under 0.5 s are
    no longer told apart, which the walker's own statistics (*Find steps*, dwell times) do not need from *Classify*.

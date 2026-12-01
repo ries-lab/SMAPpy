@@ -70,6 +70,9 @@ class ClassSettings:
     min_score: float = param(6.0, label="walking score", min=0.0, advanced=True,
                              help="a track's walks stand where walking explains it this much "
                                   "better (-2 log L) than any segmentation without walks")
+    min_pause: int = param(5, label="pauses from", unit="localizations", min=2, advanced=True,
+                           help="a pause needs this many localizations; fewer go with the "
+                                "walk or diffusion beside them")
     stuck_s: float = param(2.0, label="stuck from", unit="s", min=0.0,
                            help="a static-layer spot lasting at least this long is stuck")
 
@@ -129,7 +132,7 @@ def options_of(settings: ClassifyTracksSettings):
     c, p = settings.classes, settings.pairing
     return (ClassOptions(min_locs=int(c.min_locs), min_span_s=c.min_span_s,
                          min_walk_nm=c.min_walk_nm, majority=c.majority, min_score=c.min_score,
-                         stuck_s=c.stuck_s),
+                         min_pause=int(c.min_pause), stuck_s=c.stuck_s),
             PairOptions(max_dt_s=p.max_dt_ms / 1000.0, max_distance_nm=p.max_distance_nm,
                         min_matched=int(p.min_matched), min_fraction=p.min_fraction,
                         window_s=p.window_s, min_speed_nm_s=p.min_speed_nm_s,
@@ -181,7 +184,7 @@ class ClassifyTracks(Plugin):
     Settings = ClassifyTracksSettings
     changes_locs = True
     grouping = "ungrouped"
-    version = "2"
+    version = "3"
 
     def describe(self, ctx: Optional[Context], settings: ClassifyTracksSettings) -> FormState:
         state = FormState()
