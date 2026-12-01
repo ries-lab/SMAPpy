@@ -190,3 +190,11 @@ mends the offset linker's own mislinks (a walker chained onto a neighbour); Fit 
 nearest-neighbour linking seldom make such outlier steps.  **Decision: the cut is the network linker's companion
 step, part of the new fitter; as an option of *Link tracks* it would add nothing for the other linkers and is not
 offered there.**
+
+**The static layer as an input: not needed** (the static-layer session, `claude/lucid-stonebraker-7d681e` at
+f1dc1313, its section of `docs/decode/tracks-plan.md` there).  KS0 / KS1 -- KD's outputs plus a static map from a
+running median as one more input -- through the same gated workflow: GFP 0.44 / 0.84, 0.31 / 0.79, 0.18 / 0.77
+against KD0's 0.55 / 0.82, 0.41 / 0.74, 0.23 / 0.70; movie 6 GFP 55.3 (0.0) against 73.7 (0.0).  Before the gate the
+static input cut movie 6's GFP chance walkers 18.7 -> 2.8; with the network's state in the classifier that is
+already ~0, and the static input then only costs walkers.  **Decision: no static input for these movies**; the
+motion state does the static layer's job.
