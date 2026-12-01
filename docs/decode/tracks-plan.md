@@ -411,3 +411,11 @@ Close static pairs lit together in a share of the training samples (`SimulationS
 blinkers, 0 - 300 nm) nearly double the pairs DECODE finds below 100 nm with no change to the network; the
 second slot adds under a point and fewer false splits, and pixelates more.  A cheap step for DECODE itself
 (to check on a second seed, in 2D, and on real data) -- still far from what a fit finds (52 / 57 / 63 %).
+
+**Arm E2wg** (2D, two slots, joint at a tenth of the weights, floor) beside Dd2g: Jaccard B7g / M7g 0.860 /
+0.904 (0.861 / 0.905), lateral RMSE still / walking / diffusing 18 / 25 / 28 nm (18 / 24 / 28), close moving
+pairs found both 49 / 71 / 81 % (49 / 71 / 81 %), association moving / pairs 0.962 / 0.939 (0.973 / 0.950),
+offsets' RMSE 63 nm (43), movie sigma-gated links 0.969 / 0.925 (0.968 / 0.935).  With light weights two slots
+cost no detection, but **the second slot finds no more crossing partners** -- as for static pairs (arm P), the
+gain is not in the slot.  Its offsets are less exact than the detached arm's: joint training, even light,
+trains them worse.
