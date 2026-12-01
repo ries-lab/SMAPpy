@@ -12,8 +12,9 @@ same way as the next.
 
 What it decides:
 
-* **Visible localization layers only.**  An image layer is not a table, and a
-  hidden layer is the user saying "not this one".
+* **Visible localization layers only**, always -- also one asked for by its
+  number: an image layer is not a table, and a hidden layer is the user
+  saying "not this one".  What the view does not show, no plugin measures.
 * **As each layer shows it** -- its filter, the drawn ROI, the slab -- and
   grouped or not as the plugin asks (`Context.table`), so a plugin that needs
   the single localizations gets them on a layer that merges blinks.
@@ -130,6 +131,9 @@ def layer_tables(ctx: "Context", which: Union[str, int] = EACH, min_n: int = 0,
                               if not l.is_image)
             raise ValueError(f"there is no localization layer {index + 1}; there "
                              f"are {known or 'none'}")
+        if not layers[index].visible:
+            raise ValueError(f"layer {index + 1} ({layers[index].name}) is hidden: "
+                             "show it to measure it")
         candidates = [index]
     elif which in (EACH, TOGETHER):
         candidates = [i for i, layer in enumerate(layers)

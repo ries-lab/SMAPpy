@@ -225,3 +225,66 @@ def test_the_roi_rows_keep_the_trace_to_draw_again():
     assert entry["kept"]["first"] and entry["kept"]["span"] == [0, N_FRAMES - 1]
     assert BindingKinetics().restore(entry["kept"]).plot is not None
     assert len(entry["arrays"]["frame"]) == len(entry["arrays"]["cumulative"])
+
+
+# ------------------------------------------------------------ one per layer
+
+def two_imager_session(sites, n_frames=N_FRAMES):
+    """The same spots imaged with two strands, one fast (dark 1000 frames per
+    site) and one slow (3000): a channel each, a layer each, an ROI per spot."""
+    fast = simulate_binding_sites(sites, n_frames, tau_dark=1000.0, seed=21)
+    slow = simulate_binding_sites(sites, n_frames, tau_dark=3000.0, seed=22)
+    columns = {name: np.concatenate([np.asarray(fast[name]), np.asarray(slow[name])])
+               for name in fast.keys() if name in slow}
+    columns["channel"] = np.repeat([0, 1], [len(fast), len(slow)])
+    locs = Localizations(columns, dict(fast.metadata))
+    session = Session(locs)
+    session.show_grouped(0, False)
+    session.add_layer(like=0)
+    for i, layer in enumerate(session.layers):
+        layer.set_bound("channel", i - 0.5, i + 0.5)
+        layer.name = ("fast", "slow")[i]
+    project = session.rois
+    project.set_geometry(200.0, "circle")
+    file_id = next(iter(project.sources))
+    project.set_annotation_lists({"kind": ["calibration", "sample"]})
+    for n, centre in zip(sites, spot_centres(fast)):
+        roi = project.add_roi(file_id, list(centre))
+        roi_id = roi if isinstance(roi, str) else getattr(roi, "id", roi)
+        project.annotate(roi_id, "kind", "calibration" if n == 1 else "sample")
+    return session
+
+
+def test_each_visible_layer_has_its_own_kinetics_its_values_ending_L2():
+    session = two_imager_session([2])
+    result = session.run(BindingKinetics(), BindingKinetics.Settings())
+    v = result.values
+    # the slow strand's dark time is three times the fast one's
+    assert v["tau_dark_frames_L2"] / v["tau_dark_frames"] == pytest.approx(3.0, rel=0.3)
+    assert "fast: " in result.text and "slow: " in result.text
+    assert set(result.data["events_by_layer"]) == {"fast", "slow"}
+    again = BindingKinetics().restore(BindingKinetics().keep(result))
+    assert again is not None and again.plot is not None
+    session.layers[1].visible = False              # hidden: not measured
+    one = session.run(BindingKinetics(), BindingKinetics.Settings())
+    assert "tau_dark_frames_L2" not in one.values and "fast: " not in one.text
+
+
+def test_qpaint_counts_each_layer_with_its_own_influx():
+    sites = [1] * 10 + [3] * 5
+    session = two_imager_session(sites)
+    cls = chain_class(ChainSpec(steps=[Block(steps=[Step(plugin=PATH)])]))
+    session.run(cls(), cls.Settings())
+    result = session.run(Qpaint(), QpaintSettings(keyword_list="kind",
+                                                  keyword="calibration"))
+    layers = result.data["layers"]
+    assert list(layers) == ["fast", "slow"]
+    assert layers["fast"]["influx"] / layers["slow"]["influx"] == pytest.approx(3.0, rel=0.3)
+    for name in ("fast", "slow"):          # each counts the same sites with its own influx
+        counted = np.array(list(layers[name]["sites"].values()))
+        assert np.mean(counted[10:]) == pytest.approx(3.0, rel=0.2)
+    assert "fast:" in result.text and "slow:" in result.text
+    import matplotlib
+    matplotlib.use("Agg")
+    from matplotlib.figure import Figure
+    result.plot.draw(Figure())

@@ -49,8 +49,10 @@ def test_one_layer_by_its_place_and_a_missing_one_named():
     session = two_channels()
     (second,) = session.context().layers(1)
     assert second.name == "channel 2" and len(second) == 500
-    session.layers[1].visible = False                     # asked for by name: still read
-    assert len(session.context().layers(1)[0]) == 500
+    session.layers[1].visible = False                     # what the view hides, no plugin reads
+    with pytest.raises(ValueError, match=r"layer 2 \(channel 2\) is hidden"):
+        session.context().layers(1)
+    session.layers[1].visible = True
     with pytest.raises(ValueError, match="no localization layer 5; there are 1 "
                                          r"\(channel 1\), 2 \(channel 2\)"):
         session.context().layers(4)

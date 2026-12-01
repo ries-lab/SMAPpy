@@ -190,6 +190,8 @@ class MoleculeBlinking:
     blinks_per_molecule: np.ndarray  # per molecule
     frame_time_ms: Optional[float] = None
     name: str = ""
+    colour: str = ""                 # its layer's, when layers are drawn together
+    style: str = "-"                 # a file's, when one layer holds several
 
     def summary(self) -> str:
         def both(values) -> str:
@@ -271,7 +273,8 @@ def draw_histograms(figure, found: Sequence[MoleculeBlinking],
                 continue
             counts, _ = np.histogram(values, edges)
             scale = (f.frame_time_ms / 1000.0) if (seconds and timed) else 1.0
-            ax.stairs(counts / len(values), edges * scale, label=f.name or None)
+            ax.stairs(counts / len(values), edges * scale, label=f.name or None,
+                      color=f.colour or None, linestyle=f.style)
         if log:
             ax.set_yscale("log")
         ax.set_xlabel(label)
@@ -304,10 +307,11 @@ class BlinkingSettings:
                                                 "exposure")
 
 
-def _localizations(ctx: Context):
-    """The localizations of what the layer shows and selects, and the blink
-    of each (``group_id`` on a merged layer, else None)."""
-    table, selection = ctx.table()
+def _localizations(ctx: Context, layer=None):
+    """The localizations of what a layer (``layer``: a `LayerTable`, else the
+    context's own) shows and selects, and the blink of each (``group_id`` on
+    a merged layer, else None)."""
+    table, selection = ctx.table() if layer is None else (layer.table, layer.selection)
     shown = selection.apply(table)
     ungrouped = ctx.ungrouped()[0]
     if table is ungrouped:
@@ -329,28 +333,71 @@ class Blinking(Plugin):
     name = "Blinking statistics"
     changes_locs = False
     per_region = True
-    version = "2"
+    version = "3"        # 3: each visible layer measured, drawn in its colour
 
     def run(self, ctx: Context, settings: BlinkingSettings) -> Result:
-        from ..metadata import file_frame_time, table_frame_time
-        locs, blink = _localizations(ctx)
-        if "frame" not in locs:
-            raise ValueError("the table has no frame attribute: "
-                             f"it has {', '.join(sorted(locs.keys()))}")
-        frame = np.asarray(locs["frame"])
+        # each visible layer on its own: two dyes blink differently, and
+        # comparing them is what the histograms are for (version 3)
+        layers = ctx.layers()
         if ctx.per_region:
-            values = region_blinking(frame, blink, settings.dark_time,
-                                     settings.frame_time_ms or table_frame_time(locs))
-            text = (f"{values['n_locs']} localizations, "
-                    f"{values['n_blinks']} blinks, {values['n_bursts']} bursts at "
-                    f"a dark time of {settings.dark_time} frames; mean on-time "
-                    f"{values['mean_on_frames']:.2f} frames, mean dark time "
-                    f"{values['mean_dark_frames']:.2f} frames")
-            return Result(text=text, values=values, settings=settings)
-        if not len(locs):
-            raise ValueError("no localizations to measure")
+            values, lines = {}, []
+            for layer in layers:
+                v = self._region(ctx, layer, settings)
+                values.update({f"{k}{layer.suffix}": x for k, x in v.items()})
+                lines.append((f"{layer.name}: " if len(layers) > 1 else "")
+                             + _region_text(v, settings.dark_time))
+            return Result(text="\n".join(lines), values=values, settings=settings)
+        found: List[MoleculeBlinking] = []
+        values: Dict[str, float] = {}
+        lines = []
+        for layer in layers:
+            here, n_locs, frame_time = self._view(ctx, layer, settings)
+            for f in here:
+                f.colour = layer.colour if len(layers) > 1 else ""
+            several_files = len(here) > 1
+            for k, f in enumerate(here):
+                f.style = ("-", "--", ":", "-.")[k % 4] if several_files else "-"
+                if len(layers) > 1:
+                    f.name = f"{layer.name}, {f.name}" if several_files else layer.name
+            found.extend(here)
+            v = view_values(here, n_locs, frame_time)
+            values.update({f"{k}{layer.suffix}": x for k, x in v.items()})
+            lines.append(f"{(layer.name + ': ') if len(layers) > 1 else ''}"
+                         f"{n_locs} localizations; molecules linked across "
+                         f"{settings.dark_time} dark frames within "
+                         f"{settings.distance_nm:g} nm")
+            lines += [f"  {f.name}: {f.summary()}" if len(layers) > 1
+                      else f"{f.name}: {f.summary()}" for f in here]
+            if ctx.stopped:
+                break
+        seconds = settings.time_axis == "seconds"
 
+        def plot(figure) -> None:
+            draw_histograms(figure, found, seconds=seconds, log=settings.log_y)
+
+        return Result(text="\n".join(lines), values=values,
+                      data={"files": found}, settings=settings,
+                      plot=Plot(draw=plot, panels=3, size=(5.5, 6.3)))
+
+    @staticmethod
+    def _region(ctx: Context, layer, settings: BlinkingSettings) -> Dict[str, float]:
+        from ..metadata import table_frame_time
+        locs, blink = _localizations(ctx, layer)
+        _need_frames(locs)
+        return region_blinking(np.asarray(locs["frame"]), blink, settings.dark_time,
+                               settings.frame_time_ms or table_frame_time(locs))
+
+    @staticmethod
+    def _view(ctx: Context, layer, settings: BlinkingSettings):
+        """One layer's molecules, a `MoleculeBlinking` per file; its count and
+        frame time."""
+        from ..metadata import file_frame_time, table_frame_time
         from ..render import positions
+        locs, blink = _localizations(ctx, layer)
+        _need_frames(locs)
+        if not len(locs):
+            raise ValueError(f"no localizations to measure in {layer.name}")
+        frame = np.asarray(locs["frame"])
         x, y = positions(locs)
         files = (np.asarray(locs["filenumber"]) if "filenumber" in locs
                  else np.zeros(len(locs), np.int64))
@@ -372,17 +419,18 @@ class Blinking(Plugin):
                 frame_time_ms=ft, name=name))
             if ctx.stopped:
                 break
-        values = view_values(found, len(locs),
-                             settings.frame_time_ms or table_frame_time(locs))
-        lines = [f"{len(locs)} localizations; molecules linked across "
-                 f"{settings.dark_time} dark frames within "
-                 f"{settings.distance_nm:g} nm"]
-        lines += [f"{f.name}: {f.summary()}" for f in found]
-        seconds = settings.time_axis == "seconds"
+        return found, len(locs), settings.frame_time_ms or table_frame_time(locs)
 
-        def plot(figure) -> None:
-            draw_histograms(figure, found, seconds=seconds, log=settings.log_y)
 
-        return Result(text="\n".join(lines), values=values,
-                      data={"files": found}, settings=settings,
-                      plot=Plot(draw=plot, panels=3, size=(5.5, 6.3)))
+def _need_frames(locs) -> None:
+    if "frame" not in locs:
+        raise ValueError("the table has no frame attribute: "
+                         f"it has {', '.join(sorted(locs.keys()))}")
+
+
+def _region_text(values: Dict[str, float], dark_time: int) -> str:
+    return (f"{values['n_locs']} localizations, "
+            f"{values['n_blinks']} blinks, {values['n_bursts']} bursts at "
+            f"a dark time of {dark_time} frames; mean on-time "
+            f"{values['mean_on_frames']:.2f} frames, mean dark time "
+            f"{values['mean_dark_frames']:.2f} frames")

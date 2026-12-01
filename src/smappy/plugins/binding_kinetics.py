@@ -99,21 +99,38 @@ def draw_trace(figure, first, last, n, span, seconds: float = 1.0,
     """Two panels on one time axis: each event a stem at its first frame as
     high as its localizations, and the cumulative events against the
     diagonal a constant rate would climb."""
-    first, last, n = (np.asarray(a, float) for a in (first, last, n))
+    draw_traces(figure, [{"first": first, "last": last, "n": n}], span, seconds,
+                unit, title)
+
+
+def draw_traces(figure, traces, span, seconds: float = 1.0, unit: str = "frames",
+                title: str = "") -> None:
+    """`draw_trace` for several layers on one time axis, each in its colour
+    (``traces``: dicts of ``first``, ``last``, ``n`` and, for several,
+    ``name`` and ``colour``)."""
     top, bottom = figure.subplots(2, 1, sharex=True, squeeze=True)
-    t = first * seconds
-    if len(t):
-        top.vlines(t, 0, n, color="0.25", lw=1)
-        top.plot(t, n, "o", ms=2.5, color="0.25")
-        top.hlines(n, t, (np.asarray(last, float) + 1) * seconds, color="0.25", lw=1)
+    lo, hi = span
+    several = len(traces) > 1
+    for trace in traces:
+        first, last, n = (np.asarray(trace[k], float) for k in ("first", "last", "n"))
+        dots = trace.get("colour") or "0.25"
+        line = trace.get("colour") or "#1f77b4"
+        t = first * seconds
+        if len(t):
+            top.vlines(t, 0, n, color=dots, lw=1)
+            top.plot(t, n, "o", ms=2.5, color=dots)
+            top.hlines(n, t, (last + 1) * seconds, color=dots, lw=1)
+        k = len(first)
+        name = trace.get("name", "") if several else ""
+        bottom.step(np.r_[lo, first, hi + 1] * seconds, np.r_[0, np.arange(1, k + 1), k],
+                    where="post", color=line, lw=1.2,
+                    label=f"{name}: events" if name else "events")
+        bottom.plot(np.array([lo, hi + 1]) * seconds, [0, k], "--",
+                    color=trace.get("colour") or "0.5", lw=0.9,
+                    alpha=0.6 if several else 1,
+                    label=None if several else "constant rate")
     top.set_ylabel("localizations\nper event", fontsize=8)
     top.set_ylim(bottom=0)
-    lo, hi = span
-    k = len(first)
-    bottom.step(np.r_[lo, first, hi + 1] * seconds, np.r_[0, np.arange(1, k + 1), k],
-                where="post", color="#1f77b4", lw=1.2, label="events")
-    bottom.plot(np.array([lo, hi + 1]) * seconds, [0, len(first)], "--", color="0.5",
-                lw=0.9, label="constant rate")
     bottom.set_ylabel("events so far", fontsize=8)
     bottom.set_xlabel(f"time ({unit})")
     bottom.set_xlim(lo * seconds, (hi + 1) * seconds)
@@ -179,7 +196,7 @@ class BindingKinetics(Plugin):
     changes_locs = False
     per_region = True
     follow_roi = True
-    version = "2"
+    version = "3"        # 3: each visible layer, its values ending _L2, _L3
 
     def describe(self, ctx, settings: BindingKineticsSettings) -> FormState:
         state = FormState()
@@ -195,52 +212,84 @@ class BindingKinetics(Plugin):
         return state
 
     def run(self, ctx: Context, settings: BindingKineticsSettings) -> Result:
-        locs, blink = _localizations(ctx)
+        # each visible layer on its own: two imager strands bind with their
+        # own rates; the first layer's numbers keep their names, the others'
+        # end in _L2, _L3 (version 3)
+        layers = ctx.layers()
+        values: Dict[str, Any] = {}
+        arrays: Dict[str, Any] = {}
+        texts, traces, events_by = [], [], {}
+        span, unit, scale = (0, 0), "frames", 1.0
+        for layer in layers:
+            v, a, events, spans, ft = self._kinetics(ctx, layer, settings)
+            values.update({f"{k}{layer.suffix}": x for k, x in v.items()})
+            arrays.update({f"{k}{layer.suffix}": x for k, x in a.items()})
+            events_by[layer.name] = events
+            text = summary_line(v)
+            if spans and len(spans) == 1 and v["n_events"]:
+                text += (f"; frames {v['first_frame']}-{v['last_frame']}, "
+                         f"mean at {v['mean_frame_rel']:.2f} of the acquisition, "
+                         f"{100 * v['peak_window_fraction']:.0f} % in its busiest "
+                         f"twentieth")
+            if not ctx.per_region and v["n_events"] > 1000:
+                text += ("; the selection is taken as one site: draw an ROI round one, "
+                         "or run per region")
+            texts.append((f"{layer.name}: " if len(layers) > 1 else "") + text)
+            if spans:
+                here = (min(lo for lo, _ in spans.values()),
+                        max(hi for _, hi in spans.values()))
+                span = here if not traces else (min(span[0], here[0]),
+                                                max(span[1], here[1]))
+            seconds = settings.time_axis == "seconds"
+            scale = ft / 1000.0 if seconds else 1.0
+            unit = "s" if seconds else "frames"
+            traces.append({"first": events.first.tolist(), "last": events.last.tolist(),
+                           "n": events.n.tolist(), "name": layer.name,
+                           "colour": layer.colour if len(layers) > 1 else ""})
+        title = (summary_line(values)
+                 if len(layers) == 1 else
+                 " / ".join(f"{t['name']}: {len(t['first'])} events" for t in traces))
+        trace = {"traces": traces, "span": list(span), "seconds": scale,
+                 "unit": unit, "title": title}
+        if len(traces) == 1:
+            # one layer: saved as before, so a region's figure reads either way
+            trace = {**{k: traces[0][k] for k in ("first", "last", "n")},
+                     "span": list(span), "seconds": scale, "unit": unit, "title": title}
+
+        def plot(figure) -> None:
+            draw_traces(figure, traces, span, seconds=scale, unit=unit, title=title)
+
+        return Result(text="\n".join(texts), values=values, arrays=arrays,
+                      settings=settings,
+                      data={"events": next(iter(events_by.values())),
+                            "events_by_layer": events_by, "trace": trace},
+                      plot=Plot(draw=plot, panels=2, size=(6.0, 4.4)),
+                      title="binding kinetics")
+
+    @staticmethod
+    def _kinetics(ctx: Context, layer, settings: BindingKineticsSettings):
+        """One layer's events and numbers: ``(values, arrays, events, spans,
+        frame time)``."""
+        locs, blink = _localizations(ctx, layer)
         if "frame" not in locs:
             raise ValueError("the table has no frame attribute: "
                              f"it has {', '.join(sorted(locs.keys()))}")
         if not len(locs) and not ctx.per_region:
-            raise ValueError("no localizations to measure: draw an ROI round a site")
+            raise ValueError(f"no localizations to measure in {layer.name}: draw an "
+                             "ROI round a site")
         frame = np.asarray(locs["frame"])
         file = (np.asarray(locs["filenumber"], np.int64) if "filenumber" in locs
                 else np.zeros(len(locs), np.int64))
-        files = np.unique(file)
-        spans = acquisition(ctx, locs, files, settings.frames)
+        spans = acquisition(ctx, locs, np.unique(file), settings.frames)
         ft = _seconds(settings, locs)
-        seconds = settings.time_axis == "seconds"
-        if seconds and not ft:
+        if settings.time_axis == "seconds" and not ft:
             raise ValueError(NO_FRAME_TIME)
         values, arrays, events = bk.region_kinetics(
             frame, blink, file, settings.link_gap, spans, settings.estimator,
             settings.influx, ft, settings.windows)
         if spans is None:
             spans = bk.spans_of(frame, file)
-        line = summary_line(values)
-        text = line
-        if spans and len(spans) == 1 and values["n_events"]:
-            text += (f"; frames {values['first_frame']}-{values['last_frame']}, "
-                     f"mean at {values['mean_frame_rel']:.2f} of the acquisition, "
-                     f"{100 * values['peak_window_fraction']:.0f} % in its busiest "
-                     f"twentieth")
-        if not ctx.per_region and values["n_events"] > 1000:
-            text += ("; the selection is taken as one site: draw an ROI round one, "
-                     "or run per region")
-        span = (min(lo for lo, _ in spans.values()), max(hi for _, hi in spans.values())) \
-            if spans else (0, 0)
-        scale = ft / 1000.0 if seconds else 1.0
-        unit = "s" if seconds else "frames"
-        trace = {"first": events.first.tolist(), "last": events.last.tolist(),
-                 "n": events.n.tolist(), "span": list(span), "seconds": scale,
-                 "unit": unit, "title": line}
-
-        def plot(figure) -> None:
-            draw_trace(figure, trace["first"], trace["last"], trace["n"], span,
-                       seconds=scale, unit=unit, title=line)
-
-        return Result(text=text, values=values, arrays=arrays, settings=settings,
-                      data={"events": events, "trace": trace},
-                      plot=Plot(draw=plot, panels=2, size=(6.0, 4.4)),
-                      title="binding kinetics")
+        return values, arrays, events, spans, ft
 
     def keep(self, result: Result):
         """The events (three numbers each) and the span: what the trace is
@@ -251,14 +300,20 @@ class BindingKinetics(Plugin):
 
     def restore(self, saved):
         try:
-            first, last, n = saved["first"], saved["last"], saved["n"]
+            if "traces" in saved:
+                traces = [{"first": t["first"], "last": t["last"], "n": t["n"],
+                           "name": str(t.get("name", "")),
+                           "colour": str(t.get("colour", ""))} for t in saved["traces"]]
+            else:
+                traces = [{"first": saved["first"], "last": saved["last"],
+                           "n": saved["n"]}]
             span = tuple(int(v) for v in saved["span"])
             scale, unit = float(saved.get("seconds", 1.0)), str(saved.get("unit", "frames"))
             title = str(saved.get("title", ""))
         except (KeyError, TypeError, ValueError):
             return None
-        return Result(plot=Plot(draw=lambda figure: draw_trace(
-            figure, first, last, n, span, seconds=scale, unit=unit, title=title),
+        return Result(plot=Plot(draw=lambda figure: draw_traces(
+            figure, traces, span, seconds=scale, unit=unit, title=title),
             panels=2, size=(6.0, 4.4)), title="binding kinetics")
 
 
@@ -350,7 +405,7 @@ class Qpaint(SiteAnalysisPlugin):
     Settings = QpaintSettings
     name = "qPAINT"
     changes_locs = False
-    version = "1"
+    version = "2"        # 2: a qPAINT per layer Binding kinetics measured
     evaluator = PATH
 
     def describe(self, ctx, settings: QpaintSettings) -> FormState:
@@ -366,19 +421,53 @@ class Qpaint(SiteAnalysisPlugin):
         return state
 
     def run(self, ctx: Context, settings: QpaintSettings) -> Result:
-        from .curves import Curves
         from .npc import column
         rows, ev = self.rows(ctx, settings)
         if not rows:
             raise ValueError("no binding kinetics in the regions yet: add Binding "
                              "kinetics to the per-region steps and run them")
         label = None if ev is None else ev.label
+        # Binding kinetics measured each visible layer, the first under its
+        # plain names and the others' ending _L2, _L3: one qPAINT per layer
+        suffixes = [""] + [f"_L{k}" for k in range(2, 10)
+                           if column(rows, f"qpaint_index_L{k}", label) is not None]
+        names = _layer_names(ctx, len(suffixes))
+        parts = [self._one(ctx, rows, ev, label, settings, suffix)
+                 for suffix in suffixes]
+        if len(parts) == 1:
+            lines, data, drawn = parts[0]
+        else:
+            lines, data = [], {"layers": {}}
+            for name, (part_lines, part_data, _) in zip(names, parts):
+                lines.append(f"{name}:")
+                lines += [f"  {line}" for line in part_lines]
+                data["layers"][name] = part_data
+            data.update({k: v for k, v in parts[0][1].items()})   # the first, as before
+
+        def plot(figure) -> None:
+            if len(parts) == 1:
+                draw_qpaint(figure, *parts[0][2])
+                return
+            for sub, name, (_, _, drawn) in zip(
+                    figure.subfigures(len(parts), 1, squeeze=False).ravel(), names, parts):
+                draw_qpaint(sub, *drawn)
+                sub.suptitle(name, fontsize=9)
+
+        return Result(text="\n".join(lines), data=data, settings=settings,
+                      plot=Plot(draw=plot, panels=4 * len(parts),
+                                size=(7.5, 5.6 * len(parts))), title="qPAINT")
+
+    def _one(self, ctx: Context, rows, ev, label, settings: QpaintSettings, suffix: str):
+        """One layer's qPAINT from the region results ending ``suffix``:
+        ``(lines, data, what draw_qpaint draws)``."""
+        from .curves import Curves
+        from .npc import column
 
         def values(name):
-            key = column(rows, name, label)
+            key = column(rows, name + suffix, label)
             if key is None:
-                raise ValueError(f"the region results have no {name}: run Binding "
-                                 "kinetics again")
+                raise ValueError(f"the region results have no {name + suffix}: run "
+                                 "Binding kinetics again")
             return np.array([np.nan if r.get(key) is None else r.get(key) for r in rows],
                             float)
 
@@ -397,15 +486,16 @@ class Qpaint(SiteAnalysisPlugin):
             wanted = {str(r["roi_id"]) for r in rows}
             for region in Curves().regions(ctx, ev):
                 if region.id in wanted:
-                    bright.append(region.arrays.get("bright_frames", np.zeros(0)))
-                    dark.append(region.arrays.get("dark_frames", np.zeros(0)))
+                    bright.append(region.arrays.get("bright_frames" + suffix, np.zeros(0)))
+                    dark.append(region.arrays.get("dark_frames" + suffix, np.zeros(0)))
         bright = np.concatenate(bright) if bright else np.zeros(0)
         dark = np.concatenate(dark) if dark else np.zeros(0)
         pooled = pooled_kinetics(totals[calibration], periods[calibration], bright,
                                  settings.influx, settings.known_sites)
         influx = pooled["influx"]
         if not (np.isfinite(influx) and influx > 0):
-            raise ValueError("the calibration regions have too few events for an influx")
+            raise ValueError("the calibration regions have too few events for an influx"
+                             + (f" in the results ending {suffix}" if suffix else ""))
         sites = index / influx
         what = "ROIs" if ev is None or ev.on_rois else "regions"
         lines = [f"{len(rows)} {what}; influx {influx:.4g}"
@@ -421,9 +511,16 @@ class Qpaint(SiteAnalysisPlugin):
         data = {"influx": influx, "influx_err": pooled["influx_err"],
                 "pooled": pooled, "sites": dict(zip(map(str, ids), sites.tolist())),
                 "calibration": [str(i) for i, c in zip(ids, calibration) if c]}
+        return lines, data, (bright, dark, index, sites, calibration, pooled, influx)
 
-        def plot(figure) -> None:
-            draw_qpaint(figure, bright, dark, index, sites, calibration, pooled, influx)
 
-        return Result(text="\n".join(lines), data=data, settings=settings,
-                      plot=Plot(draw=plot, panels=4, size=(7.5, 5.6)), title="qPAINT")
+def _layer_names(ctx: Context, n: int):
+    """What to call the layers of the results: the visible layers' names
+    where as many are shown as were measured, else by their place."""
+    try:
+        shown = [f.name for f in ctx.layers() if f.index is not None]
+    except Exception:
+        shown = []
+    if len(shown) == n:
+        return shown
+    return ["first layer"] + [f"layer {k} shown" for k in range(2, n + 1)]
