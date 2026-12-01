@@ -198,6 +198,39 @@ there), and *stuck* fits of another molecule include other walkers' pauses.  Wha
 used yet: a stuck molecule was there before the walker came (the static layer's spot, `layer` 1 of *Fit moving
 spots*, or its own earlier fits), a pause begins where the walk arrives; photons and colour.
 
+**Do stuck molecules break walkers?** (Jonas, 2026-12-01: an end stop is more likely a bright stuck molecule hiding a
+walker for a few frames than a walker landing on one -- if so, search those places and rejoin across them.)
+
+*From the truth* (`joining_breaks.py`, arm A): each walking own frame of an in-focus true walker is kept (fitted, in
+its main track), split (fitted, elsewhere) or missed (not fitted), against the distance to the nearest other molecule
+in state stuck.  Kept / split / missed:
+
+| | GFP, stuck < 150 nm | GFP, > 600 nm | far-red, < 150 nm | far-red, > 600 nm |
+| --- | --- | --- | --- | --- |
+| base1 | 0.25 / 0.07 / 0.68 | 0.30 / 0.09 / 0.61 | 0.19 / 0.12 / 0.69 | 0.16 / 0.09 / 0.76 |
+| slow1 | 0.24 / 0.05 / 0.71 | 0.30 / 0.07 / 0.63 | 0.17 / 0.10 / 0.73 | 0.16 / 0.07 / 0.77 |
+
+A stuck molecule close by adds 7 - 8 points of missed frames in GFP and none in far-red; its brightness changes
+nothing.  Walkers are missed in 61 - 77 % of their walking frames wherever they are -- in this 2.5 um cell only 37 %
+of a walker's spots are within 300 nm of focus -- and found but in another track in only 5 - 12 %.
+
+*On movie 6* (`joining_ends.py`): stuck spots searched for explicitly -- the static layer (raw less dynamic, the
+running median up to a constant) every 10th own frame, local maxima 6 robust sigmas above a 15 px median (0.24 | 0.18
+per um^2 on movie 6; on base1 0.13 | 0.14 against 0.26 | 0.16 in-focus stuck molecules in the truth).  For arm A's
+walker tracks, the share of track ends, of inner fits (3+ from an end) and of random places in the circle within
+250 nm of a stuck spot:
+
+| | GFP ends / inner / random | far-red ends / inner / random |
+| --- | --- | --- |
+| movie 6 | 0.09 / 0.15 / 0.04 | 0.13 / 0.20 / 0.04 |
+| base1 | 0.05 / 0.06 / 0.02 | 0.07 / 0.12 / 0.03 |
+
+(at 150 and 400 nm the same order).  Walkers run past stuck spots far more often than chance -- both sit on the
+microtubules -- but **their tracks do not end there more often than they pass them**; ends are rarer near stuck spots
+than inner fits.  So neither the simulation nor movie 6 shows stuck molecules as a main cause of end stops, and
+bridging across them has little to win at these densities.  Not tested: a stuck spot dimmer than the search's
+threshold, and end stops that are true pauses (a pause longer than +-40 own frames is in the static layer itself).
+
 **Next, if this goes on**: score the arms with *Classify tracks* instead of the walking test; restrict joins to
 walk-to-walk and walk-to-pause at one place (the still model now joins diffusers too); add the network's motion state
 and, for two colours, **co-movement with the other colour** (Jonas, 2026-12-01: a track of each colour moving
