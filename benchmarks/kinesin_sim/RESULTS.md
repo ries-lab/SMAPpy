@@ -119,3 +119,63 @@ the walking test is too lenient for the far-red half's low signal (~190 photons 
 shuffled-frame control does not show it.  Small numbers -- 8 and 4 per cell.  Jonas's remarks: several walkers
 pause at a start or end (2, 23), two run close together (5), some split or change brightness and speed (3, 19, 23),
 one may be out of focus (1).
+
+## 8. Break and reglue (`joining.py`, 2026-12-01)
+
+Arms A - C of `docs/tracking-joining-review.md` §5 on the dynamic layer's usual fits (N = 40, 7 px, cutoff 1.2),
+the movies made again by `joining_data.py` (seeds as before).  **A** today's linker (300 nm, memory 3); **B** strict
+linking with each ambiguous link cut (another candidate of the same lag within *margin* of the chosen distance);
+**C** B's tracklets of at least *pieces* localizations reglued by one global assignment over ends and later starts
+(gaps up to 20 own frames; cost the better of a *still* and a *walking* chi^2 -- the end's line carried on by the two
+pieces' mean velocity -- plus their velocities' disagreement and 0.3 per skipped frame; no join 9); *+fill* puts
+short pieces' points into a join's gap where one join alone claims them; *A + reglue* reglues A's tracks uncut.  A
+does not reproduce §6's numbers (base1 GFP 0.34 recall at 0.38 precision against 0.27 at 0.63; movie 6 GFP
+64.0 (21.5) walkers against 33.5 (9.3)): the simulator or preset has moved since; the arms share their fits.
+
+**Planted encounters first** (`joining_toy.py`: 50 nm per frame, sigma 60 nm, 15 % missing): C, without fill, cuts
+tracks per molecule from 1.9 - 2.7 to 1.4 - 1.9 and molecule switches 5 - 8 times (cross 131 -> 18, past a stuck
+molecule 87 -> 24, overtaking 402 -> 55).  Joins of pieces of 3+ localizations are ~90 % right; the 1 - 2 point
+fragments the cut leaves at the encounter are coin flips, so they are not joined, and filling gaps with them brings
+the switches back (C + fill 128 at the crossing).
+
+**On the simulations**, in-focus walkers called (out of) and precision, GFP | far-red:
+
+| | base1 | base2 | slow1 |
+| --- | --- | --- | --- |
+| A, today | 126 (371) 0.38 \| 43 (182) 0.55 | 146 (434) 0.43 \| 40 (206) 0.42 | 44 (156) 0.21 \| 16 (76) 0.27 |
+| B, memory 1, margin 100 | 121 0.41 \| 26 0.51 | 134 0.45 \| 31 0.51 | 37 0.19 \| 7 0.17 |
+| C, memory 1, margin 100, pieces 3 | 120 0.42 \| 29 0.52 | 128 0.45 \| 38 0.52 | 43 0.20 \| 14 0.36 |
+| C, memory 3, margin 50, pieces 2 | 120 0.38 \| 44 0.57 | 134 0.42 \| 45 0.47 | 46 0.22 \| 24 0.35 |
+| A + reglue | 124 0.38 \| 43 0.54 | 131 0.41 \| 41 0.44 | 46 0.21 \| 21 0.32 |
+
+Of a true walker's walking fits, the largest share in one track (median), A -> C (memory 3): base1 0.80 -> 0.88 |
+0.37 -> 0.53, base2 0.80 -> 0.83 | 0.44 -> 0.67, slow1 0.78 -> 0.94 | 0.50 -> 0.88.  Molecule switches per 100
+tracks rise 10 - 20 % (base1 GFP 259 -> 291), most of them in GFP's dense field, where the 200 nm matching itself is
+unsure.  Speeds are unchanged (fit / true 0.99 - 1.05).
+
+**On movie 6**, walkers per 100 um^2 (shuffled frames), GFP | far-red: A 64.0 (21.5) | 19.4 (4.8); B 54.4 (7.0) |
+11.7 (2.4); C 47.4 (10.8) | 14.7 (2.4); C memory 3 51.6 (21.8) | 17.6 (7.7); A + reglue 55.5 (22.1) | 18.8 (6.1).
+
+**What it says.**
+
+* **Regluing joins the right pieces** -- the largest share of a walker in one track rises everywhere, most for the
+  dim far-red half and slow walkers (0.50 -> 0.88 on slow1) -- but **walkers called hardly move**: GFP -6, -12, +2,
+  far-red +1, +5, +8 of 182, 206, 76 (summed over the three movies 99 -> 113 far-red, 316 -> 300 GFP).  Where they
+  are lost is detection (base1: 138 of 371 GFP and 104 of 182 far-red in-focus walkers never located) and the walking
+  test (68 | 18 linked but not called), as §6 found.
+* **Cutting at ambiguous links costs more than it saves** at these densities: with memory 1 the dim far-red half
+  loses a third of its walkers (gaps of 2+ own frames are the rule there), and margins of 50 - 100 nm cut many
+  right links in GFP.  Memory 3 with a small margin is the usable setting.
+* **On movie 6 it does not pay**: fewer walkers and, with memory 3, more by chance (far-red 4.8 -> 7.7).  Joined
+  tracks carry pauses and stretches of other motion that the walking test (steady progress, eccentricity) refuses,
+  and with frames shuffled the regluing makes chance tracks longer.  A judgement by `segment_tracks`' walking score
+  (*Classify tracks*), which allows pauses, would score joined tracks fairly; the walking test here does not.
+* B with memory 1 is the only arm that cuts chance walkers on movie 6 (GFP 21.5 -> 7.0), at the cost of 15 % of
+  them: tight linking as a precision knob, not a joiner.
+
+**Next, if this goes on**: score the arms with *Classify tracks* instead of the walking test; restrict joins to
+walk-to-walk and walk-to-pause at one place (the still model now joins diffusers too); add the network's motion state
+and, for two colours, **co-movement with the other colour** (Jonas, 2026-12-01: a track of each colour moving
+together vouches for both one's joins); and planted crossings in the simulator, where identity at an encounter can be
+scored directly, as in the toy.  At today's densities the gain is in the far-red half and slow walkers, small in
+numbers called.

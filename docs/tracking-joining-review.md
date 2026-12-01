@@ -369,6 +369,12 @@ On the simulations the pilot and RESULTS.md already use, with the truth (`track_
 
 A day's work for A - C on existing simulations; D and E a day more each.
 
+**Run (2026-12-01), arms A - C: `benchmarks/kinesin_sim/RESULTS.md` §8.**  On planted encounters regluing
+cuts identity switches 5 - 8 times; on the kinesin simulations it keeps more of each walker in one track (most
+for far-red and slow walkers) but changes the walkers called little, and on movie 6 it does not beat today's
+linker against the shuffled-frame control.  Detection and the walking test, not the linker, still decide the
+counts at these densities.
+
 ## References
 
 Checked in PubMed or at the publisher / arXiv (2026-12-01); code licences from the repositories'

@@ -241,6 +241,33 @@ def score_half(locs, truth, ch, parity, centre, radius_px, h, track_ids=None, fi
             e["run_length"] = int(best[2] - best[1] + 1)
         errors.append(e)
 
+    # identity (joining.py): per in-focus true walker, the tracks of MIN_RUN or more fits its
+    # walking fits fall in and the largest share in one; per such track, the changes of
+    # molecule along it (matched fits only, in time order)
+    long_track = np.zeros(len(r.n) + 1, bool)
+    long_track[:-1] = r.n >= MIN_RUN
+    fragments, best_share = [], []
+    for mol in focused:
+        wk = set()
+        for w in runs:
+            if w[0] == mol:
+                wk.update(range(w[1], w[2] + 1))
+        rows = np.flatnonzero((fit_mol == mol) & np.isin(k, list(wk)))
+        if not len(rows):
+            continue
+        tr = track_of[rows]
+        tr = tr[(tr >= 0) & long_track[tr]]
+        counts = np.bincount(tr) if len(tr) else np.zeros(1, int)
+        fragments.append(int((counts >= 2).sum()))
+        best_share.append(counts.max() / len(rows))
+    switches = 0
+    n_long = int(long_track.sum())
+    for j in np.flatnonzero(long_track[:-1]):
+        rows = r.order[r.start[j]:r.start[j] + r.n[j]]
+        m = fit_mol[rows[np.argsort(k[rows], kind="stable")]]
+        m = m[m >= 0]
+        switches += int((np.diff(m) != 0).sum())
+
     # per localization: true state against what became of it
     pred = np.where(track_of < 0, 2, np.where(np.isin(track_of, list(walk_set)), 0, 1))
     confusion = np.zeros((5, 3), int)
@@ -276,6 +303,10 @@ def score_half(locs, truth, ch, parity, centre, radius_px, h, track_ids=None, fi
                            if errors else None),
         "covered_share_median": (float(np.median([e["length"] / e["run_length"] for e in errors
                                                   if "run_length" in e])) if errors else None),
+        "fragments_per_walker_mean": float(np.mean(fragments)) if fragments else None,
+        "best_share_median": float(np.median(best_share)) if best_share else None,
+        "tracks": n_long,
+        "switches_per_100_tracks": 100 * switches / max(n_long, 1),
         "confusion_rows": list(STATES) + ["unmatched"],
         "confusion_cols": ["walker track", "other track", "unlinked"],
         "confusion": confusion.tolist(),
