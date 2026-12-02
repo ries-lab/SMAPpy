@@ -333,14 +333,49 @@ x4 0.41 -> 0.45, 0.53 -> 0.55), the walkers and the diffusers unchanged; 6 adds 
   239 co-moving pairs against 9 by chance, 158 pairs holding a walker.
 
 **Not done, for later**:
-* A model per half from the training window: it trains on a movie, so a split camera's two dyes train one model on
-  the whole chip unless a movie of one half is given.  The kinesin models were one per half; whether one model for
-  both loses on these data is not measured.
-* The prefit under alternating excitation reads every frame, lit and dark; its photon and background ranges for a
-  tracking job were not checked against the hand-set ones the kinesin models trained with.
-* netfit's pruning in code (presence, lag 2, anchor, slots, the joint loss): the outputs are off in every new job,
-  but the code that reads them stays, so the KD models of the evidence still load.
-* *Link tracks*' *predicted offsets* algorithm (a table fitted once linked again): the network fitter links itself,
-  so it is a convenience; not added.
 * The per-class gate and promotion (section 2.3) for diffusing and still: no evidence yet that they help.
+* A chance control for the diffusing and stopped classes: the shuffled movie keeps stuck molecules stuck and makes
+  chance "diffusers" of the crowded field (1.2 - 2.0 times the movie's on the network's control).
 * Pretrained 2D models (section 3), diffusion in fewer dimensions (section 3).
+* Whether one model for both halves loses against one per half on these data: not measured (the window now trains
+  one per half, as the kinesin models were).
+
+## 7. 2026-12-02: a model per half from the window, its prefit, the relinking, the pruning
+
+* **A model per half.**  *molecules move* on a split camera (a Gaussian PSF's *channels* on two channels) prefits
+  each half on its own -- cut and flipped as the fitter cuts it (`ChannelsSettings.layout_for`), read in its own
+  frames (`own_frame_readers`: `dynamic_layer.own_frames` on the first 200 frames, extended by parity) -- and writes a
+  job per half, `<folder>_main` and `<folder>_other`; *estimates of* switches the form between the halves, each
+  keeping its edits (`run_prefit_halves`, `write_jobs`).  The fitter's *Train a model...* hands over its *channels*
+  and starts on Gaussians.
+* **The prefit under alternating excitation, checked on movies 1 - 7.**  Reading its own frames was right (each
+  movie's parity found, 2500 - 3800 times brighter), but the raw frames' Gaussian prefit was not usable: on movie 6
+  the main half came to photons 131 - 64,779, background -0.9 - 1184 and widths -7 - 543 nm (KC was trained on
+  200 - 8000 on 250 - 800).  The brighter the fully-on fits, the wider (median 204 - 336 nm above the 75th
+  percentile): cell structures, not molecules.  The lit mask changed nothing (the fits lie in the lit disc).  Now,
+  with *molecules move*, the Gaussian prefit fits the moving layer (`dynamic_reader`: the frames less their running
+  median of 81 own frames, on its pedestal), keeps the fits within 1.5 robust spreads of the fully-on fits' median
+  log width (`core_widths`; at 2.0 movie 3's widths reached below what the Gaussians can be drawn at), and reads the
+  background from the static layer under the kept fits (`under_fits`; a fixed lit mask split a test half lit evenly
+  at a bright structure).  A width range starting below the drawable floor starts there (`gaussian_psf.narrowest`).
+
+  | movie | GFP photons | GFP background | GFP widths (nm) | far-red photons | far-red background | far-red widths |
+  |---|---|---|---|---|---|---|
+  | 1 | 165 - 7707 | 277 - 1038 | 50 - 171 | 31 - 728 | 8.2 - 33 | 68 - 169 |
+  | 2 | 158 - 6920 | 203 - 923 | 52 - 159 | 36 - 535 | 8.4 - 33 | 70 - 169 |
+  | 3 | 205 - 18334 | 325 - 1903 | 47 - 199 | 35 - 929 | 8.5 - 43 | 67 - 179 |
+  | 4 | 170 - 15601 | 324 - 1511 | 47 - 208 | 33 - 749 | 8.6 - 38 | 70 - 170 |
+  | 5 | 186 - 13081 | 284 - 1397 | 47 - 177 | 32 - 822 | 8.0 - 34 | 66 - 174 |
+  | 6 | 159 - 9666 | 272 - 1307 | 51 - 164 | 32 - 788 | 8.7 - 42 | 68 - 185 |
+  | 7 | 161 - 8007 | 293 - 1130 | 50 - 165 | 33 - 868 | 7.8 - 32 | 73 - 165 |
+  | KC, by hand | 200 - 8000 | 250 - 800 | | 30 - 600 | 5 - 30 | |
+
+  A model trained from these ranges against KC is not done: they are near, a little wider, which is the prefit's
+  rule (half the 1st percentile to 1.5 times the 99th).  The raw-frame rule is unchanged where molecules do not
+  move.
+* ***Link tracks*' *predicted offsets*** (`link_tracks.link_by_offsets`): the fitter's linking run again on its
+  table with other settings, in each colour's own frames from the fit's record, writing ``layer``.
+* **netfit's pruning**: presence, lag 2, the anchor and the joint loss are gone from the network and the loss; KC's
+  layout is unchanged and loads; a model with them (the pilot's KD) is refused, by the network and the fitter's
+  header check.  The per-slot layout and ``slot_peak`` stay -- they cost nothing at one slot and serve static
+  two-slot models.

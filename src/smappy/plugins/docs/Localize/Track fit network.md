@@ -56,8 +56,11 @@ or diffusing molecules are called walkers.
 **What it needs**: a model trained with moving molecules -- *Train a
 model...* opens the training window, where the part *molecules move* turns
 this on -- and, for two colours, the beads that register the halves.  A
-model trained without moving molecules is refused.  A split camera's halves
-may each have their own model (*second colour's*), trained for its dye.
+model trained without moving molecules is refused, and so is a model of the
+tracks pilot with outputs no longer read.  A split camera's halves each
+have their own model (*model* and *second colour's*): the training window,
+opened from here, takes this fitter's *channels* and writes a job per half,
+each prefitted on its half's own frames.
 
 **When not to use it**: for molecules that do not move (a DECODE or
 Gaussian fit); without a trained model; for a live acquisition (it needs the
@@ -182,7 +185,8 @@ is refused before the movie is read.
 
 ### model.path_2
 For a split camera whose dyes differ in brightness and background (GFP and
-a far-red dye), a model trained for each half did better than one for both.
+a far-red dye), a model trained for each half: the training window's
+`_other` job.  Empty, the first model serves both halves.
 
 ### model.threshold
 Lower finds more dim molecules and more false ones; the linking and the

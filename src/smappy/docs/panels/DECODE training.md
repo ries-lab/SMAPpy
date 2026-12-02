@@ -2,7 +2,7 @@
 title: DECODE training
 summary: Prepares a DECODE training from a movie -- a short Spline 3D fit of it sets what the training simulates -- writes it as a job folder beside the movie, trains it on this computer or a workstation over ssh, follows its curves and tries the model on the data.
 widget: smappy.gui.train_window.TrainWindow
-covers: [smappy.gui.train_window.run_prefit, smappy.gui.train_window.run_prefit_two, smappy.netfit.prefit_two.prefit_two, smappy.netfit.prefit_two.dye_shares, smappy.netfit.prefit_two.kind_of, smappy.netfit.job.two_channel_settings, smappy.gui.train_window.two_channel_problem, smappy.gui.train_window.netfit_params, smappy.netfit.job.settings_from_estimates, smappy.netfit.job.train_folder, smappy.netfit.metrics.outliers_and_inliers, smappy.gui.train_window.prepared_by_hand, smappy.gui.train_window.write_job, smappy.gui.train_window.default_folder, smappy.gui.train_window.start_here, smappy.gui.train_window.stop, smappy.gui.train_window.draw_progress, smappy.gui.train_window.try_on_data, smappy.gui.train_window.start_on_host, smappy.gui.train_window.HostFollower, smappy.training.jobs.status, smappy.training.remote, smappy.training.remote.others, smappy.training.remote.adopt, smappy.training.progress.converged, smappy.training.progress.stop_status, smappy.training.reference.robust_width, smappy.training.reference.subpixel_histogram, decode_smlm.training.test_crlbs, smappy.training.joint_crlb.bounds, smappy.gui.train_window._split_panel, smappy.gui.train_window.rule_line, smappy.training.jobs.Status, smappy.gui.preferences.HostsPage, smappy.gui.train_window.simulated_frames, smappy.gui.train_window.simulated_frames_two, smappy.gui.train_window.channels_side_by_side, smappy.netfit.bounds.drawn_crlb, smappy.training.prefit.prefit, decode_smlm.prefit.estimates, smappy.gui.train_window.in_the_sample, smappy.calibrate.depth.for_sample, smappy.gui.train_window.psf_kind, smappy.gui.train_window.model_choices, smappy.gui.train_window.on_time_range, smappy.gui.train_window.prefit_blocks, smappy.gui.train_window.frames_read, smappy.gui.train_window.run_prefit_4pi, smappy.gui.train_window.fourpi_params, smappy.gui.train_window.fourpi_job_calibration, smappy.gui.train_window.simulated_frames_4pi, smappy.gui.train_window.fourpi_side_by_side, smappy.netfit.fourpi.prefit, smappy.netfit.fourpi.cavity_motion, smappy.netfit.fourpi.settings_from_prefit, smappy.gui.train_window.run_prefit_gaussian, smappy.gui.train_window.gaussian_drawn, smappy.calibrate.gaussian_psf.gaussian_calibration, smappy.calibrate.gaussian_psf.sigma_range, smappy.calibrate.gaussian_psf.as_widths, smappy.calibrate.gaussian_psf.dual_calibration, smappy.calibrate.gaussian_psf.width_ratio, smappy.netfit.prefit_two.prefit_two_gaussian, smappy.gui.train_window.run_prefit_gaussian_two, smappy.gui.train_window.gaussian_transform, smappy.gui.train_window.motion_settings, smappy.netfit.job.from_physical]
+covers: [smappy.gui.train_window.run_prefit, smappy.gui.train_window.run_prefit_two, smappy.netfit.prefit_two.prefit_two, smappy.netfit.prefit_two.dye_shares, smappy.netfit.prefit_two.kind_of, smappy.netfit.job.two_channel_settings, smappy.gui.train_window.two_channel_problem, smappy.gui.train_window.netfit_params, smappy.netfit.job.settings_from_estimates, smappy.netfit.job.train_folder, smappy.netfit.metrics.outliers_and_inliers, smappy.gui.train_window.prepared_by_hand, smappy.gui.train_window.write_job, smappy.gui.train_window.default_folder, smappy.gui.train_window.start_here, smappy.gui.train_window.stop, smappy.gui.train_window.draw_progress, smappy.gui.train_window.try_on_data, smappy.gui.train_window.start_on_host, smappy.gui.train_window.HostFollower, smappy.training.jobs.status, smappy.training.remote, smappy.training.remote.others, smappy.training.remote.adopt, smappy.training.progress.converged, smappy.training.progress.stop_status, smappy.training.reference.robust_width, smappy.training.reference.subpixel_histogram, decode_smlm.training.test_crlbs, smappy.training.joint_crlb.bounds, smappy.gui.train_window._split_panel, smappy.gui.train_window.rule_line, smappy.training.jobs.Status, smappy.gui.preferences.HostsPage, smappy.gui.train_window.simulated_frames, smappy.gui.train_window.simulated_frames_two, smappy.gui.train_window.channels_side_by_side, smappy.netfit.bounds.drawn_crlb, smappy.training.prefit.prefit, decode_smlm.prefit.estimates, smappy.gui.train_window.in_the_sample, smappy.calibrate.depth.for_sample, smappy.gui.train_window.psf_kind, smappy.gui.train_window.model_choices, smappy.gui.train_window.on_time_range, smappy.gui.train_window.prefit_blocks, smappy.gui.train_window.frames_read, smappy.gui.train_window.run_prefit_4pi, smappy.gui.train_window.fourpi_params, smappy.gui.train_window.fourpi_job_calibration, smappy.gui.train_window.simulated_frames_4pi, smappy.gui.train_window.fourpi_side_by_side, smappy.netfit.fourpi.prefit, smappy.netfit.fourpi.cavity_motion, smappy.netfit.fourpi.settings_from_prefit, smappy.gui.train_window.run_prefit_gaussian, smappy.gui.train_window.gaussian_drawn, smappy.calibrate.gaussian_psf.gaussian_calibration, smappy.calibrate.gaussian_psf.sigma_range, smappy.calibrate.gaussian_psf.as_widths, smappy.calibrate.gaussian_psf.dual_calibration, smappy.calibrate.gaussian_psf.width_ratio, smappy.netfit.prefit_two.prefit_two_gaussian, smappy.gui.train_window.run_prefit_gaussian_two, smappy.gui.train_window.gaussian_transform, smappy.gui.train_window.motion_settings, smappy.netfit.job.from_physical, smappy.gui.train_window.own_frame_readers, smappy.gui.train_window.movie_reader, smappy.gui.train_window.run_prefit_halves, smappy.gui.train_window.write_jobs, smappy.gui.train_window.dynamic_reader, smappy.gui.train_window.core_widths, smappy.gui.train_window.under_fits, smappy.calibrate.gaussian_psf.narrowest]
 ---
 
 ## What it does
@@ -463,13 +463,19 @@ walking or diffusing.
 pixel and frame time, which the microscope part must give.  *lit* every
 other frame (alternating excitation): the colour's own frames are twice the
 frame time apart and the exposure half of that, so a walker moves twice as
-far between frames and blurs half as much.  For a split camera, train on
-the whole chip (*channels*: the chip whole): one model learns both dyes'
-spots, and *Fit moving spots (network)* runs it on each half; a model per
-dye -- which did better for the kinesin movies, GFP and far-red differing in
-brightness and background -- is trained from a movie of one half each.  A
-two-channel model with moving molecules is refused, and so is DECODE's own
-network (*model*, under *more*).
+far between frames and blurs half as much.
+
+For a split camera (*PSF* *Gaussian*, *channels* on two channels, as *Fit
+moving spots (network)* reads it -- its *Train a model...* fills them in)
+a model is trained for each half: the two dyes differ in brightness and
+background (GFP and a far-red dye by a factor of 10 to 30 on the kinesin
+movies), and the kinesin models were one per half.  *Prefit* prefits each
+half on its own, cut, flipped and read in its own frames as the fitter cuts
+them; *Estimates* holds each half's (*estimates of*); and *Write job*
+writes two jobs, `<folder>_main` and `<folder>_other`, the fitter's *model*
+and *second colour's*, to start one after the other.  A two-channel model
+(*DECODE-Plex-like*) with moving molecules is refused, and so is DECODE's
+own network (*model*, under *more*).
 
 ### Prefit
 Fits *prefit frames* of the movie (under the form's *more*: 500 by default,
@@ -482,9 +488,33 @@ four times the blocks at a time, up to the whole movie: the photons are
 measured on those frames, and the rule that would stand in for them,
 from whole blinks, can be several times off.
 
+With *molecules move* the prefit reads the movie as the tracking fitter
+reads it.  Under alternating excitation (*lit* every other frame) it reads
+only the frames the colour's laser lit -- which ones, it finds from the
+first 200 frames' brightness, as *Fit moving spots* does -- so a blink lasts
+as many frames as the network sees it for, and the photons and background
+are those of lit frames.  A movie lit throughout is read whole.  With a
+Gaussian PSF it fits the moving layer, as *Fit moving spots* does: each
+frame less the running median of 81 own frames around it, on the smoothed
+level of that median (its pedestal).  A cell's static structures are then
+not fitted as molecules: on the raw frames of the kinesin movies the
+brightest "molecules" were structures 200 to 340 nm wide, the photons
+reached 65,000 and the widths ran from below zero to 540 nm.  Of those fits
+it keeps the ones whose width lies within 1.5 robust standard deviations
+(in log width) of the median width of the frames a molecule was fully on in,
+and takes the photons and widths from them.  The background is read from
+the running median where each kept fit is: what the network sees under the
+molecules it is to find, inside the cell and the lit field.  On kinesin
+movies 1 to 7 that gave 158 to 18,000 photons on 200 to 1900 a pixel for
+GFP, and 31 to 930 on 8 to 43 for far-red -- near the ranges the kinesin
+models were trained on by hand (200 to 8000 on 250 to 800, and 30 to 600
+on 5 to 30).
+
 ### Estimates
 The training's ranges, editable, and typed by hand where no prefit was run.
-The photons are those of a frame a molecule is fully on in, not of a whole
+For a model per half (*molecules move* on a split camera), *estimates of*
+says which half's they are; each half keeps its own edits while the other
+is shown, and typed by hand they serve both.  The photons are those of a frame a molecule is fully on in, not of a whole
 blink.  Fits far brighter than the rest (more than three robust standard
 deviations above the median, in log photons) are left out: they are
 overlapping molecules, and in a crowded movie they alone would set the
@@ -529,7 +559,9 @@ a little sharper or wider than one movie's.  The partly-on first and last
 frames of a blink are left out because they are dim and their widths
 scatter.  Type the range instead where no prefit was run, or for a model to
 serve other data: about 1 to 1.6 pixels' worth at focus, more for a thick
-sample.  With two Gaussian channels *width* is the main channel's, and
+sample.  A range reaching below what the Gaussians can be drawn at (0.3
+pixels, with two 5 nm planes below the range and one for rounding) starts
+there: narrower fits are noise.  With two Gaussian channels *width* is the main channel's, and
 *second channel's width* how many times as wide the other channel's spot is.
 
 ### Advanced: method.yaml
@@ -540,7 +572,8 @@ such file, and the button is off.
 ### Write job
 Writes the job folder and selects it: from the prefit's estimates as edited,
 or, with no prefit, from those typed in, the camera read from the movie and
-*microscope*.
+*microscope*.  For a model per half it writes two, each from its half's
+estimates; start each.
 
 ### Train
 Where it trains (*run on*: this computer, or a training host), the most
