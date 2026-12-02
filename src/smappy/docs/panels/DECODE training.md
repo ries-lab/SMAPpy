@@ -561,11 +561,18 @@ cell's range reached the calibration's limits, and the network was
 trained for z where there were hardly any molecules.
 
 With *PSF* *Gaussian* the widths take the place of z: *width* ... *to*, the
-Gaussian's sigma in the sample, in nm.  The prefit's range is the 2nd to
-98th percentile of the widths Gaussian 2D fitted in frames a molecule was
-fully on in, widened by 15 % of that range on either side, and never
-narrower than 15 % below and above their median, so that a model serves spots
-a little sharper or wider than one movie's.  The partly-on first and last
+Gaussian's sigma in the sample, in nm.  The range starts at 75 nm, a little
+below the in-focus width of GFP in a cell (the diffraction limit at the
+buffer's refractive index, 0.21 × 515 nm / 1.33 = 81 nm), whatever the fits
+say: their narrow end is dim fits scattering, and with *molecules move* a
+fit's width follows its photons.  Starting low costs a model nothing -- the
+far-red kinesin model trained on 75 -- 250 nm found as many walkers as the
+one trained on 105 -- 240 -- and one width range serves every dye.  Type it
+lower for blue dyes at the coverslip (0.21 × 450 nm / 1.5 = 63 nm).  The top
+is the 98th percentile of the widths Gaussian 2D fitted in frames a
+molecule was fully on in, widened by 15 % of the 2nd to 98th percentile's
+range, and at least 15 % above their median, so that a model serves spots a
+little wider than one movie's.  The partly-on first and last
 frames of a blink are left out because they are dim and their widths
 scatter.  Type the range instead where no prefit was run, or for a model to
 serve other data: about 1 to 1.6 pixels' worth at focus, more for a thick

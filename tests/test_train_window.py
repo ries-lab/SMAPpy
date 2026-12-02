@@ -477,7 +477,8 @@ def test_a_gaussian_job_draws_the_widths_the_prefit_found_with_its_z_the_width(g
     settings.psf = "gaussian"
     prepared = run_prefit(settings)
     lo, hi = prepared.sigma_nm
-    assert 90 < lo < 125 and 155 < hi < 200                     # the drawn 120 -- 160 nm, widened
+    # the drawn 120 -- 160 nm, widened at the top; the bottom the default lowest, whatever the fits' low end
+    assert lo == 75.0 and 155 < hi < 200
     assert prepared.estimates.z_nm == pytest.approx(((lo - hi) / 2, (hi - lo) / 2))
     form = estimate_settings(prepared.estimates, sigma_nm=prepared.sigma_nm)
     form.sigma_min_nm, form.sigma_max_nm = 110.0, 170.0              # as typed in the form
@@ -667,7 +668,7 @@ def test_molecules_move_on_a_split_camera_prefits_each_half_in_its_own_frames_an
     assert main.estimates.photons_range[1] > 2 * other.estimates.photons_range[1]
     # (the movie's spots last a frame, so the photons are read from the blinks: their mean, the truth's)
     assert 2400 < main.estimates.intensity_mu_sig[0] < 3800 and 600 < other.estimates.intensity_mu_sig[0] < 1050
-    assert 100 < main.sigma_nm[0] and main.sigma_nm[1] < 250
+    assert main.sigma_nm[0] == 75.0 and main.sigma_nm[1] < 250
     # the background under the molecules, from the static layer: its low end each half's lit level (20, 60), its
     # high end taking in the blob the molecules lie on too
     (lo_main, hi_main), (lo_other, hi_other) = main.estimates.background, other.estimates.background

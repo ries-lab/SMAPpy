@@ -49,6 +49,13 @@ MIN_ROI = 13
 #: ``SIGMA_AT_LEAST`` of the median on either side: a model is used again on spots a little sharper or
 #: wider than one movie's
 SIGMA_QUANTILES, SIGMA_WIDEN, SIGMA_AT_LEAST = (0.02, 0.98), 0.15, 0.15
+#: the lowest width a training draws, nm, by default, whatever the fits say: a little below the in-focus width of
+#: GFP in a cell, the diffraction limit at the buffer's index (0.21 x 515 nm / 1.33 = 81 nm; far-red 107).  The
+#: fits' own low end is no measure of it -- dim fits scatter narrow, and on the moving layer a fit's width follows
+#: its photons (docs/tracking-network-plan.md §8) -- and starting there costs a model nothing: the far-red
+#: kinesin model trained on 75 - 250 nm scored as the one on 105 - 240 (KN1).  Typed lower for blue dyes at the
+#: coverslip (0.21 x 450 / 1.5 = 63 nm).
+LOWEST_SIGMA_NM = 75.0
 
 
 def _pixel_profile(offsets, sigma_px):
@@ -204,9 +211,10 @@ def as_widths(cols: dict, rec: dict | None, pixel_nm=None) -> dict:
     return out
 
 
-def sigma_range(sigma_nm, mask=None) -> tuple:
+def sigma_range(sigma_nm, mask=None, lowest: float | None = LOWEST_SIGMA_NM) -> tuple:
     """The widths a training draws, nm, from Gaussian 2D's fitted widths ``sigma_nm`` (those ``mask`` keeps):
-    the rule of ``SIGMA_QUANTILES``, ``SIGMA_WIDEN`` and ``SIGMA_AT_LEAST``."""
+    the rule of ``SIGMA_QUANTILES``, ``SIGMA_WIDEN`` and ``SIGMA_AT_LEAST`` for the top; the bottom ``lowest``
+    (`LOWEST_SIGMA_NM`), or the rule's too with ``lowest`` None."""
     s = np.asarray(sigma_nm, float)
     if mask is not None:
         s = s[np.asarray(mask, bool)]
@@ -218,6 +226,8 @@ def sigma_range(sigma_nm, mask=None) -> tuple:
     lo, hi = lo - SIGMA_WIDEN * width, hi + SIGMA_WIDEN * width
     med = float(np.median(s))
     lo, hi = min(lo, med * (1 - SIGMA_AT_LEAST)), max(hi, med * (1 + SIGMA_AT_LEAST))
+    if lowest is not None:
+        lo, hi = lowest, max(hi, lowest * (1 + 2 * SIGMA_AT_LEAST))
     return float(lo), float(hi)
 
 

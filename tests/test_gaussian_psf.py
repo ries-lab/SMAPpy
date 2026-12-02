@@ -87,10 +87,18 @@ def test_as_widths_turns_a_gaussian_models_z_into_sigma_and_leaves_a_psf_models_
 def test_the_width_range_covers_the_fits_and_is_never_too_narrow():
     rng = np.random.default_rng(0)
     s = rng.uniform(120, 160, 5000)
-    lo, hi = gp.sigma_range(s)
+    lo, hi = gp.sigma_range(s, lowest=None)
     assert lo < 120 and hi > 160 and hi - lo == pytest.approx(40 * 1.3, rel=0.05)
-    lo, hi = gp.sigma_range(np.full(100, 140.0))
+    lo, hi = gp.sigma_range(np.full(100, 140.0), lowest=None)
     assert (lo, hi) == pytest.approx((140 * 0.85, 140 * 1.15))
+
+
+def test_the_width_range_starts_at_75_nm_by_default_whatever_the_fits_low_end():
+    # dim and moving-layer fits scatter narrow: their low end is no in-focus width
+    rng = np.random.default_rng(0)
+    lo, hi = gp.sigma_range(np.r_[rng.uniform(40, 60, 200), rng.uniform(100, 200, 5000)])
+    assert lo == gp.LOWEST_SIGMA_NM and hi > 200
+    assert gp.sigma_range(np.full(100, 60.0))[1] > gp.LOWEST_SIGMA_NM
     with pytest.raises(ValueError, match="type it"):
         gp.sigma_range([np.nan])
 
