@@ -461,7 +461,7 @@ if __name__ == "__main__":
         with open(OUT / f"real_own{RO}.recount.{SB.WALK_TEST}.json", "w") as fh:
             json.dump(res, fh, indent=1, default=float)
     elif cmd == "still":                      # relink without still localizations, classify, score: NAME TAG TAU ...
-        from smappy.io.formats import load, save
+        from smappy.io.formats import load
         SB.WALK_TEST = "classify"
         name, tag = sys.argv[2], sys.argv[3]
         for tau in sys.argv[4:]:
