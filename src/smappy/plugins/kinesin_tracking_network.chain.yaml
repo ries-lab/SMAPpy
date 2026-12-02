@@ -30,7 +30,7 @@ interface:                          # what differs between data sets, not tuning
 steps:
   - plugin: Localize/Track fit network
     label: fit
-    version: "1"
+    version: "2"
     values: {}                     # the fitted table saved beside the movie, as the fitter does
   - plugin: Analysis/Process/Layers
     label: layers

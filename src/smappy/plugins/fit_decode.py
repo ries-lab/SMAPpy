@@ -352,7 +352,8 @@ def model_summary(meta: dict, data: Optional[dict] = None) -> list:
     from ..calibration_list import differences
     from ..microscope_db import one_line
     rows = []
-    for d in differences(meta.get("calibration_microscope"), data):
+    # a Gaussian model holds no microscope's PSF: other conditions are no difference (`condition_warnings`)
+    for d in ([] if meta.get("psf") else differences(meta.get("calibration_microscope"), data)):
         rows.append(("differs from the data", d))
     from ..training.predictors import describe
     drew = meta.get("trained_on") or {}
@@ -447,7 +448,7 @@ def range_warnings(locs, meta: dict) -> list:
 class DecodeFit(_FitPlugin):
     description = "Deep-learning fitter for high densities (DECODE)."
     Settings = DecodeFitSettings
-    version = "2"
+    version = "3"            # 3: a Gaussian model's widths in the data's pixels (`gaussian_psf.as_widths`)
     channel_part = "none"
     # a network: its table has a grid within the pixels for *after the fit* to equalise
     network = True
@@ -471,7 +472,13 @@ class DecodeFit(_FitPlugin):
         return None if resolved is None else resolved.camera_metadata().microscope
 
     def condition_warnings(self, settings, meta: dict) -> list:
-        """How the data were taken otherwise than the model's beads (`calibration_list.differences`)."""
+        """How the data were taken otherwise than the model's beads (`calibration_list.differences`).  Nothing
+        for a model trained on Gaussians: it holds no microscope's PSF, only a range of widths, which on another
+        microscope, camera or colour is a range of widths in that camera's pixels (`gaussian_psf.as_widths`)
+        -- the photons and background the fit finds are checked against the training's after the run
+        (`range_warnings`)."""
+        if meta.get("psf"):
+            return []
         from ..calibration_list import differences
         found = differences(meta.get("calibration_microscope"), self.data_conditions(settings))
         return [f"the model was trained for other conditions than the data's: {d}; train a model for "

@@ -160,7 +160,7 @@ class FitTracksNet(FitTracks):
                    "the frame before and each localization's motion state, linked in two layers, cut at jumps "
                    "and walking turns, the halves overlaid by beads, the tracks as regions.")
     Settings = NetTrackFitSettings
-    version = "1"
+    version = "2"            # 2: a Gaussian model's widths in the data's pixels (`gaussian_psf.as_widths`)
     channel_part = "choice"
     network = True
     part_windows = (("model", "Train a model...", "decode training"),

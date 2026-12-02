@@ -236,7 +236,7 @@ class NetTrackEngine(TrackEngine):
                 "x_err_pix": out["x_err_pix"], "y_err_pix": out["y_err_pix"], "z_nm": out["z_nm"],
                 "z_err_nm": out["z_err_nm"], "photons": out["photons"], "photons_err": out["photons_err"],
                 "background": out["background"], "prob": out["prob"]}
-        cols = dict(as_widths(cols, (p.metadata or {}).get("psf")))
+        cols = dict(as_widths(cols, (p.metadata or {}).get("psf"), None if assumed else (px, py)))
         cue = {"off_dx_px": off[:, 0], "off_dy_px": off[:, 1],
                "off_sx_px": out.get("off_sx_pix", np.full(n, np.nan)),
                "off_sy_px": out.get("off_sy_pix", np.full(n, np.nan))}

@@ -115,14 +115,16 @@ class WindowEngine:
         ox, oy = self.camera.roi_offset
         # a model trained on Gaussians reports their width where another reports z (`calibrate.gaussian_psf`)
         from .calibrate.gaussian_psf import as_widths
-        cols = dict(as_widths(cols, (getattr(self.predictor, "metadata", None) or {}).get("psf")))
+        sizes, assumed = self.camera.pixelsize_nm_or_default
+        # in the data's pixels: a model trained at another pixel measures widths in pixels
+        cols = dict(as_widths(cols, (getattr(self.predictor, "metadata", None) or {}).get("psf"),
+                              None if assumed else sizes))
         cols["x_pix"] = np.asarray(cols["x_pix"], np.float64) + ox
         cols["y_pix"] = np.asarray(cols["y_pix"], np.float64) + oy
         for name, values in cols.items():
             cols[name] = (np.asarray(values, np.int64) if name == "frame"
                           else np.asarray(values, np.float32))
         self.stats["localizations"] += n
-        sizes, assumed = self.camera.pixelsize_nm_or_default
         # what the predictor says the table needs (a 4Pi model: the phase's slope for *4Pi z*, its layout)
         metadata = {"units": "pixel", **dict(getattr(self.predictor, "table_metadata", None) or {})}
         return to_nm(Localizations(cols, metadata), sizes, assumed=assumed, keep_pixels=False)

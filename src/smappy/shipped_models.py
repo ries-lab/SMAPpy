@@ -26,6 +26,13 @@ owner's u:cloud login, reads it back through the public link and writes its entr
 the share, sha256, bytes, description, trained_for from the model's own record; ``urls`` only for mirrors) into
 ``data/shipped_models.json``.  A release then offers it.
 
+**Leniency about the microscope.**  A model runs on any camera: positions are put in nm with the data's pixel,
+and a Gaussian model's widths too (`gaussian_psf.as_widths`), so another pixel is another range of widths in
+nm, the same in pixels -- and pixels differ between setups less than the wavelength moves sigma.  So
+``trained_for`` keeps ``widths_px``, and choosing between models compares the data's spots in its own pixels
+with that (and photons and background), never the pixel size as such; models for other pixels only if a range
+in pixels is not covered.
+
 The registry's fields per model: ``name`` (what the menu shows and the token names), ``kind`` (``tracking``:
 *Fit moving spots (network)*), ``file``, ``sha256``, ``bytes``, ``urls``, ``description`` (one line) and
 ``trained_for`` (photons, background, widths, motion: what a selection between models reads).

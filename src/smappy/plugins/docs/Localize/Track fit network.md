@@ -1,5 +1,5 @@
 ---
-version: "1"
+version: "2"
 covers: [smappy.plugins.fit_tracks_net.FitTracksNet, smappy.plugins.fit_tracks_net.FitTracksNet.finish, smappy.plugins.fit_tracks_net.FitTracksNet.preview, smappy.plugins.fit_tracks_net.track_states, smappy.plugins.fit_tracks_net.tracking_model_problem, smappy.track_net.NetTrackEngine, smappy.track_net.link_cues, smappy.track_net.link_table, smappy.tracking.offsets.link_by_offsets, smappy.tracking.offsets.link_layers, smappy.tracking.cut.cut_tracks, smappy.netfit.predict.Predictor, smappy.dynamic_layer.own_frames, smappy.track_fit.lit_mask, smappy.channel_overlay.overlay_table, smappy.region_runs.column_table]
 ---
 
@@ -70,7 +70,10 @@ downloaded the first time a run uses it (about 10 MB), kept in the
 configuration directory's `models` folder, and checked against the hash
 SMAPpy lists before every use: a file that differs is refused.  The field
 then reads `shipped: NAME`, which a saved workflow or batch keeps, so it
-runs the same model on another computer.
+runs the same model on another computer.  A model trained on Gaussians is
+not tied to a camera: it sees spots a range of pixels wide, so on another
+pixel size `sigma_nm` is its width in the data's pixels times the data's
+pixel.
 
 **When not to use it**: for molecules that do not move (a DECODE or
 Gaussian fit); without a trained model; for a live acquisition (it needs the

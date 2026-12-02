@@ -27,6 +27,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+import numpy as np
+
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE / "src"))
 from smappy import shipped_models as sm  # noqa: E402
@@ -52,6 +54,11 @@ def trained_for(path: Path) -> dict:
     out["track_outputs"] = sorted(k for k, v in track.items() if v and k != "sigma_floor_px") or None
     from smappy.training.predictors import fourpi, two_channel
     out["channels"] = 4 if fourpi(meta) else 2 if two_channel(meta) else 1
+    # the widths in the training's pixels: what a model measures and what choosing between models compares, so
+    # a camera of another pixel is another range in nm, not another model (`gaussian_psf.as_widths`)
+    if out.get("widths_nm") and out.get("pixel_nm"):
+        px = float(np.sqrt(np.prod(np.broadcast_to(np.asarray(out["pixel_nm"], float), 2))))
+        out["widths_px"] = [round(w / px, 3) for w in out["widths_nm"]]
     return {k: v for k, v in out.items() if v is not None}
 
 

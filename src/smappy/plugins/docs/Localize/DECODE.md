@@ -1,5 +1,5 @@
 ---
-version: "2"
+version: "3"
 covers: [smappy.plugins.fit_decode.field_warnings, smappy.plugins.fit_decode.DecodeFit.fourpi_model, smappy.netfit.fourpi.FourPiPredictor, smappy.plugins.fit_decode.fourpi_calibration, smappy.training.predictors.fourpi, smappy.netfit.field.FieldRecord, smappy.plugins.fit_decode.DecodeFit, smappy.netfit.fit_two.TwoChannelPredictor, smappy.plugins.fit_decode.DecodeFit.channel_move, smappy.channel_move.ChannelMove, smappy.plugins.fit._TwoChannelFit.measure_move, smappy.netfit.fit_two.moved_calibration, smappy.plugins.fit_decode.two_channel_calibration, smappy.training.predictors.load, smappy.netfit.predict.Predictor, smappy.netfit.predict.auto_batch, smappy.plugins.fit_decode.DecodeFit.condition_warnings, smappy.plugins.fit_decode.torch_here, smappy.calibration_list.differences, smappy.plugins.fit_decode.model_summary, decode_smlm.predict.auto_batch, smappy.plugins.fit_decode.range_warnings, smappy.plugins.fit_decode.DecodeFit.checks, smappy.plugins.fit_decode.read_model, smappy.plugins.fit_decode._mirrored, smappy.window_engine.WindowEngine, smappy.pipeline.drive, smappy.training.model_file.read_metadata, smappy.plugins.fit_decode.remote_predictor, smappy.decode_remote.RemotePredictor, decode_smlm.serve.serve, decode_smlm.neuralfitter.models.model_speced_impl.SigmaMUNet, decode_smlm.neuralfitter.loss.GaussianMMLoss, decode_smlm.neuralfitter.post_processing.SpatialIntegration, decode_smlm.utils.param_io.autoset_scaling]
 ---
 
@@ -465,6 +465,16 @@ Gaussian's sigma, in the sample) as [Gaussian 2D](plugin:Localize/Gaussian 2D)
 writes it, and its uncertainty `sigma_err_nm`, in place of `z_nm` and
 `z_err_nm`.  A wide spot is out of focus, or two molecules on top of each
 other; a bound on `sigma_nm` cuts both away.
+
+Such a model is not tied to a microscope.  It sees pixels: it learnt
+spots a range of pixels wide, and a Gaussian integrated over pixels of any
+size is the same picture at its width in pixels.  So on a camera with
+another pixel size it measures the width in the data's pixels, and
+`sigma_nm` is that times the data's pixel: the range it covers in nm moves
+with the pixel (a smaller pixel, narrower spots in nm).  The check before a
+run says nothing about another microscope, camera or colour for it; what
+matters is whether the spots' widths, photons and background are in what it
+was trained on, which the run checks afterwards.
 
 No `logl` or `iterations` is written: nothing is fitted.  The file records
 the model, the device, the threshold, whether the frames were flipped and the

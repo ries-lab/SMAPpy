@@ -181,16 +181,26 @@ def z_of(sigma_nm, rec: dict):
 WIDTH_COLUMNS = {"z_err_nm": "sigma_err_nm", "z_err_mix_nm": "sigma_err_mix_nm", "crlb_z_nm": "crlb_sigma_nm"}
 
 
-def as_widths(cols: dict, rec: dict | None) -> dict:
+def as_widths(cols: dict, rec: dict | None, pixel_nm=None) -> dict:
     """A predictor's columns with a Gaussian model's z turned into the width, ``sigma_nm`` and its errors;
-    ``cols`` itself for a model trained on a PSF (``rec`` None)."""
+    ``cols`` itself for a model trained on a PSF (``rec`` None).
+
+    The network sees pixels, not nm: what it measures is the width in the training's pixels, ``z + sigma_ref``
+    over ``rec["pixel_nm"]``.  On data whose pixel is ``pixel_nm`` (x, y or one number) that width is that many
+    of the data's pixels, so the nm are scaled by the ratio of the pixels -- a model runs on a camera of another
+    pixel as on its own, its range of widths in nm moved with the pixel (a smaller pixel: narrower spots in nm,
+    the same in pixels).  Without either pixel the training's nm are kept."""
     if not rec or "z_nm" not in cols:
         return cols
+    scale = 1.0
+    if pixel_nm is not None and rec.get("pixel_nm") is not None:
+        scale = float(np.sqrt(np.prod(np.broadcast_to(np.asarray(pixel_nm, float), 2)))
+                      / np.sqrt(np.prod(np.broadcast_to(np.asarray(rec["pixel_nm"], float), 2))))
     out = {k: v for k, v in cols.items() if k != "z_nm" and k not in WIDTH_COLUMNS}
-    out["sigma_nm"] = width_of(cols["z_nm"], rec)
+    out["sigma_nm"] = width_of(cols["z_nm"], rec) * scale
     for old, new in WIDTH_COLUMNS.items():
         if old in cols:
-            out[new] = cols[old]
+            out[new] = np.asarray(cols[old], float) * scale
     return out
 
 

@@ -93,3 +93,16 @@ def test_the_width_range_covers_the_fits_and_is_never_too_narrow():
     assert (lo, hi) == pytest.approx((140 * 0.85, 140 * 1.15))
     with pytest.raises(ValueError, match="type it"):
         gp.sigma_range([np.nan])
+
+
+def test_a_gaussian_models_width_is_in_the_datas_pixels_on_a_camera_of_another_pixel():
+    # the network measures the spot in pixels: 1.5 training pixels wide is 1.5 of the data's pixels wide
+    import numpy as np
+    from smappy.calibrate.gaussian_psf import as_widths
+    rec = {"sigma_ref_nm": 165.0, "pixel_nm": [100.0, 100.0]}
+    cols = {"z_nm": np.array([-15.0]), "z_err_nm": np.array([4.0])}
+    same = as_widths(cols, rec, (100.0, 100.0))
+    assert same["sigma_nm"][0] == 150.0 and same["sigma_err_nm"][0] == 4.0
+    smaller = as_widths(cols, rec, 65.0)
+    assert np.isclose(smaller["sigma_nm"][0], 1.5 * 65.0) and np.isclose(smaller["sigma_err_nm"][0], 4.0 * 0.65)
+    assert as_widths(cols, rec)["sigma_nm"][0] == 150.0           # no pixel known: the training's nm
