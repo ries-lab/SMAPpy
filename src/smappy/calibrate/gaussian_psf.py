@@ -73,6 +73,13 @@ def _roi(sigma_px: float) -> int:
     return roi + (roi % 2 == 0)
 
 
+def narrowest(pixel_nm, step_nm: float = STEP_NM, margin: int = MARGIN) -> float:
+    """The lowest start of a width range `gaussian_calibration` draws on pixels ``pixel_nm``: its margin's planes
+    below it stay above `MIN_SIGMA_PX` (one step more, for the planes' rounding)."""
+    px = float(np.max(np.asarray(pixel_nm, float)))
+    return MIN_SIGMA_PX * px + (margin + 1) * step_nm
+
+
 def gaussian_calibration(sigma_nm, pixel_nm, *, step_nm: float = STEP_NM, margin: int = MARGIN, em_on=None,
                          ratio: float = 1.0, widest: float = 1.0):
     """The `SplineCalibration` of Gaussians from ``sigma_nm[0]`` to ``sigma_nm[1]`` wide (in the sample, nm),

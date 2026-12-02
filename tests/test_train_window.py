@@ -615,3 +615,121 @@ def test_molecules_move_trains_a_tracking_model_with_speeds_and_diffusion_in_pix
         netfit_params(prepared_by_hand(replace(s, camera=CameraSettings(conversion=0.5, offset=100.0,
                                                                         pixelsize_um=0.1, em_on=False)),
                                        EstimateSettings()), prepared.estimates)
+
+
+@pytest.fixture
+def split_movie(tmp_path):
+    """A split camera under alternating excitation, 300 frames of 48 x 96: the main (left) half lit in even frames,
+    3000-photon spots on 20 photons of background; the other (right) in odd ones, 800-photon spots on 60.  A
+    half's dark frames hold a little background only; each half has a broad static blob, lit with its laser."""
+    from smappy.simulate.camera import _camera, _draw
+    rng = np.random.default_rng(4)
+    n = 300
+    image = np.empty((n, 48, 96))
+    image[:, :, :48] = np.where(np.arange(n) % 2 == 0, 20.0, 4.0)[:, None, None]
+    image[:, :, 48:] = np.where(np.arange(n) % 2 == 1, 60.0, 8.0)[:, None, None]
+    for parity, (x0, photons) in enumerate(((0, 3000.0), (48, 800.0))):
+        frame = np.repeat(np.arange(parity, n, 2), rng.poisson(4, n // 2))
+        xy = rng.uniform(6, 42, (len(frame), 2)) + [x0, 0]
+        s = np.full(len(frame), 1.3 * np.sqrt(2))
+        _draw(image, frame, xy, rng.normal(photons, photons / 6, len(frame)), s, s)
+    # a cell's static structure in each half: broad, bright and lit with its laser -- no molecule
+    yy, xx = np.mgrid[:48, :96]
+    for x0, peak, parity in ((12, 400.0, 0), (84, 120.0, 1)):
+        blob = peak * np.exp(-((xx - x0) ** 2 + (yy - 36) ** 2) / (2 * 4.0 ** 2))
+        image[parity::2] += blob
+    frames = np.stack([_camera(image[k], np.random.default_rng(k), 0.5, 100.0, 1.5) for k in range(n)])
+    path = tmp_path / "data" / "split.tif"
+    path.parent.mkdir()
+    tifffile.imwrite(path, frames, photometric="minisblack")
+    return path
+
+
+def test_molecules_move_on_a_split_camera_prefits_each_half_in_its_own_frames_and_writes_a_job_each(split_movie):
+    """A tracking model per half (`run_prefit_halves`, `write_jobs`): each half cut as the fitter cuts it, read
+    in the frames its laser lit, its photons and background its own, and a job each with moving molecules."""
+    import json
+
+    from smappy.gui.train_window import (MotionPrepare, PrepareSettings, default_folder, estimate_settings,
+                                         run_prefit, write_jobs)
+    from smappy.plugins.fit import CameraSettings, ChannelsSettings
+    s = PrepareSettings(movie=str(split_movie), psf="gaussian", model="optimised", prefit_frames=150,
+                        channels=ChannelsSettings(split="two channels", layout="right-left", main_channel="left"),
+                        motion=MotionPrepare(on=True, excitation="alternating"),
+                        camera=CameraSettings(conversion=0.5, offset=100.0, pixelsize_um=0.1, em_on=False,
+                                              frame_time_ms=50.0))
+    prepared = run_prefit(s)
+    main, other = prepared.halves
+    assert (main.half, other.half) == ("main", "other") and prepared.half == "main"
+    assert main.own.startswith("even") and other.own.startswith("odd")
+    # each half's own: its spots' photons and the background of the frames it is lit in; the static blobs, fitted
+    # as spots of tens of thousands of photons in the raw frames, are not molecules (`dynamic_reader`)
+    assert main.estimates.photons_range[1] > 2 * other.estimates.photons_range[1]
+    # (the movie's spots last a frame, so the photons are read from the blinks: their mean, the truth's)
+    assert 2400 < main.estimates.intensity_mu_sig[0] < 3800 and 600 < other.estimates.intensity_mu_sig[0] < 1050
+    assert 100 < main.sigma_nm[0] and main.sigma_nm[1] < 250
+    # the background under the molecules, from the static layer: its low end each half's lit level (20, 60), its
+    # high end taking in the blob the molecules lie on too
+    (lo_main, hi_main), (lo_other, hi_other) = main.estimates.background, other.estimates.background
+    assert 12 < lo_main < 28 and 40 < lo_other < 70 and hi_main > 60 and hi_other > 100
+    values = {h.half: estimate_settings(h.estimates, 1, h.sigma_nm) for h in prepared.halves}
+    folders = write_jobs(prepared, values, default_folder(s.movie, None))
+    assert [f.name.rsplit("_", 1)[1] for f in folders] == ["main", "other"]
+    settings = [json.loads((f / "settings.json").read_text()) for f in folders]
+    for job in settings:
+        assert job["simulation"]["motion"]["exposure"] == 0.5
+        assert job["parts"]["backbone"]["settings"]["track"]["offsets"]
+    assert settings[0]["simulation"]["photons_range"][1] > settings[1]["simulation"]["photons_range"][1]
+
+
+def test_the_window_shows_each_halfs_estimates_keeps_edits_across_the_switch_and_writes_both(split_movie):
+    """*estimates of*: shown only for a model per half; switching shows the other half's, an edit of the one
+    shown is kept, and *Write job* writes both halves with their own values."""
+    import json
+
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    from smappy.gui import train_window
+    from smappy.plugins.fit import CameraSettings, ChannelsSettings
+    s = train_window.PrepareSettings(movie=str(split_movie), psf="gaussian", model="optimised", prefit_frames=150,
+                                     channels=ChannelsSettings(split="two channels", layout="right-left",
+                                                               main_channel="left"),
+                                     motion=train_window.MotionPrepare(on=True, excitation="alternating"),
+                                     camera=CameraSettings(conversion=0.5, offset=100.0, pixelsize_um=0.1,
+                                                           em_on=False, frame_time_ms=50.0))
+    prepared = train_window.run_prefit(s)
+    w = train_window.TrainWindow()
+    try:
+        w.prepare_form.set(s)
+        w.show_prepared(prepared)
+        assert w.estimate_form.value().half == "main"
+        main_max = w.estimate_form.value().photons_max
+        w.estimate_form.set_values({"photons_min": 123.0})               # an edit of the main half's
+        w.estimate_form.set_values({"half": "other"})
+        assert w.prepared.half == "other" and w.estimate_form.value().photons_max < main_max / 2
+        w.estimate_form.set_values({"half": "main"})
+        assert w.estimate_form.value().photons_min == 123.0               # kept across the switch
+        w.write()
+        assert "one per half" in w.status_bar.currentMessage()
+        from pathlib import Path
+        folder = Path(w.selected_folder())
+        assert folder.name.endswith("_main")
+        main = json.loads((folder / "settings.json").read_text())
+        other = json.loads((folder.with_name(folder.name[:-5] + "_other") / "settings.json").read_text())
+        assert main["simulation"]["photons_range"][0] == 123.0
+        assert other["simulation"]["photons_range"][0] != 123.0
+    finally:
+        w.close()
+        w.timer.stop()
+
+
+def test_molecules_move_on_the_whole_chip_reads_every_frame_where_the_movie_is_lit_throughout(gaussian_movie):
+    from smappy.gui.train_window import MotionPrepare, PrepareSettings, run_prefit
+    from smappy.plugins.fit import CameraSettings
+    s = PrepareSettings(movie=str(gaussian_movie), psf="gaussian", model="optimised", prefit_frames=150,
+                        motion=MotionPrepare(on=True, excitation="alternating"),
+                        camera=CameraSettings(conversion=0.5, offset=100.0, pixelsize_um=0.1, em_on=False,
+                                              frame_time_ms=50.0))
+    prepared = run_prefit(s)
+    assert prepared.halves is None and prepared.own.startswith("every frame")

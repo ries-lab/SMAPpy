@@ -42,8 +42,9 @@ class Prefit:
         if "z_nm" in self.blinks:
             b["z_nm"] = np.asarray(self.blinks["z_nm"])
         # sigma_nm: a Gaussian 2D prefit's widths, which a Gaussian PSF's training draws (`calibrate.gaussian_psf`)
+        # x_nm, y_nm: where each fit is, for the background under a moving molecule (`gui.train_window.under_fits`)
         names = ("photons", "background", "group_id", "frame", "n_in_group", "logl_rel", "z_nm", "iterations",
-                 "sigma_nm")
+                 "sigma_nm", "x_nm", "y_nm")
         return b, {k: np.asarray(self.localizations[k]) for k in names if k in self.localizations}
 
 

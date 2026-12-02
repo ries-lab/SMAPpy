@@ -21,7 +21,7 @@ import subprocess
 import sys
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Optional
+from typing import Callable, List, Optional
 
 import numpy as np
 from PySide6.QtCore import QObject, Qt, QThread, QTimer, Signal
@@ -322,6 +322,62 @@ def prefit_blocks(settings: PrepareSettings) -> tuple:
     return max(1, round(frames / BLOCK_FRAMES)), BLOCK_FRAMES
 
 
+#: frames read at the movie's start to tell which frames each half is lit in under alternating excitation
+#: (`dynamic_layer.own_frames`: a vote of the frame pairs, so a hundred pairs settle it)
+PARITY_FRAMES = 200
+
+
+@dataclass
+class OwnFrames:
+    """One half's frames -- or the whole chip's -- as a tracking model reads them: only those its laser lit, cut
+    from the chip and flipped as *Fit moving spots (network)* cuts them (`ChannelsSettings.layout_for`)."""
+    read: Callable                 # (a, b) -> counts (n, h, w): own frames a to b - 1
+    n_frames: int                  # its own frames
+    said: str                      # how they were found, `dynamic_layer.own_frames`'s line
+    name: str = ""                 # "main" or "other" on a split camera, "" for the whole chip
+
+
+def _frames(source, a: int, b: int) -> np.ndarray:
+    return np.concatenate([block for _, block in source.frames(chunk=b - a, start=a, stop=b)])
+
+
+def own_frame_readers(settings: PrepareSettings, source, camera) -> List[OwnFrames]:
+    """*molecules move*: the movie as the tracking fitter reads it -- each half of a split camera apart (a
+    Gaussian PSF's *channels* on *two channels*), and under alternating excitation (*lit*: every other frame)
+    only the frames that half's laser lit, found as `dynamic_layer.own_frames` finds them from the first
+    `PARITY_FRAMES`.  Its blinks then last as many frames as the network sees them for, and its photons and
+    background are those of frames it is lit in, not halved by the dark ones."""
+    from ..dynamic_layer import brightness, own_frames
+    layout = settings.channels.layout_for(camera, source.shape) if gaussian(settings) and settings.channels.two \
+        else None
+
+    def cut(frames):
+        if layout is None:
+            return [frames]
+        c = layout.cut(frames)
+        return [c[:, k, :h, :w] for k, (w, h) in enumerate(layout.sizes)]
+    n = int(source.n_frames)
+    halves = 1 if layout is None else 2
+    if settings.motion.excitation == "alternating" and n >= 2:
+        k = min(n, PARITY_FRAMES)
+        own, said = own_frames(brightness(cut(_frames(source, 0, k).astype(np.float64))), "auto")
+        # extended over the movie by parity; lit throughout (no contrast between the parities): every frame
+        frames_of = [np.arange(n) if len(o) == k else np.arange(int(o[0]) % 2, n, 2) for o in own]
+    else:
+        frames_of, said = [np.arange(n)] * halves, ["every frame"] * halves
+    names = [""] if layout is None else ["main", "other"]
+    out = []
+    for c, idx in enumerate(frames_of):
+        def read(a, b, idx=idx, c=c):
+            want = idx[a:b]
+            if len(want) == 0:
+                raise ValueError("no frames to read")
+            lo = int(want[0])
+            return cut(_frames(source, lo, int(want[-1]) + 1)[want - lo])[c]
+        out.append(OwnFrames(read, len(idx), said[c], names[c]))
+    return out
+
+
 def per_um2(s: PrepareSettings) -> float:
     """The density chosen, molecules per µm²: *HD*'s, *UHD*'s or the one typed under *manual*."""
     return float(s.density_manual) if s.density == "manual" else PER_UM2[s.density]
@@ -334,9 +390,17 @@ def training_density(s: PrepareSettings, camera) -> float:
     return per_um2(s) * (40 * px / 1000) * (40 * py / 1000)
 
 
+#: a split camera's halves, as *molecules move* trains a model for each (`EstimateSettings.half`)
+HALVES = (("main", "the main half"), ("other", "the other half"))
+
+
 @dataclass
 class EstimateSettings:
     """The training's ranges, as the prefit estimated them; each may be changed before the job is written."""
+    # *molecules move* on a split camera: a job per half, each from its own estimates (`run_prefit_halves`)
+    half: str = param("main", label="estimates of", choices=HALVES,
+                      help="moving molecules on a split camera: a model is trained for each half, from that "
+                           "half's own estimates; the half these are")
     photons: float = param(5000.0, label="photons", unit="a frame", min=1.0,
                            help="the mean photons of a molecule in a frame it is on in")
     photons_sd: float = param(1000.0, label="spread", min=0.0, beside=True, help="their standard deviation")
@@ -413,6 +477,13 @@ class Prepared:
     sigma_nm: Optional[tuple] = None                         # a Gaussian PSF's widths, nm: the calibration drawn from them
     ratio: float = 1.0                                       # two Gaussian channels: the second's width over the main's
     transform: object = None                                 # two Gaussian channels: Gaussian 2D 2C's registration
+    #: *molecules move* on a split camera: each half's own Prepared (`run_prefit_halves`), a job each; this one
+    #: is the half the form shows
+    halves: Optional[list] = field(repr=False, default=None)
+    half: str = ""                                           # "main" / "other": which half this is; "" the chip
+    own: str = ""                                            # *molecules move*: the frames read, `OwnFrames.said`
+
+
 def _source(path):
     from ..plugins.fit import SourceSettings, _open
     return _open(SourceSettings(path=str(path)), watch=False)
@@ -506,6 +577,9 @@ def two_channel_problem(settings: PrepareSettings) -> str:
     if dual and settings.model not in TWO_CHANNEL_MODELS:
         return ("a two-channel calibration trains DECODE, transformed channels or DECODE-Plex-like: "
                 "choose one as model")
+    if settings.motion.on and settings.model == "plexlike":
+        return ("moving molecules train a model for each half: choose DECODE, transformed channels as model, or "
+                "turn molecules move off")
     if not dual and settings.model == "plexlike":
         return ("DECODE-Plex-like reads two channels: choose two channels" if gaussian(settings)
                 else "DECODE-Plex-like reads two channels: choose a two-channel calibration, or another model")
@@ -565,6 +639,16 @@ def prefit_move(settings: PrepareSettings, report=lambda entry: None) -> tuple:
     return tuple(float(v) for v in move.mean)
 
 
+def movie_reader(settings: PrepareSettings, source, camera, report=lambda entry: None) -> tuple:
+    """``(read, n_frames, said)``: the whole chip's frames the prefit reads -- every frame, or with *molecules
+    move* those its laser lit (`own_frame_readers`), ``said`` how they were found ("" without)."""
+    if settings.motion.on:
+        (half,) = own_frame_readers(settings, source, camera)
+        report({"message": f"molecules move: the prefit reads {half.said}"})
+        return half.read, half.n_frames, half.said
+    return (lambda a, b: _frames(source, a, b)), int(source.n_frames), ""
+
+
 def run_prefit(settings: PrepareSettings, report=lambda entry: None) -> Prepared:
     """Spline 3D on blocks of the movie (`training.prefit`) and DECODE's estimates of them, with the
     calibration drawn for the focus in the sample first where it carries a pupil model (`in_the_sample`);
@@ -588,13 +672,11 @@ def run_prefit(settings: PrepareSettings, report=lambda entry: None) -> Prepared
     camera = settings.camera.resolve(source)
     cal, focus = in_the_sample(settings, source, camera, report)
     blocks, block_frames = prefit_blocks(settings)
+    read, n_frames, own = movie_reader(settings, source, camera, report)
     report({"message": f"fitting {blocks} blocks of {block_frames} frames with Spline 3D"})
-
-    def read(a, b):
-        return np.concatenate([block for _, block in source.frames(chunk=b - a, start=a, stop=b)])
     model = prefit_model(cal, camera)
     while True:
-        found = prefit(read, source.n_frames, camera, model, n_blocks=blocks,
+        found = prefit(read, n_frames, camera, model, n_blocks=blocks,
                        block_frames=block_frames)
         blinks, locs = found.columns()
         est = estimates_of.estimates(blinks, locs, area_px=found.area_px, n_frames=found.n_frames,
@@ -602,13 +684,13 @@ def run_prefit(settings: PrepareSettings, report=lambda entry: None) -> Prepared
         # a sparse movie (the SMLM challenge's: one molecule a frame) has too few fully-on frames in
         # the default blocks, and SMAP's rule from whole blinks, which takes over then, put the
         # challenge's photons at 3 times the truth: fit more of it, up to the whole movie
-        more = min(blocks * GROW, source.n_frames // block_frames)
+        more = min(blocks * GROW, n_frames // block_frames)
         if est.n_fully_on >= estimates_of.FULLY_ON_ENOUGH or more <= blocks:
             break
         report({"message": f"{est.n_fully_on} frames a molecule was fully on in, too few: "
                            f"fitting {more} blocks of {block_frames} frames"})
         blocks = more
-    return Prepared(settings, camera, est, blinks, locs, source.n_frames, sample=read(0, min(4, source.n_frames)),
+    return Prepared(settings, camera, est, blinks, locs, source.n_frames, sample=read(0, min(4, n_frames)), own=own,
                     calibration=cal, focus=focus)
 
 
@@ -707,31 +789,123 @@ def gaussian(settings: PrepareSettings) -> bool:
 
 def run_prefit_gaussian(settings: PrepareSettings, report=lambda entry: None) -> Prepared:
     """Gaussian 2D, its width free, on blocks of the movie (`training.prefit` without a calibration), DECODE's
-    estimates of them, and the widths to draw from the fully-on fits (`gaussian_psf.sigma_range`)."""
-    from decode_smlm import prefit as estimates_of
-
-    from ..calibrate import gaussian_psf
-    from ..training.prefit import prefit
+    estimates of them, and the widths to draw from the fully-on fits (`gaussian_psf.sigma_range`).  With
+    *molecules move*, only the frames the laser lit, and a split camera's halves each apart
+    (`run_prefit_halves`)."""
     if not settings.movie:
         raise ValueError("choose the movie")
     problem = two_channel_problem(settings)
     if problem:
         raise ValueError(problem)
     if settings.channels.two:
+        if settings.motion.on:
+            return run_prefit_halves(settings, report)
         return run_prefit_gaussian_two(settings, report)
     source = _source(settings.movie)
     camera = settings.camera.resolve(source)
-    blocks, block_frames = prefit_blocks(settings)
-    report({"message": f"fitting {blocks} blocks of {block_frames} frames with Gaussian 2D"})
+    read, n_frames, own = movie_reader(settings, source, camera, report)
+    return _gaussian_prefit(settings, camera, read, n_frames, source.n_frames, report, own=own)
 
-    def read(a, b):
-        return np.concatenate([block for _, block in source.frames(chunk=b - a, start=a, stop=b)])
+
+#: *molecules move*: the running median's half window, own frames, as *Fit moving spots* takes the static layer
+#: (`dynamic_layer.layers`' default)
+STATIC_HALF_FRAMES = 40
+#: *molecules move*: the fits whose log width lies this many robust standard deviations from the median, the
+#: ranges read from them.  Kinesin movies 6 and 3 (2026-12-02): the brightest fully-on fits of the raw frames
+#: were cell structures 200 - 340 nm wide, and the dynamic layer's still had a tail to 420 - 540 nm.  At 1.5
+#: (81 % of the fully-on fits kept) the main half's photons came to 151 - 9610 and 195 - 18820, its widths
+#: 50 - 166 and 41 - 204 nm, against the 200 - 8000 the KC models were trained on by hand; at 2.0 movie 3's
+#: widths reached below the Gaussian's floor (`gaussian_psf.MIN_SIGMA_PX`)
+WIDTH_MADS = 1.5
+
+
+def dynamic_reader(read, n_frames: int, camera, statics: dict):
+    """``read`` (own frames, counts) as the dynamic layer *Fit moving spots* fits -- the frames less their
+    running median, on its pedestal (`dynamic_layer.layers`) -- each block read with `STATIC_HALF_FRAMES` of
+    context on either side.  A moving molecule's photons and width are measured there, not on the cell's
+    static structures.  Each block's static layer, its median over the block in photons, goes into
+    ``statics`` under the block's first frame: the background the network sees under them (`under_fits`)."""
+    from ..dynamic_layer import layers
+    h = STATIC_HALF_FRAMES
+    offset = float(camera.offset)
+    gain = float(camera.conversion) / (float(camera.emgain) if camera.is_em and camera.emgain else 1.0)
+
+    def read_dynamic(a, b):
+        lo, hi = max(0, a - h), min(n_frames, b + h)
+        counts = np.asarray(read(lo, hi), np.float32) - offset
+        static, dynamic, _ = layers(counts, h)
+        statics[a] = np.median(static[a - lo:b - lo], axis=0) * gain
+        return dynamic[a - lo:b - lo] + offset
+    return read_dynamic
+
+
+def under_fits(statics: dict, locs: dict, camera) -> np.ndarray:
+    """The static layer (`dynamic_reader`'s blocks) where each fit is, photons a pixel: the background a molecule
+    the network is to find sits on -- inside the cell and the lit field, which a fixed mask of the frame does not
+    know (a half lit evenly with a bright structure in it split at the structure)."""
+    if not statics or not len(locs.get("frame", ())):
+        return np.zeros(0)
+    starts = np.array(sorted(statics))
+    (px, py), _ = camera.pixelsize_nm_or_default
+    ox, oy = camera.roi_offset if camera.roi is not None else (0, 0)
+    block = np.searchsorted(starts, np.asarray(locs["frame"]), side="right") - 1
+    x = np.rint(np.asarray(locs["x_nm"]) / px - ox).astype(int)
+    y = np.rint(np.asarray(locs["y_nm"]) / py - oy).astype(int)
+    out = np.full(len(x), np.nan)
+    for k, start in enumerate(starts):
+        m = block == k
+        img = statics[start]
+        out[m] = img[np.clip(y[m], 0, img.shape[0] - 1), np.clip(x[m], 0, img.shape[1] - 1)]
+    return out[np.isfinite(out)]
+
+
+def core_widths(locs: dict, blinks: dict, blink_sigma, reference) -> tuple:
+    """``(locs, blinks)``: the fits -- and the blinks, by their widths ``blink_sigma`` -- whose log width lies
+    within `WIDTH_MADS` robust standard deviations of the median of the fits ``reference`` marks (the fully-on
+    ones, `_width_mask`: a dim fit's width scatters, and from every fit the core was half as wide again).  The
+    blinks too: without fully-on frames the photons are read from them (`decode_smlm.prefit.estimates`)."""
+    s = np.asarray(locs["sigma_nm"], np.float64)
+    ok = np.isfinite(s) & (s > 0)
+    ref = ok & np.asarray(reference, bool)
+    if ref.sum() < 3:
+        return locs, blinks
+    med = np.median(np.log(s[ref]))
+    mad = 1.4826 * np.median(np.abs(np.log(s[ref]) - med))
+
+    def core(sigma):
+        sigma = np.asarray(sigma, np.float64)
+        good = np.isfinite(sigma) & (sigma > 0)
+        return good & (np.abs(np.log(np.where(good, sigma, 1.0)) - med) <= WIDTH_MADS * mad)
+    keep, keep_b = core(s), core(blink_sigma)
+    return ({k: np.asarray(v)[keep] for k, v in locs.items()},
+            {k: np.asarray(v)[keep_b] for k, v in blinks.items()})
+
+
+def _gaussian_prefit(settings: PrepareSettings, camera, read, n_frames: int, movie_frames: int, report,
+                     own: str = "", half: str = "") -> Prepared:
+    """Gaussian 2D on blocks of the frames ``read`` gives (``n_frames`` of them: the movie's, or a half's own),
+    grown while too few molecules are fully on, and the widths of the fully-on fits.  With *molecules move*
+    the fits are of the dynamic layer (`dynamic_reader`), the photons and widths those of the fits near the
+    median width (`core_widths`), the background the static layer's in the lit area."""
+    from decode_smlm import prefit as estimates_of
+
+    from ..calibrate import gaussian_psf
+    from ..training.prefit import prefit
+    moving = bool(settings.motion.on)
+    statics: dict = {}
+    fit_read = dynamic_reader(read, n_frames, camera, statics) if moving else read
+    blocks, block_frames = prefit_blocks(settings)
+    report({"message": f"fitting {blocks} blocks of {block_frames} frames with Gaussian 2D"
+                       + (" on the moving layer" if moving else "") + (f" ({half} half)" if half else "")})
     while True:
-        found = prefit(read, source.n_frames, camera, None, n_blocks=blocks, block_frames=block_frames)
+        statics.clear()
+        found = prefit(fit_read, n_frames, camera, None, n_blocks=blocks, block_frames=block_frames)
         blinks, locs = found.columns()
+        if moving:
+            locs, blinks = core_widths(locs, blinks, found.blinks["sigma_nm"], _width_mask(locs, found.max_iterations))
         est = estimates_of.estimates(blinks, locs, area_px=found.area_px, n_frames=found.n_frames,
                                      max_iterations=found.max_iterations)
-        more = min(blocks * GROW, source.n_frames // block_frames)
+        more = min(blocks * GROW, n_frames // block_frames)
         if est.n_fully_on >= estimates_of.FULLY_ON_ENOUGH or more <= blocks:
             break
         report({"message": f"{est.n_fully_on} frames a molecule was fully on in, too few: "
@@ -739,15 +913,31 @@ def run_prefit_gaussian(settings: PrepareSettings, report=lambda entry: None) ->
         blocks = more
     # the widths of the frames a molecule was on in throughout: a blink's first and last frames, partly on,
     # are dim, and their widths scatter; where too few, every fit the likelihood keeps
-    keep = estimates_of.fully_on(locs["group_id"], locs["frame"], locs["n_in_group"], locs.get("logl_rel"),
-                                 iterations=locs.get("iterations"), max_iterations=found.max_iterations)
-    if keep.sum() < estimates_of.FULLY_ON_ENOUGH and locs.get("logl_rel") is not None:
-        keep = estimates_of.logl_kept(locs["logl_rel"])
-    sigma = gaussian_psf.sigma_range(locs["sigma_nm"], keep)
-    prepared = Prepared(settings, camera, est, blinks, locs, source.n_frames,
-                        sample=read(0, min(4, source.n_frames)), sigma_nm=sigma)
+    sigma = gaussian_psf.sigma_range(locs["sigma_nm"], _width_mask(locs, found.max_iterations))
+    # a range reaching below what the Gaussians can be drawn at starts there: narrower fits are noise, not spots
+    sigma = (max(sigma[0], gaussian_psf.narrowest(camera.pixelsize_nm_or_default[0])), sigma[1])
+    under = under_fits(statics, locs, camera) if moving else np.zeros(0)
+    if len(under):
+        est = replace(est, background=estimates_of.background_range(under))
+    prepared = Prepared(settings, camera, est, blinks, locs, movie_frames, sample=read(0, min(4, n_frames)),
+                        sigma_nm=sigma, half=half, own=own)
     prepared, est = gaussian_drawn(prepared, est)
     return replace(prepared, estimates=est)
+
+
+def run_prefit_halves(settings: PrepareSettings, report=lambda entry: None) -> Prepared:
+    """*molecules move* on a split camera: each half prefitted on its own -- cut, flipped and read in its own
+    frames as *Fit moving spots (network)* reads it (`own_frame_readers`) -- for a model of its own: the two
+    dyes differ in brightness and background, and each half's model is trained for its own (the kinesin
+    models were; docs/tracking-network-plan.md).  The main half's Prepared, carrying both in ``halves``."""
+    source = _source(settings.movie)
+    camera = settings.camera.resolve(source)
+    halves = []
+    for h in own_frame_readers(settings, source, camera):
+        report({"message": f"molecules move: the {h.name} half reads {h.said}"})
+        halves.append(_gaussian_prefit(settings, camera, h.read, h.n_frames, source.n_frames, report,
+                                       own=h.said, half=h.name))
+    return replace(halves[0], halves=halves)
 
 
 def _width_mask(locs, max_iterations):
@@ -866,7 +1056,7 @@ def prepared_by_hand(settings: PrepareSettings, s: EstimateSettings) -> Prepared
     two = fourpi = transform = None
     if gaussian(settings):
         cal, focus = None, None
-        if settings.channels.two:
+        if settings.channels.two and not settings.motion.on:     # moving: a model per half (`write_jobs`)
             problem = two_channel_problem(settings)
             if problem:
                 raise ValueError(problem)
@@ -903,7 +1093,14 @@ def prepared_by_hand(settings: PrepareSettings, s: EstimateSettings) -> Prepared
     empty = {"photons": np.zeros(0), "background": np.zeros(0)}
     prepared = Prepared(settings, camera, est, empty, empty, source.n_frames, sample=sample, calibration=cal,
                         focus=focus, two=two, fourpi=fourpi, transform=transform)
-    return edited(prepared, s)[0] if gaussian(settings) else prepared
+    if not gaussian(settings):
+        return prepared
+    prepared = edited(prepared, s)[0]
+    if settings.motion.on and settings.channels.two:
+        # a model per half, both from the estimates typed (`write_jobs`)
+        halves = [replace(prepared, half=name) for name, _ in HALVES]
+        prepared = replace(halves[0], halves=halves)
+    return prepared
 
 
 def by_hand(prepared: Optional[Prepared]) -> bool:
@@ -1071,6 +1268,20 @@ def write_job(prepared: Prepared, est, folder, params: Optional[dict] = None, se
 
 
 BASE_MODEL = "base_model.safetensors"
+
+
+def write_jobs(prepared: Prepared, estimates: dict, folder, seed: int = 0) -> List[Path]:
+    """*molecules move* on a split camera: `write_job` once per half (`Prepared.halves`), each from its own
+    estimates and on-time -- ``estimates`` the half's name to its `EstimateSettings` -- into ``<folder>_main``
+    and ``<folder>_other``, *Fit moving spots (network)*'s *model* and *second colour's*."""
+    folder = Path(folder)
+    out = []
+    for half in prepared.halves:
+        s = estimates[half.half]
+        p, est = edited(half, s)
+        out.append(write_job(p, est, folder.with_name(f"{folder.name}_{half.half}"), seed=seed,
+                             on_time=(float(s.on_time_min), float(s.on_time_max))))
+    return out
 
 
 def fourpi_job_calibration(path, layout: dict, folder: Path) -> Path:
@@ -1490,6 +1701,7 @@ class TrainWindow(QWidget):
         self.setWindowFlag(Qt.Window)
         self.setWindowTitle("DECODE training")
         self.busy, self.prepared = False, None
+        self.half_values, self._switching = None, False
         self._thread = self._worker = None
         self.follower = HostFollower()
 
@@ -1720,6 +1932,14 @@ class TrainWindow(QWidget):
             values["motion.on"] = True
             mode = getattr(getattr(settings, "excitation", None), "mode", "simultaneous")
             values["motion.excitation"] = "simultaneous" if mode == "simultaneous" else "alternating"
+            # its halves as the fitter cuts them, a model each (`run_prefit_halves`); Gaussians unless its model
+            # was trained on a calibration: tracking data are mostly 2D
+            channels = getattr(settings, "channels", None)
+            if channels is not None:
+                from dataclasses import asdict
+                values.update({f"channels.{k}": v for k, v in asdict(channels).items() if v is not None})
+            if "calibration" not in values:
+                values["psf"] = "gaussian"
         if values:
             self.prepare_form.set_values(values)
         run_on = getattr(model, "run_on", None)
@@ -1929,7 +2149,9 @@ class TrainWindow(QWidget):
                                       "on_time_frames": decode, "on_time_min": not decode,
                                       "on_time_max": not decode,
                                       "z_min_nm": not g, "z_max_nm": not g,
-                                      "sigma_min_nm": g, "sigma_max_nm": g, "sigma_ratio": g and s.channels.two})
+                                      "sigma_min_nm": g, "sigma_max_nm": g,
+                                      "sigma_ratio": g and s.channels.two and not s.motion.on,
+                                      "half": bool(self.prepared is not None and self.prepared.halves)})
 
     def _prepare_changed(self) -> None:
         """*in the sample* only for a pupil (Zernike) calibration (`calibrate.depth.sample_state`), its rows as
@@ -2010,7 +2232,12 @@ class TrainWindow(QWidget):
         import yaml
         self.prepared = prepared
         est = prepared.estimates
-        self.estimate_form.set(estimate_settings(est, channels_of(prepared), prepared.sigma_nm, prepared.ratio))
+        # each half's estimates, kept while the form shows the other (*estimates of*); None for one job
+        self.half_values = None if not prepared.halves else {
+            h.half: replace(estimate_settings(h.estimates, 1, h.sigma_nm, h.ratio), half=h.half)
+            for h in prepared.halves}
+        self._show_estimates(self.half_values[prepared.half] if self.half_values else
+                             estimate_settings(est, channels_of(prepared), prepared.sigma_nm, prepared.ratio))
         self.estimate_form.setEnabled(True)
         self.yaml_edit.setPlainText(yaml.safe_dump(method_params(prepared, est), sort_keys=False))
         self.write_button.setEnabled(True)
@@ -2034,9 +2261,39 @@ class TrainWindow(QWidget):
             self.status_bar.showMessage(f"prefit: {est.n_localizations} Spline 4Pi localizations, "
                                         f"{est.emitters_per_frame:.1f} a frame" + said)
             return
+        if prepared.halves:
+            said += "; " + "; ".join(f"the {h.half} half: {h.estimates.n_blinks} blinks in {h.own}"
+                                     for h in prepared.halves) + " -- a job each"
+        elif prepared.own:
+            said += f"; read in {prepared.own}"
         self.status_bar.showMessage(f"prefit: {est.n_blinks} blinks, {est.n_localizations} localizations; "
                                     f"photons from {est.intensity_from} ({est.n_fully_on} fully-on frames)"
                                     + (f"; {where}" if where else "") + said)
+
+    def _show_estimates(self, values: EstimateSettings) -> None:
+        self._switching = True
+        try:
+            self.estimate_form.set(values)
+        finally:
+            self._switching = False
+        self._estimates_shown()
+
+    def _switch_half(self) -> bool:
+        """*estimates of* changed: the shown half's values kept, the other half's shown and drawn.  True when it
+        switched."""
+        if not self.half_values or self.prepared is None or not self.prepared.halves:
+            return False
+        value = self.estimate_form.value()
+        current = self.prepared.half
+        if value.half == current:
+            self.half_values[current] = value
+            return False
+        self.half_values[current] = replace(value, half=current)
+        halves = self.prepared.halves
+        self.prepared = replace(next(h for h in halves if h.half == value.half), halves=halves)
+        self._show_estimates(self.half_values[value.half])
+        self.simulated = None
+        return True
 
     def draw_prepared(self) -> None:
         from decode_smlm.figures import draw_frames, draw_ranges, photons
@@ -2058,7 +2315,10 @@ class TrainWindow(QWidget):
         self.prepare_canvas.draw_idle()
 
     def _estimates_changed(self) -> None:
+        if getattr(self, "_switching", False):
+            return
         if self.prepared is not None:
+            self._switch_half()
             self.draw_prepared()
             self._simulate_later.start()
 
@@ -2104,6 +2364,9 @@ class TrainWindow(QWidget):
             except Exception as error:
                 self.status_bar.showMessage(f"{type(error).__name__}: {error}")
                 return
+        if self.prepared.halves:
+            self._write_halves()
+            return
         self.prepared, est = edited(self.prepared, self.estimate_form.value())
         params = method_params(self.prepared, est)
         if method_of(self.prepared.settings) == NETFIT:
@@ -2124,6 +2387,26 @@ class TrainWindow(QWidget):
         self.reload_jobs()
         self.select_job(folder)
         self.status_bar.showMessage(f"job written: {folder}")
+        self.tabs.setCurrentIndex(1)
+
+    def _write_halves(self) -> None:
+        """A job per half (`write_jobs`): each half's estimates as last shown, or the ones typed for both."""
+        if self.half_values is None:                    # typed by hand: one set for both
+            value = self.estimate_form.value()
+            values = {name: replace(value, half=name) for name, _ in HALVES}
+        else:
+            self._switch_half()                         # the shown half's edits kept
+            values = self.half_values
+        s = self.prepared.settings
+        try:
+            folders = write_jobs(self.prepared, values, default_folder(s.movie, None if gaussian(s) else s.calibration))
+        except Exception as error:
+            self.status_bar.showMessage(f"{type(error).__name__}: {error}")
+            return
+        self.reload_jobs()
+        self.select_job(folders[0])
+        self.status_bar.showMessage("jobs written, one per half: " + ", ".join(f.name for f in folders)
+                                    + " -- start each")
         self.tabs.setCurrentIndex(1)
 
     def show_estimate(self) -> Optional[object]:
