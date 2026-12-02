@@ -94,3 +94,19 @@ def test_the_tracking_fitter_offers_shipped_models_and_takes_their_token(registr
             and "shipped: kinesin dim" in dict(state.choices["model.path_2"]))
     assert tracking_model_problem("shipped: kinesin dim") is None
     assert "no shipped model named" in tracking_model_problem("shipped: gone")
+
+
+def test_a_model_without_urls_is_behind_the_registrys_share(registry):
+    data = json.loads(registry.read_text(encoding="utf-8"))
+    data["share"] = SHARE
+    data["models"][0].pop("urls")
+    registry.write_text(json.dumps(data), encoding="utf-8")
+    assert sm.entry("kinesin dim")["urls"] == [SHARE]
+    assert open(sm.fetch("kinesin dim", opener=Served({DAV: GOOD})), "rb").read() == GOOD
+
+
+def test_the_shipped_registry_names_a_share_and_lists_only_complete_entries():
+    data = json.loads(sm.REGISTRY.read_text(encoding="utf-8"))
+    assert data["share"].startswith("https://ucloud.univie.ac.at/index.php/s/")
+    for e in data["models"]:
+        assert {"name", "kind", "file", "sha256", "bytes"} <= set(e) and len(e["sha256"]) == 64

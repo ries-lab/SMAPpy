@@ -17,8 +17,13 @@ so a model moved or published elsewhere is one more line with the same hash and 
 to it.  A share link (``https://host/index.php/s/TOKEN``) is read through Nextcloud's public WebDAV, the newer
 path first and the older after, as `usage_log.upload` writes; any other URL is fetched as it is.
 
-**Adding a model**: put the file into the share's folder; ``sha256sum`` it; add an entry with the share's link
-(read-only, public, no expiry -- not the usage logs' upload-only one) to ``data/shipped_models.json``; check it
+**The share** is the registry's ``share``: a u:cloud folder whose public link is read-only (permissions ``RG``:
+read, no write, create, rename or delete) -- anyone downloads, nobody through the link changes anything; its
+owner uploads with their own account (the web page, the client or WebDAV with an app password).
+
+**Adding a model**: put the file into the share's folder; ``sha256sum`` it; add an entry (name, kind, file,
+sha256, bytes, description, trained_for; ``urls`` only for mirrors beside the share) to
+``data/shipped_models.json``; check it
 with ``python -c "from smappy import shipped_models as s; print(s.fetch('NAME'))"``.  A release then offers it.
 
 The registry's fields per model: ``name`` (what the menu shows and the token names), ``kind`` (``tracking``:
@@ -58,12 +63,15 @@ def registry_path() -> Path:
 
 
 def entries(kind: Optional[str] = None) -> List[dict]:
-    """The registry's models, of ``kind`` if given; [] when it lists none or cannot be read."""
+    """The registry's models, of ``kind`` if given; [] when it lists none or cannot be read.  A model without
+    ``urls`` is behind the registry's ``share`` (u:cloud's read-only link) alone."""
     try:
-        listed = json.loads(registry_path().read_text(encoding="utf-8")).get("models") or []
+        registry = json.loads(registry_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return []
-    return [e for e in listed if isinstance(e, dict) and e.get("name") and (kind is None or e.get("kind") == kind)]
+    share = [registry["share"]] if registry.get("share") else []
+    return [{**e, "urls": e.get("urls") or share} for e in registry.get("models") or []
+            if isinstance(e, dict) and e.get("name") and (kind is None or e.get("kind") == kind)]
 
 
 def entry(value: str) -> dict:
