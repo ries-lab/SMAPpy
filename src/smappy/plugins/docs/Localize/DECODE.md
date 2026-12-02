@@ -419,6 +419,15 @@ kept with the 4Pi model, which is what the network was trained with.
 *Train a model...* opens the [training window](plugin:Panels/DECODE training)
 with this fitter's movie, microscope, PSF calibration and *run on* filled in.
 
+The menu beside *trained model* lists the models SMAPpy ships for 2D data of
+static molecules: networks trained on Gaussians, each for a range of
+brightness and background.  One is downloaded the first time a run uses it
+(about 10 MB), kept in the configuration directory's `models` folder and
+checked against the hash SMAPpy lists before every use.  The field then
+reads `shipped: NAME`, which a saved chain or batch keeps.  A model trained
+for the data in the training window usually does better; a shipped one
+needs no training at all.
+
 ## Output
 
 The table has the columns of every fitter -- `frame`, `x_nm`, `y_nm`, `z_nm`,

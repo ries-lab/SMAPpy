@@ -36,7 +36,7 @@ numpy alone (`model_file.read_metadata`).
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Optional
 
@@ -70,7 +70,7 @@ class DecodeModelSettings:
     """The trained network, and the calibration it is checked against."""
     path: str = param("", label="trained model", kind="open_file", file_filter=MODEL_FILTER,
                       help="a trained DECODE model (.safetensors): a job folder's model.safetensors, "
-                           "or an original DECODE model exported")
+                           "an original DECODE model exported, or a shipped one (2D Gaussians) from the menu")
     run_on: str = param("here", label="run on", choices=lambda: _where_choices(),
                         help="this computer, or a training host (Training hosts... below): the frames "
                              "are read and converted here and sent there, the network runs there")
@@ -235,12 +235,27 @@ def converted(model: Path) -> Path:
     return export_original(run_yaml, model, out)
 
 
+#: the shipped models this fitter offers (`shipped_models`): networks trained on 2D Gaussians, for static data
+SHIPPED_KIND = "gaussian"
+
+
 def read_model(path) -> dict:
     """A model file's metadata, from its header alone; refuses a file that is not a DECODE model.  A model
     another program trained is converted first (`model_file`)."""
     from ..training import model_file as files
     if not path:
         raise ValueError("choose a trained model (.safetensors, or a DECODE-Plex run's .ckpt, or DECODE's model.pt)")
+    from .. import shipped_models
+    if shipped_models.is_shipped(path):
+        # a shipped model: its file once downloaded, never downloaded here -- the form asks this with every
+        # change; the run downloads it (`DecodeFit.model`)
+        e = shipped_models.entry(path)
+        if e.get("kind") != SHIPPED_KIND:
+            raise ValueError(f"{path} is no model for this fitter (it is for {e.get('kind')})")
+        if not shipped_models.is_downloaded(e):
+            raise ValueError(f"{path}: {e.get('description', '')} -- downloaded at the first run "
+                             f"({e.get('bytes', 0) / 1e6:.0f} MB)")
+        path = shipped_models.local_path(e)
     if not Path(path).is_file():
         raise ValueError(f"{Path(path).name}: no such model file")
     path = model_file(path)
@@ -482,7 +497,12 @@ class DecodeFit(_FitPlugin):
         return None                       # the network finds the molecules
 
     def model(self, settings, camera: CameraMetadata):
+        from .. import shipped_models
         from ..training.predictors import fourpi, two_channel
+        if shipped_models.is_shipped(settings.model.path):
+            # downloaded the first time, its file thereafter; the record keeps the name (`provenance`)
+            local = shipped_models.resolve(settings.model.path, getattr(self, "_report", None))
+            settings = replace(settings, model=replace(settings.model, path=local))
         meta = read_model(settings.model.path)
         device = settings.model.device
         if fourpi(meta):
@@ -600,6 +620,11 @@ class DecodeFit(_FitPlugin):
                 settings.finish, two_channel=False, widths=False, phase=True, split=False,
                 field=self.field_dependent(settings), network=True).items()})
         state.shown.update(move_shown("two_channels.move", settings.two_channels.move))
+        # the shipped 2D Gaussian models in the menu beside *trained model* (`shipped_models`)
+        from .. import shipped_models
+        offered = shipped_models.choices(SHIPPED_KIND)
+        if offered:
+            state.choices["model.path"] = offered
         if settings.model.run_on == "here" and not torch_here():
             state.notice = Notice(NO_TORCH)        # said before the run, not after it
             return state

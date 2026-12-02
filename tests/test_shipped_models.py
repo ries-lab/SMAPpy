@@ -110,3 +110,18 @@ def test_the_shipped_registry_names_a_share_and_lists_only_complete_entries():
     assert data["share"].startswith("https://ucloud.univie.ac.at/index.php/s/")
     for e in data["models"]:
         assert {"name", "kind", "file", "sha256", "bytes"} <= set(e) and len(e["sha256"]) == 64
+
+
+def test_the_decode_fitter_offers_only_shipped_gaussian_models_and_downloads_none_while_the_form_asks(registry):
+    from smappy.plugins import fit_decode
+    data = json.loads(registry.read_text(encoding="utf-8"))
+    data["models"].append({**data["models"][0], "name": "static 2D", "kind": "gaussian",
+                           "file": "models/gaussian/static_2d.safetensors"})
+    registry.write_text(json.dumps(data), encoding="utf-8")
+    state = fit_decode.DecodeFit().describe(None, fit_decode.DecodeFitSettings())
+    assert list(dict(state.choices["model.path"])) == ["shipped: static 2D"]
+    with pytest.raises(ValueError, match="downloaded at the first run"):
+        fit_decode.read_model("shipped: static 2D")
+    with pytest.raises(ValueError, match="no model for this fitter"):
+        fit_decode.read_model("shipped: kinesin dim")
+    assert not sm.local_path(sm.entry("static 2D")).exists()

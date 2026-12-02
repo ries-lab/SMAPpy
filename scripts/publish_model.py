@@ -50,7 +50,26 @@ def trained_for(path: Path) -> dict:
     track = ((((meta.get("settings") or {}).get("parts") or {}).get("backbone") or {}).get("settings") or {}) \
         .get("track") or {}
     out["track_outputs"] = sorted(k for k, v in track.items() if v and k != "sigma_floor_px") or None
+    from smappy.training.predictors import fourpi, two_channel
+    out["channels"] = 4 if fourpi(meta) else 2 if two_channel(meta) else 1
     return {k: v for k, v in out.items() if v is not None}
+
+
+#: what each kind is (the fitter that offers it): checked against the model's own record before anything goes up
+KINDS = {"tracking": "Fit moving spots (network): a model trained with moving molecules (track offsets)",
+         "gaussian": "the DECODE fitter: a one-channel network trained on 2D Gaussians, static molecules"}
+
+
+def kind_problem(kind: str, made: dict) -> str:
+    """Why a model is not of ``kind`` ("" if it is), from `trained_for`'s reading of its record."""
+    if kind not in KINDS:
+        return f"no kind {kind!r}: " + "; ".join(f"{k} -- {v}" for k, v in KINDS.items())
+    tracks = "offsets" in (made.get("track_outputs") or [])
+    if kind == "tracking" and not tracks:
+        return "it predicts no track offsets: train it with molecules move on"
+    if kind == "gaussian" and (tracks or not made.get("widths_nm") or made.get("channels", 1) != 1):
+        return "a gaussian model is one channel, trained on Gaussians (PSF Gaussian), without track outputs"
+    return ""
 
 
 def login(args) -> tuple:
@@ -114,7 +133,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("model", type=Path)
     p.add_argument("--name", required=True, help="what the menu shows: shipped: NAME")
-    p.add_argument("--kind", default="tracking", help="the fitter it is for (tracking: Fit moving spots (network))")
+    p.add_argument("--kind", default="tracking", choices=sorted(KINDS), help="the fitter it is for: " + "; ".join(
+        f"{k} -- {v}" for k, v in KINDS.items()))
     p.add_argument("--description", required=True, help="one line: what data it is for")
     p.add_argument("--file", default="", help="its name on the share (default: the name, lower case, underscores)")
     p.add_argument("--replace", action="store_true", help="replace a different file of that name on the share")
@@ -129,6 +149,9 @@ def main():
     sha = sm.sha256_of(model)
     entry = {"name": args.name, "kind": args.kind, "file": rel, "sha256": sha, "bytes": model.stat().st_size,
              "description": args.description, "trained_for": trained_for(model)}
+    problem = kind_problem(args.kind, entry["trained_for"])
+    if problem:
+        sys.exit(f"not a {args.kind} model: {problem}")
     if args.dry_run:
         print(json.dumps(entry, indent=1))
         return
