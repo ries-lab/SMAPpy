@@ -229,6 +229,15 @@ Running the tests -- three tiers, and the run before a release:
   calls segfaults (6.10) or hangs.  Catch and print inside it, or connect a
   `QTimer`'s `timeout` signal instead.  Make matplotlib canvases with
   `gui/canvas.canvas_class()`, whose queued redraw survives a deleted canvas.
+* **A layout item's wrapper must not outlive the item.**  A `QWidgetItem`
+  Python has seen (`itemAt`, or PySide's glue in `addLayout` of a filled
+  layout) stays in shiboken's map after Qt deletes it, and the next QObject
+  made at that address segfaults in `retrieveMetaObject` (6.11, the workers
+  lost in `--slow` runs of 2026-11).  `gui/layout_items.py` forgets them as
+  PySide makes them; ask for a layout's widget with `layout_items.widget_at`,
+  not `itemAt(k).widget()`, and give a Python layout (`FlowLayout`) a widget
+  of its own rather than `addLayout` it.  `tests/test_layout_items.py`
+  fails on a window that leaves one.
 
 * The Qt tests need Qt's own libraries, not a display: on a bare container they
   fail with `ImportError: libEGL.so.1`.  Install them once --

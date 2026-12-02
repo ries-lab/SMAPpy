@@ -1,6 +1,16 @@
 """The Qt GUI (PySide6 + pyqtgraph): ``pip install smappy-smlm[gui]``."""
 import sys
 
+try:
+    # before any window is built, wherever its QApplication comes from: a
+    # layout item's stale wrapper crashes the next QObject made at its
+    # address (`layout_items`)
+    from .layout_items import install as _install_layout_items
+except ImportError:                  # no PySide: the package still imports
+    pass
+else:
+    _install_layout_items()
+
 
 def make_app(argv=None):
     """The QApplication, made if there is none, set up as every window wants.

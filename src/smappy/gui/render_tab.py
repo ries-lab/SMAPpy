@@ -212,8 +212,12 @@ class FilterWidget(QWidget):
         # the handle of the upper bound on it.  Side by side in their fixed
         # order, a second row only once the first is full.
         self.quick: Dict[str, QToolButton] = {}
-        self.quick_flow = FlowLayout()
-        layout.addLayout(self.quick_flow)
+        # on a widget of its own, not a sub-layout: a Python layout keeps its
+        # items' wrappers, and a walk of the outer layout would give each a
+        # second owner that outlives the item (`layout_items`)
+        quick_box = QWidget()
+        self.quick_flow = FlowLayout(quick_box)
+        layout.addWidget(quick_box)
         # Every bound of the layer, whichever field is on show: a picture
         # that comes out sparse should say why without a hunt through the
         # drop-down.  A bound is a link to its field; the cross removes it.

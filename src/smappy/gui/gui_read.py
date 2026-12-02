@@ -59,6 +59,7 @@ from PySide6.QtWidgets import (
     QWidget)
 
 from ..assistant.tools import ToolError, _pick, _plain
+from .layout_items import forget
 
 #: Rows of a table or list a read gives; a table of thousands of ROIs is read by the tools
 #: that read the data, not row by row here.
@@ -307,17 +308,26 @@ class _Walker:
                 head = layout.itemAt(row, QFormLayout.LabelRole)
                 body = (layout.itemAt(row, QFormLayout.FieldRole)
                         or layout.itemAt(row, QFormLayout.SpanningRole))
-                text = ""
-                if head is not None and isinstance(head.widget(), QLabel):
-                    self.seen.add(_key(head.widget()))
-                    if head.widget().isHidden():
-                        continue                      # a row hidden with its label
-                    text = _clean(head.widget().text())
-                if body is not None:
-                    self._item(body, path, text)
+                try:
+                    self._form_row(head, body, path)
+                finally:
+                    forget(head)          # read: out of shiboken's map (`layout_items`)
+                    forget(body)
             return
         for items, across in _rows(layout):
             self._row(items, across, path, label)
+            for item in items:
+                forget(item)              # read: out of shiboken's map (`layout_items`)
+
+    def _form_row(self, head, body, path: List[str]) -> None:
+        text = ""
+        if head is not None and isinstance(head.widget(), QLabel):
+            self.seen.add(_key(head.widget()))
+            if head.widget().isHidden():
+                return                                # a row hidden with its label
+            text = _clean(head.widget().text())
+        if body is not None:
+            self._item(body, path, text)
 
     def _row(self, items, across: bool, path: List[str], label: str) -> None:
         """One row of a layout: a label names the control after it -- in a row across, every

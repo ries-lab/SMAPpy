@@ -81,7 +81,14 @@ class CompactSpinBox(QDoubleSpinBox):
 class FlowLayout(QLayout):
     """Widgets side by side in the order added, wrapping to a new row only
     when the row is full -- the filter's quick buttons, whose number and
-    widths vary with the table."""
+    widths vary with the table.
+
+    Give it a widget of its own (``FlowLayout(holder)``), never
+    ``addLayout`` it: it keeps its items' Python wrappers, and PySide's glue
+    in a walk of an outer layout (``itemAt``, `layout_items.forget_items`)
+    makes the outer layout a second owner of each, which keeps a wrapper
+    alive in shiboken's map after Qt has deleted its item -- the crash
+    `layout_items` is about."""
 
     def __init__(self, parent=None, spacing: int = 2):
         super().__init__(parent)

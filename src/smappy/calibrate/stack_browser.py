@@ -23,6 +23,8 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QCheckBox, QHBoxLayout, QLabel, QSizePolicy, QSlider, QSpinBox, QVBoxLayout,
                                QWidget)
 
+from ..gui.layout_items import widget_at
+
 #: a ring's colour by the bead's state; a bead not yet calibrated is "found"
 COLOURS = {"found": "#00e5ff", "used": "#1f77b4", "accepted": "#1f77b4", "held out": "#2ca02c",
            "excluded": "#7f7f7f", "manual exclusion": "#7f7f7f", "candidate": "#00e5ff", "not drawn": "#bbbbbb"}
@@ -115,7 +117,7 @@ class StackBrowser(QWidget):
         line.insertWidget(2, self.stack_box)
         line, self.plane_slider, self.plane_label = row("plane", "which plane of the stack, or frame of the movie; "
                                                                  "the mouse wheel too")
-        self.plane_caption = line.itemAt(0).widget()
+        self.plane_caption = widget_at(line, 0)
         self.log_box = QCheckBox("log contrast")
         self.log_box.setToolTip("a logarithmic scale, so that faint beads and the rings of bright ones show")
         self.log_box.toggled.connect(self.draw)

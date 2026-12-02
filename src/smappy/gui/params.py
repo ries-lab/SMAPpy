@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFormLayout, Q
 
 from ..plugins import ParamSpec, param_specs
 from . import folders
+from .layout_items import widget_at
 from .widgets import CollapsibleSection, fixed_font, note_style
 
 
@@ -1457,7 +1458,7 @@ class SettingsForm(QWidget):
         self.keys_section = CollapsibleSection("key parameters", keys_box, expanded=True)
         self.keys_section.hide()
         first_section = next((k for k in range(layout.count())
-                              if isinstance(layout.itemAt(k).widget(), CollapsibleSection)),
+                              if isinstance(widget_at(layout, k), CollapsibleSection)),
                              layout.count())
         layout.insertWidget(first_section, self.keys_section)
         self.changed.connect(self._sync_keys)
