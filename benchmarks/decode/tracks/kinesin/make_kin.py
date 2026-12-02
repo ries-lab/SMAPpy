@@ -14,6 +14,7 @@ own frame (100 ms): walkers 0.55 +- 0.2 um/s ~ 0.5 px, pauses 0.3 / 1 per s, dif
                                           KN0_s0, KM_s0 (the bright and mid brightness models on those widths)
                                           KUL_s0 (KU for 12 M samples: the convergence question)
                                           KF1_s0 (KN1 on 60 - 600 photons, 10-fold: does a narrower tier gain?)
+                                          KW0_s0 (KN0 on background 100 - 3000: does a broad background cost?)
     python tracks/make_kin.py --union-cal  the union's Gaussian calibration, cal/kin_gauss_u.h5 (100 - 240 nm)
     python tracks/make_kin.py --narrow-cal the shared widths' calibration, cal/kin_gauss_n.h5 (75 - 250 nm)
 """
@@ -32,7 +33,10 @@ HALF = {0: dict(cal="kin_gauss_h0.h5", z=[-65.0, 65.0], photons=[200.0, 8000.0],
         "m": dict(cal="kin_gauss_n.h5", z=[-87.5, 87.5], photons=[80.0, 2500.0], bg=[15.0, 300.0], tmin=50.0),
         # KN1 on 10-fold photons, nothing else changed: the far-red walkers span 100 - 330 (p5 - p95 of movies
         # 1 - 7, KC's tracks), the 20-fold range came from the prefit's rule -- does less spread find more?
-        "1f": dict(cal="kin_gauss_n.h5", z=[-87.5, 87.5], photons=[60.0, 600.0], bg=[5.0, 30.0], tmin=30.0)}
+        "1f": dict(cal="kin_gauss_n.h5", z=[-87.5, 87.5], photons=[60.0, 600.0], bg=[5.0, 30.0], tmin=30.0),
+        # KN0 with a broad background, nothing else changed: the GFP movies' fits run 200 - 1900, KN0 stops at 800
+        # (Jonas: rather broader than too narrow)
+        "0w": dict(cal="kin_gauss_n.h5", z=[-87.5, 87.5], photons=[200.0, 8000.0], bg=[100.0, 3000.0], tmin=100.0)}
 UNION_SIGMA_NM = (100.0, 240.0)
 NARROW_SIGMA_NM = (75.0, 250.0)
 MOTION = {"density_per_40px": 25.0, "track_frames": [5.0, 60.0], "blink_off": 0.05, "kinds": [0.35, 0.35, 0.3],
@@ -92,11 +96,11 @@ if __name__ == "__main__":
             (here / "tracks" / f"KT{half}_settings.json").write_text(json.dumps(t, indent=1)); print("KT", half)
             continue
         arm, seed = name.split("_s")
-        half = ("u" if arm in ("KU", "KUL") else "m" if arm == "KM" else "1f" if arm == "KF1"
+        half = ("u" if arm in ("KU", "KUL") else "m" if arm == "KM" else "1f" if arm == "KF1" else "0w" if arm == "KW0"
                 else f"{arm[-1]}n" if arm.startswith("KN")
                 else int(arm[-1]))
-        track = arm.startswith(("KD", "KC", "KU", "KN", "KM", "KF"))
-        outputs = PRUNED if arm.startswith(("KC", "KU", "KN", "KM", "KF")) else None
+        track = arm.startswith(("KD", "KC", "KU", "KN", "KM", "KF", "KW"))
+        outputs = PRUNED if arm.startswith(("KC", "KU", "KN", "KM", "KF", "KW")) else None
         # the far-red half's test set for the dim models, the GFP half's for the rest: a monitor only
         test = "KT1" if str(half)[0] == "1" else "KT0"
         (here / "jobs" / f"{name}.json").write_text(json.dumps(
