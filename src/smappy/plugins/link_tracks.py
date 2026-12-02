@@ -27,6 +27,15 @@ a memory of dark frames, a minimum length, 2D or 3D.  Where it departs:
   are linked one after the other.  Always the localizations, never merged
   blinks: merging would join a slow particle's whole track into one blink.
 
+* a third linker, **predicted offsets**, for a table of *Fit moving spots
+  (network)*: each localization joined to the track that ends where the
+  network says its molecule was in the frame before, the still ones linked
+  apart (`track_net.link_cues`) -- the fitter's own linking, run again with
+  other settings.  It counts in each colour's own frames (the fit's record,
+  else every other frame where a colour keeps to one parity), and writes
+  ``layer`` beside the ids.  Offered only where the table has the network's
+  offsets and states.
+
 The ids go to ``track_id`` unless *output column* names another -- to link
 twice and compare, or to keep a MINFLUX ``tid`` beside a relinking.  It
 writes a new column, ``track_id`` or one it wrote before (listed in
@@ -56,12 +65,40 @@ FIGURE_TRACKS = 3000
 
 
 @dataclass
+class OffsetLinkSettings:
+    """*predicted offsets*: the network fitter's linking (`track_net.LinkOptions`), its fields as the fitter has
+    them (*Fit moving spots (network)*, *tracks*)."""
+    layers: bool = param(True, label="still ones apart",
+                         help="link the localizations the network calls still apart from the moving ones; off "
+                              "for slow diffusers, which the network often calls still")
+    max_still: float = param(0.4, label="still above", min=0.0, max=1.0,
+                             help="the still probability above which a localization is in the still layer")
+    still_memory: int = param(10, label="still memory", unit="frames", min=0,
+                              help="own frames a still track may skip")
+    gate: float = param(3.0, label="gate", unit="sigmas", min=0.5,
+                        help="no link further from where the offset puts the molecule than this many of its sigmas")
+    still_gate: float = param(5.0, label="still gate", unit="sigmas", min=0.5, help="the still layer's gate")
+    cut: bool = param(True, label="cut at jumps and turns",
+                      help="cut a track where it jumps (not between diffusing localizations) and where a walk "
+                           "turns sharply")
+
+    def options(self, memory: int):
+        from ..track_net import LinkOptions
+        return LinkOptions(layers=bool(self.layers), max_still=float(self.max_still), memory=int(memory),
+                           still_memory=int(self.still_memory), gate=float(self.gate),
+                           still_gate=float(self.still_gate), cut=bool(self.cut))
+
+
+ALGORITHMS = (("simple", "simple"), ("global", "global assignment"), ("offsets", "predicted offsets"))
+
+
+@dataclass
 class LinkTracksSettings:
     use_layer: str = layer_param("together")
-    algorithm: str = param("simple", label="algorithm",
-                           choices=(("simple", "simple"), ("global", "global assignment")),
+    algorithm: str = param("simple", label="algorithm", choices=ALGORITHMS,
                            help="simple: nearest first; global: least squared jumps "
-                                "per frame")
+                                "per frame; predicted offsets: where the network says "
+                                "each molecule was (Fit moving spots (network))")
     max_jump_nm: float = param(500.0, label="maximum jump", unit="nm", min=1.0,
                                help="the farthest a particle moves between the "
                                     "frames it is seen in")
@@ -77,6 +114,7 @@ class LinkTracksSettings:
     column: str = param("track_id", label="output attribute", advanced=True,
                         help="where the ids go; the lengths go to the same name "
                              "with _length for _id")
+    offsets: OffsetLinkSettings = param(default_factory=OffsetLinkSettings, label="predicted offsets")
 
 
 # the columns Link tracks wrote, so that it overwrites them and nothing else,
@@ -110,16 +148,26 @@ class LinkTracks(Plugin):
     changes_locs = True
     # tracks are of localizations: a merged blink is a piece of a track
     grouping = "ungrouped"
-    version = "4"
+    version = "5"
     # 4: from all visible layers together, or the one *layer* names, where it read layer 1
+    # 5: *predicted offsets*, a table of Fit moving spots (network) relinked by its offsets
 
     def describe(self, ctx: Optional[Context], settings: LinkTracksSettings
                  ) -> FormState:
+        from ..track_net import has_cues
         state = FormState()
+        offsets = settings.algorithm == "offsets"
+        state.shown["offsets"] = offsets
         if ctx is not None and ctx.session is not None:
             locs = ctx.locs
-            state.active["use_z"] = "z_nm" in locs
+            state.active["use_z"] = "z_nm" in locs and not offsets
             state.active["per_channel"] = "channel" in locs
+            state.active["max_jump_nm"] = not offsets
+            # the network's offsets only where the table has them; the choice stays while it is on
+            if not has_cues(locs) and not offsets:
+                state.choices["algorithm"] = list(ALGORITHMS[:2])
+        elif offsets:
+            state.active["use_z"] = state.active["max_jump_nm"] = False
         return state
 
     def run(self, ctx: Context, settings: LinkTracksSettings) -> Result:
@@ -148,11 +196,16 @@ class LinkTracks(Plugin):
                 raise Stopped(f"linking stopped at {100 * fraction:.0f}%: nothing written")
             ctx.report(f"linking: {100 * fraction:.0f}%")
 
-        track, length = link_tracks(
-            locs["x_nm"], locs["y_nm"], locs["frame"],
-            locs["z_nm"] if in_3d else None, max_jump_nm=settings.max_jump_nm,
-            memory=settings.memory, min_length=settings.min_length,
-            algorithm=settings.algorithm, groups=groups, progress=progress)
+        layer = None
+        if settings.algorithm == "offsets":
+            in_3d = False
+            track, layer = link_by_offsets(locs, groups, settings, progress)
+        else:
+            track, length = link_tracks(
+                locs["x_nm"], locs["y_nm"], locs["frame"],
+                locs["z_nm"] if in_3d else None, max_jump_nm=settings.max_jump_nm,
+                memory=settings.memory, min_length=settings.min_length,
+                algorithm=settings.algorithm, groups=groups, progress=progress)
         n_tracks = int(track.max(initial=0))
         tracked = int((track >= 0).sum())
         lengths = np.bincount(track[track >= 0])[1:] if n_tracks else np.zeros(0, np.int64)
@@ -167,14 +220,23 @@ class LinkTracks(Plugin):
         length[member] = np.bincount(track[member])[track[member]]
         metadata = dict(locs.metadata)
         metadata[WRITTEN] = sorted(set(metadata.get(WRITTEN, [])) | {column})
-        out = Localizations({**locs.columns, column: track, lengths_to: length}, metadata)
+        columns = {**locs.columns, column: track, lengths_to: length}
+        if layer is not None:                   # the still layer, as the fitter marks it
+            columns["layer"] = layer
+        out = Localizations(columns, metadata)
         remember(out, column, "", grouped="max")
         remember(out, lengths_to, "", grouped="max")
+        if layer is not None:
+            remember(out, "layer", "", grouped="max")
 
         text = (f"{column}: {n_tracks} tracks of {tracked} localizations (mean length "
                 f"{mean:.1f}), {int(use.sum()) - tracked} in none; "
-                f"{settings.algorithm}, maximum jump {settings.max_jump_nm:g} nm, "
-                f"memory {settings.memory}" + (", 3D" if in_3d else "")
+                + (f"predicted offsets, gate {settings.offsets.gate:g} sigmas, memory "
+                   f"{settings.memory} own frames" + (", the still ones apart"
+                                                      if settings.offsets.layers else "")
+                   if layer is not None else
+                   f"{settings.algorithm}, maximum jump {settings.max_jump_nm:g} nm, "
+                   f"memory {settings.memory}" + (", 3D" if in_3d else ""))
                 + (f"; {n_kept} tracks of other files or channels kept"
                    if n_kept else ""))
         x = np.asarray(locs["x_nm"], float)
@@ -185,6 +247,47 @@ class LinkTracks(Plugin):
                             "mean_length": mean, "kept": n_kept},
                       plot=Plot(lambda figure: draw_tracks(figure, x, y, frame, track),
                                 panels=2, size=(8, 3.6)))
+
+
+def link_by_offsets(locs, groups, settings: LinkTracksSettings, progress=lambda f: None):
+    """``(track, layer)``: each group (a file, a channel; -1 left out) linked by the network's offsets in its
+    own frames (`track_net.link_cues`), ids numbered over the groups from 1, tracks shorter than *minimum
+    length* -1.  Own frames: the fit's record (`track_fit.RECORD`), else every other frame where a colour keeps
+    to one parity (`classify_tracks.own_frames_of`)."""
+    from ..locs import table_pixel_sizes
+    from ..track_classes import own_index
+    from ..track_fit import RECORD
+    from ..track_net import CUE_COLUMNS, has_cues, link_cues
+    from .classify_tracks import colours_of, own_frames_of
+    if not has_cues(locs):
+        raise ValueError("predicted offsets need the network's offsets and states ("
+                         + ", ".join(CUE_COLUMNS) + "): a table of Fit moving spots (network)")
+    n = len(locs)
+    px, py = table_pixel_sizes(locs)
+    pixel = float(np.sqrt(px * py))
+    colour = colours_of(locs)
+    first, step, _ = own_frames_of(locs, colour, (locs.metadata or {}).get(RECORD), "auto")
+    own = own_index(np.asarray(locs["frame"], np.int64), colour, first, step)
+    x, y = np.asarray(locs["x_nm"], float) / pixel, np.asarray(locs["y_nm"], float) / pixel
+    cues = {c: np.asarray(locs[c], float) for c in CUE_COLUMNS}
+    options = settings.offsets.options(settings.memory)
+    track = np.full(n, -1, np.int64)
+    layer = np.zeros(n, np.int8)
+    used = [g for g in np.unique(groups) if g >= 0]
+    nxt = 1
+    for k, g in enumerate(used):
+        r = np.flatnonzero(groups == g)
+        t, lay = link_cues(own[r], x[r], y[r], {c: v[r] for c, v in cues.items()}, options)
+        if len(t):
+            _, inv, cnt = np.unique(t, return_inverse=True, return_counts=True)
+            keep = (t >= 0) & (cnt[inv] >= settings.min_length)
+            if keep.any():
+                _, dense = np.unique(t[keep], return_inverse=True)
+                track[r[keep]] = dense + nxt
+                nxt += int(dense.max()) + 1
+            layer[r] = lay
+        progress((k + 1) / len(used))
+    return track, layer
 
 
 def draw_tracks(figure, x, y, frame, track) -> None:

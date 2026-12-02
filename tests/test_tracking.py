@@ -215,3 +215,49 @@ def test_linked_tracks_merged_into_blinks_keep_integer_ids():
         assert merged[name].dtype.kind == "i"
         expected = np.maximum.reduceat(np.asarray(out[name]), np.arange(0, len(out), 2))
         assert merged[name].tolist() == expected.tolist()
+
+
+def _cue_table(shift_px=0.0):
+    """One walker per channel along x and a still molecule beside channel 0's, with the offsets and states a
+    network would predict (`track_net.CUE_COLUMNS`); every frame its own, 100 nm pixels."""
+    from smappy.track_net import CUE_COLUMNS
+    f = np.arange(20)
+    rows = [dict(x=1000 + 50.0 * f, y=np.full(20, 1000.0), ch=0, dx=-0.5, still=0.0, walk=1.0),
+            dict(x=1000 + 50.0 * f, y=np.full(20, 4000.0), ch=1, dx=-0.5, still=0.0, walk=1.0),
+            dict(x=np.full(20, 1500.0), y=np.full(20, 1100.0), ch=0, dx=0.0, still=1.0, walk=0.0)]
+    cols = {k: [] for k in ("x_nm", "y_nm", "frame", "channel") + CUE_COLUMNS}
+    for r in rows:
+        cols["x_nm"].append(r["x"]); cols["y_nm"].append(r["y"]); cols["frame"].append(f)
+        cols["channel"].append(np.full(20, r["ch"]))
+        cols["off_dx_px"].append(np.full(20, r["dx"] + shift_px)); cols["off_dy_px"].append(np.zeros(20))
+        cols["off_sx_px"].append(np.full(20, 0.1)); cols["off_sy_px"].append(np.full(20, 0.1))
+        cols["p_still"].append(np.full(20, r["still"])); cols["p_walk"].append(np.full(20, r["walk"]))
+        cols["p_diff"].append(np.zeros(20))
+    return Localizations({k: np.concatenate(v) for k, v in cols.items()}, {"pixelsize_nm": 100.0})
+
+
+def test_predicted_offsets_relink_a_networks_table_each_channel_apart_and_the_still_ones_in_their_layer():
+    locs = _cue_table()
+    out = LinkTracks().run(Context(locs=locs), LinkTracks.Settings(algorithm="offsets")).locs
+    tid, layer = np.asarray(out["track_id"]), np.asarray(out["layer"])
+    assert len(np.unique(tid[:20])) == 1 and len(np.unique(tid[20:40])) == 1 and tid[0] != tid[20]
+    assert (layer[40:] == 1).all() and (layer[:40] == 0).all() and set(tid[40:]).isdisjoint(tid[:40])
+    assert sorted(np.unique(tid)) == [1, 2, 3] and (np.asarray(out["track_length"]) == 20).all()
+    # offsets 0.4 px off: within the gate of 3 sigmas (0.3 px) no longer -- the walkers fall apart, a narrow gate
+    # does not bridge them and a wide one does
+    off = _cue_table(shift_px=0.4)
+    narrow = LinkTracks().run(Context(locs=off), LinkTracks.Settings(algorithm="offsets")).locs
+    wide = LinkTracks().run(Context(locs=off), LinkTracks.Settings(
+        algorithm="offsets", offsets=LinkTracks.Settings().offsets.__class__(gate=10.0))).locs
+    assert (np.asarray(narrow["track_id"])[:20] == -1).all()
+    assert len(np.unique(np.asarray(wide["track_id"])[:20])) == 1
+
+
+def test_predicted_offsets_are_offered_only_for_a_table_with_the_networks_offsets():
+    from smappy.locs import Localizations as L
+    plain = L({"x_nm": np.zeros(3), "y_nm": np.zeros(3), "frame": np.arange(3)})
+    with pytest.raises(ValueError, match="network's offsets"):
+        LinkTracks().run(Context(locs=plain), LinkTracks.Settings(algorithm="offsets"))
+    state = LinkTracks().describe(None, LinkTracks.Settings(algorithm="offsets"))
+    assert state.shown["offsets"] and state.active["max_jump_nm"] is False
+    assert LinkTracks().describe(None, LinkTracks.Settings()).shown["offsets"] is False
