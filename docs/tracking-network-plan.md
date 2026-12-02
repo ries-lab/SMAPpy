@@ -379,3 +379,43 @@ x4 0.41 -> 0.45, 0.53 -> 0.55), the walkers and the diffusers unchanged; 6 adds 
   layout is unchanged and loads; a model with them (the pilot's KD) is refused, by the network and the fitter's
   header check.  The per-slot layout and ``slot_peak`` stay -- they cost nothing at one slot and serve static
   two-slot models.
+
+## 8. 2026-12-02: one shipped network or several
+
+The question (Jonas): is one shipped tracking network enough for both halves of the split chip, or does each dye
+need its own?  Every arm through the same inference (`cross_models.py`), linked as the plugin links ("layers, still
+memory 10, gate 5"), scored by `classshare.py`: the simulations x1 / x2 / x4 against the truth (walkers recall /
+precision per half) and movies 1 - 7 against their shuffled controls (walkers per 100 um^2).  KC: KC0 on GFP
+(200 - 8000 photons on 250 - 800, widths 100 - 230 nm), KC1 on far-red (30 - 600 on 5 - 30, 105 - 240 nm), 6 M
+samples each.
+
+* **Crossed (XC: KC1 on GFP, KC0 on far-red) fails outright.**  Sims x1: 0.02 / 0.03 and 0.00 / 0.00.  Movies:
+  KC1 on GFP calls 150 - 280 walkers with as many on the shuffled control (all chance); KC0 on far-red finds almost
+  nothing (0 - 0.4).  A model does not reach another dye's brightness.
+* **One wide model (KU: 30 - 8000 photons, 5 - 800 background, 100 - 240 nm, 6 M samples, two seeds) loses the dim
+  half.**  GFP as KC0 (x1 0.50 / 0.80 and 0.53 / 0.81 against 0.49 / 0.82; movies 8 - 80 against 6 - 70);
+  far-red a third to a half below KC1 (x1 0.27 / 0.65 - 0.73 against 0.42 / 0.70, x4 0.12 - 0.14 / 0.55 against
+  0.21 / 0.62; movies 0.4 - 15 against 1.6 - 29).  Controls 0 throughout.
+* **Test 1 (KB, trained on moving molecules without track outputs, *Link tracks*' global assignment and the jump
+  cut, *Classify tracks* without the state)** is behind KC at every density (x1 0.41 / 0.72 and 0.26 / 0.74, x4
+  0.11 / 0.52 and 0.09 / 0.60) and its shuffled control finds walkers (3 - 15 on GFP) where KC's finds none: the
+  track outputs earn their place.
+* **The widths every model would share cost the dim one nothing (KN1).**  The in-focus width of a molecule in a
+  cell is the diffraction limit at the buffer's index, 0.21 lambda / 1.33 -- 81 nm GFP, 107 nm far-red (72 and 95
+  at the coverslip, NA 1.5) -- which the static layer's best fits on movie 1 confirm (10th percentile 91 and
+  112 nm).  The dynamic layer's fits are no measure of it: their width follows their photons (correlation 0.88 and
+  0.93; 53 nm at 100 - 300 photons, 210 nm above 3000), a Gaussian taking up background and neighbours.  KC's
+  lower bound (100 / 105 nm) came from the simulation preset (in focus 120 / 126 nm, whose GFP is too wide and
+  whose ratio is 1.05 where the wavelengths give 1.3).  KN1 is KC1 with 75 - 250 nm, nothing else changed:
+  sims x1 0.42 / 0.72, x2 0.30 / 0.66, x4 0.19 / 0.61 against KC1's 0.42 / 0.70, 0.30 / 0.65, 0.21 / 0.62;
+  movies 3.8, 1.2, 10.3, 5.2, 7.5, 29.9, 16.5 against 4.4, 1.6, 11.7, 4.4, 7.5, 29.3, 17.0; controls 0; test-set
+  J 0.793 against 0.798 (a test set drawn at the old widths).
+
+**So: a few single-channel models that differ by brightness (each with a background range tied to it), all on one
+width range, 75 - 250 nm** -- the fitter takes one per half, nothing ties a model to a dye.  Not tied to a camera
+either: a model sees pixels, so another pixel size is another range in nm (`gaussian_psf.as_widths`), and a
+selection compares the data's spots in its own pixels (`widths_px`) with photons and background.  Shipped without
+the wheel, from u:cloud's read-only share (`shipped_models`, `scripts/publish_model.py`).  Still open: the
+brightness tiers and their overlaps; a selector (the prefit's coverage of each model's ranges, then a few hundred
+frames through the remaining ones, judged by the residual and the shuffled control); MotorPAINT (on a coverslip,
+NA 1.5: the narrow end matters there) did not separate the models.
