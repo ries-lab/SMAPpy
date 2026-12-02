@@ -74,28 +74,40 @@ def _parts(track=None, slots=1):
 
 
 def test_track_outputs_come_after_every_other_channel_once_per_slot():
-    m = network.build(_parts({"offsets": True, "presence": True, "state": 3, "lag2": True, "anchor": True}, slots=2), 7)
+    m = network.build(_parts({"offsets": True, "state": 3}, slots=2), 7)
     lay = m.layout
     plain = network.Layout(slots=2)
-    assert lay.trk == plain.channels and lay.channels == plain.channels + 2 * (8 + 2 + 3 + 8 + 4)
+    assert lay.trk == plain.channels and lay.channels == plain.channels + 2 * (8 + 3)
+    assert lay.trk_state == lay.trk + 2 * 8
     out = m(torch.zeros(1, 7, 16, 16))
     assert out.shape[1] == lay.channels
 
 
-def test_the_track_factors_teach_the_offsets_and_the_detached_loss_leaves_detection_as_without_them():
+@pytest.mark.parametrize("pruned", ["presence", "lag2", "anchor"])
+def test_a_model_with_the_pilots_pruned_outputs_is_refused_with_why(pruned):
+    with pytest.raises(ValueError, match="no longer read"):
+        network.build(_parts({"offsets": True, "state": 3, pruned: True}), 7)
+    # written as off, as the pilot's settings did, it is no output at all
+    assert network.build(_parts({"offsets": True, "state": 3, pruned: False}), 7).layout.channels == \
+        network.build(_parts({"offsets": True, "state": 3}), 7).layout.channels
+
+
+def test_the_track_factors_teach_the_offsets_on_the_mixtures_held_weights():
     b = _batch(seed=3)
     sc = network.Scaling.for_simulation(SimulationSettings())
-    track = {"offsets": True, "presence": True, "state": 3, "sigma_floor_px": 0.05}
+    track = {"offsets": True, "state": 3, "sigma_floor_px": 0.05}
     torch.manual_seed(0)
     m = network.build(_parts(track), 7)
     x = (b.movie - sc.input_offset) / sc.input_scale
     out = m(x, b.movie_windows)
-    joint = loss.terms(out, b, sc, layout=m.layout, track={})["mixture"]
-    detached = loss.terms(out, b, sc, layout=m.layout, track={"joint": False})["mixture"]
-    # at initialisation every component's track factor is the same, so the two forms agree
-    assert torch.allclose(joint, detached, rtol=1e-4)
-    detached.sum().backward()
+    mixture = loss.terms(out, b, sc, layout=m.layout, track={})["mixture"]
+    # the pilot's jobs wrote "joint": false, which is what is done; the joint form is gone
+    assert torch.allclose(mixture, loss.terms(out, b, sc, layout=m.layout, track={"joint": False})["mixture"])
+    with pytest.raises(ValueError, match="joint track loss was removed"):
+        loss.terms(out, b, sc, layout=m.layout, track={"joint": True})
+    mixture.sum().backward()
     assert m.heads["trk_off"].net[-1].weight.grad.abs().sum() > 0
+    assert m.heads["trk_state"].net[-1].weight.grad.abs().sum() > 0
     # the floor holds the offsets' sigma off zero
     assert out[:, m.layout.trk + 4:m.layout.trk + 8].min() >= 0.05 - 1e-6
 

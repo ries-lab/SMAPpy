@@ -131,33 +131,24 @@ def track_targets(batch):
     m = getattr(batch, "motion", None)
     if m is None:
         return None
-    T = m["xy"].shape[2]
-    mid = T // 2
+    mid = m["xy"].shape[2] // 2
     xy = m["xy"]
     off = torch.cat([xy[:, :, mid - 1] - xy[:, :, mid], xy[:, :, mid + 1] - xy[:, :, mid]], -1)
     alive = torch.stack([m["alive"][:, :, mid - 1], m["alive"][:, :, mid + 1]], -1)
-    # lag 2, and the anchor: the mean over the window's frames where the molecule is alive
-    off2 = torch.cat([xy[:, :, mid - 2] - xy[:, :, mid], xy[:, :, mid + 2] - xy[:, :, mid]], -1) if T >= 5 else None
-    alive2 = torch.stack([m["alive"][:, :, mid - 2], m["alive"][:, :, mid + 2]], -1) if T >= 5 else None
-    w = m["alive"].to(xy.dtype)[..., None]
-    anchor = (xy * w).sum(2) / w.sum(2).clamp_min(1) - xy[:, :, mid]
-    return off, alive, m["state"][:, :, mid], off2, alive2, anchor
+    return off, alive, m["state"][:, :, mid]
 
 
 def _track_maps(out, lay, b):
     """Per component (b, K hw, ...), in the mixture's order (slot-major, `_slot_maps`), the track outputs
-    present: offsets and sigmas (4 each), presence (2), the state's log-probabilities (S); None for those
-    the network lacks."""
+    present: offsets and sigmas (4 each), the state's log-probabilities (S); None for those the network
+    lacks."""
     K = lay.slots
 
     def flat(a, c):
         return out[:, a:a + c * K].reshape(b, K, c, -1).permute(0, 1, 3, 2).reshape(b, -1, c)
     off = (flat(lay.trk, 4), flat(lay.trk + 4 * K, 4)) if lay.track_off else None
-    pres = flat(lay.trk_pres, 2).clamp(1e-6, 1 - 1e-6) if lay.track_pres else None
     state = torch.log_softmax(flat(lay.trk_state, lay.track_state), -1) if lay.track_state else None
-    off2 = (flat(lay.trk_lag2, 4), flat(lay.trk_lag2 + 4 * K, 4)) if lay.track_lag2 else None
-    anchor = (flat(lay.trk_anchor, 2), flat(lay.trk_anchor + 2 * K, 2)) if lay.track_anchor else None
-    return off, pres, state, off2, anchor
+    return off, state
 
 
 def terms(out, batch, scaling, chunk: int = 64, names=("count", "mixture", "background"), window: int = 3,
@@ -185,12 +176,11 @@ def terms(out, batch, scaling, chunk: int = 64, names=("count", "mixture", "back
         vm = (kappa[..., None] * ph[..., :2], -LOG_2PI - (torch.log(torch.special.i0e(kappa)) + kappa))
     n = mask.sum(1).to(out.dtype)
     out_terms = {}
-    # tracks (docs/decode/tracks-plan.md): offsets, presence and state as more factors of each component,
-    # weighted by ``track`` {"offset", "presence", "state", "lag2", "anchor"}; only where the batch has the
-    # truth.  ``"joint": false`` trains them on the position mixture's responsibilities instead, held fixed
-    tt = track_targets(batch) if (lay.track_off or lay.track_pres or lay.track_state or lay.track_lag2
-                                  or lay.track_anchor) else None
-    tw = {"offset": 1.0, "presence": 1.0, "state": 0.1, "lag2": 0.5, "anchor": 0.5, **(track or {})}
+    # tracks (docs/tracking-network-plan.md): the offsets and the state, factors of each component weighted by
+    # ``track`` {"offset", "state"} and trained on the position mixture's responsibilities, held fixed -- the
+    # only form kept: the joint factors cost detection (Jaccard 0.55 against 0.61 at epoch 60, 2026-11-30)
+    tt = track_targets(batch) if (lay.track_off or lay.track_state) else None
+    tw = track_weights(track)
     tm = _track_maps(out, lay, b) if tt is not None else None
     if "mixture" in names:
         # the mixture: log sum_k w_k N(t; mu_k, sig_k), chunked over the molecules for memory
@@ -206,12 +196,9 @@ def terms(out, batch, scaling, chunk: int = 64, names=("count", "mixture", "back
                 cs = torch.stack([torch.cos(t_phi), torch.sin(t_phi)], -1)       # (b, c, 2)
                 comp = comp + torch.einsum("bcd,bkd->bck", cs, vm[0]) + vm[1][:, None]
             track_nll = None
-            if tt is not None and tw.get("joint", True):
-                comp = comp + _track_factor(tm, tt, tw, slice(s, s + chunk))
-            elif tt is not None:
-                # detached: each molecule's components weighed by the position mixture alone, held fixed, and
-                # the track outputs trained on those weights -- detection learns as without track outputs
-                # (the joint factors slowed it: Jaccard 0.55 against 0.61 at epoch 60, 2026-11-30)
+            if tt is not None:
+                # each molecule's components weighed by the position mixture alone, held fixed, and the track
+                # outputs trained on those weights -- detection learns as without track outputs
                 resp = torch.softmax(comp, -1).detach()
                 track_nll = -(resp * _track_factor(tm, tt, tw, slice(s, s + chunk))).sum(-1)     # (b, c)
             lp = torch.logsumexp(comp, -1)                                        # (b, c)
@@ -361,12 +348,24 @@ def matched_terms(p, mu, sig, tgt, mask, xyz, scale: int, gate_px: float = 1.5) 
 DEFAULT_TERMS = {"mixture": ["count", "mixture", "background"], "matched": ["matched", "background"]}
 
 
+def track_weights(track: dict | None) -> dict:
+    """The track factors' weights, ``track`` over the defaults.  ``"joint": false``, which the pilot's jobs
+    wrote, is what is always done now; the joint form is refused, the pruned outputs' weights dropped."""
+    tw = {"offset": 1.0, "state": 0.1, **(track or {})}
+    if tw.pop("joint", False):
+        raise ValueError("the joint track loss was removed (docs/tracking-network-plan.md §1): "
+                         'drop "joint" from the loss\'s track settings')
+    for name in ("presence", "lag2", "anchor"):
+        tw.pop(name, None)
+    return tw
+
+
 def _track_factor(tm, tt, tw, sl):
     """(b, c, hw): the track factors of each component for the chunk ``sl`` of targets -- a Gaussian of the
-    true offset to each neighbouring frame where the molecule was alive there, a Bernoulli of alive or
-    not, the state's categorical, each times its weight."""
-    off_t, alive_t, state_t, off2_t, alive2_t, anchor_t = (None if v is None else v[:, sl] for v in tt)
-    (off, presence, state, off2, anchor) = tm
+    true offset to each neighbouring frame where the molecule was alive there, and the state's categorical,
+    each times its weight."""
+    off_t, alive_t, state_t = (v[:, sl] for v in tt)
+    off, state = tm
     f = 0.0
 
     def gauss(pred, target, alive, weight):
@@ -378,14 +377,6 @@ def _track_factor(tm, tt, tw, sl):
         return weight * ll.sum(-1)
     if off is not None:
         f = f + gauss(off, off_t, alive_t, tw["offset"])
-    if off2 is not None and off2_t is not None:
-        f = f + gauss(off2, off2_t, alive2_t, tw["lag2"])
-    if anchor is not None:
-        f = f + gauss(anchor, anchor_t, None, tw["anchor"])
-    if presence is not None:
-        a = alive_t.to(presence.dtype)[:, :, None]                               # (b, c, 1, 2)
-        pr = presence[:, None]
-        f = f + tw["presence"] * (a * torch.log(pr) + (1 - a) * torch.log1p(-pr)).sum(-1)
     if state is not None:
         idx = state_t.clamp(0, state.shape[-1] - 1)                              # (b, c)
         g = state.transpose(1, 2)                                                 # (b, S, hw)

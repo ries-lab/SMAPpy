@@ -176,7 +176,7 @@ def settings_from_estimates(est, camera_section: dict, density, calibration: str
         # state only, the track factors detached from detection, the sigmas at least 0.05 px
         s.simulation = SimulationSettings(**{**s.simulation.__dict__, "motion": dict(motion)})
         s.parts.backbone.settings["track"] = {"offsets": True, "state": 3, "sigma_floor_px": 0.05}
-        s.parts.loss.settings["track"] = {"joint": False}
+        s.parts.loss.settings["track"] = {}      # the offsets' and state's default weights (`loss.track_weights`)
     return s
 
 

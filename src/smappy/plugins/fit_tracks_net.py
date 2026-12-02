@@ -137,6 +137,11 @@ def tracking_model_problem(path) -> Optional[str]:
     if not track.get("offsets"):
         return (f"{path} was trained without moving molecules: it predicts no offsets to link by -- train one "
                 f"with molecules move on, or fit with Fit moving spots or DECODE")
+    # the names of `netfit.network.PRUNED_TRACK`, not imported: that module loads torch
+    pruned = sorted(k for k in ("presence", "lag2", "anchor") if track.get(k))
+    if pruned:
+        return (f"{path} is a model of the tracks pilot, with {', '.join(pruned)}, outputs no longer read: train "
+                f"one again in the training window")
     return None
 
 

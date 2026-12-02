@@ -61,11 +61,10 @@ two states going on -- the recurrent form, which suits live fitting.  "Time is n
 **Tracks** (``track``, `docs/decode/tracks-plan.md` steps 4 - 5): channels after all the others, so
 that every reader of the outputs above is unchanged -- with ``offsets``, where this pixel's molecule was in
 the frame before and will be in the frame after, relative to where it is (dx, dy to t - 1, then to t + 1,
-pixels, ``tanh * reach_px``) and their four sigmas (pixels, sigmoid * 3 + 0.001); with ``presence``, the
-chances it was alive in the frame before and in the frame after (sigmoid); with ``state`` S > 0, S logits
-of its motion state (`motion`: still, walking, diffusing); with ``lag2``, offsets to t - 2 and t + 2 and their
-sigmas, as the first; with ``anchor``, the offset to the track's mean position over the window and its two
-sigmas -- defined where the molecule is dark or merged with another, so it holds a track together (step 5).
+pixels, ``tanh * reach_px``) and their four sigmas (pixels, sigmoid * 3 + their floor); with ``state``
+S > 0, S logits of its motion state (`motion`: still, walking, diffusing).  The pilot's presence at t -+ 1,
+offsets at lag 2 and window anchor were read by nothing and pruned (docs/tracking-network-plan.md §1; KC,
+trained without them, scored as KD with them); a model that has them is refused (`PRUNED_TRACK`).
 With K slots each output is there K times, slot-major within its block (slot k's offsets at ``trk + 4 k``),
 so that two molecules a cell holds can move apart (step 6).  The loss reads them as more
 factors of the same mixture component (`loss.terms`).
@@ -81,6 +80,8 @@ import torch
 from torch import nn
 
 SIGMA_SCALE, SIGMA_FLOOR = 3.0, 1e-3
+#: a tracking model's outputs of the pilot that nothing read, pruned (the module's docstring): refused, with why
+PRUNED_TRACK = ("presence", "lag2", "anchor")
 P0 = 0.03                     # p a pixel starts at: about 50 molecules on 40 x 40 pixels
 
 
@@ -441,7 +442,11 @@ class TwoStageUNet(nn.Module):
         if self.phase:
             self.heads["phase"] = Head(features, 3 * k, act)
         tr = dict(track or {})
-        unknown = set(tr) - {"offsets", "presence", "state", "reach_px", "lag2", "anchor", "sigma_floor_px"}
+        pruned = sorted(k for k in PRUNED_TRACK if tr.pop(k, False))
+        if pruned:
+            raise ValueError(f"a tracking model with {', '.join(pruned)}: outputs of the tracks pilot no longer "
+                             "read (docs/tracking-network-plan.md §1) -- train it again")
+        unknown = set(tr) - {"offsets", "state", "reach_px", "sigma_floor_px"}
         if unknown:
             raise ValueError(f"track: unknown {sorted(unknown)}")
         self.track_reach = float(tr.get("reach_px", 4.0))
@@ -451,23 +456,14 @@ class TwoStageUNet(nn.Module):
         self.track_floor = float(tr.get("sigma_floor_px", SIGMA_FLOOR))
         self.layout = Layout(slots=k, photons=self.photons, backgrounds=self.channels, reported=self.sigma_rep,
                              share=self.photon_share, phase=self.phase, track_off=bool(tr.get("offsets")),
-                             track_pres=bool(tr.get("presence")), track_state=int(tr.get("state", 0)),
-                             track_lag2=bool(tr.get("lag2")), track_anchor=bool(tr.get("anchor")))
+                             track_state=int(tr.get("state", 0)))
         if self.sigma_rep:
             self.heads["sigma_rep"] = Head(features, 3, act)
         if self.layout.track_off:
             self.heads["trk_off"] = Head(features, 4 * k, act)
             self.heads["trk_sig"] = Head(features, 4 * k, act)
-        if self.layout.track_pres:
-            self.heads["trk_pres"] = Head(features, 2 * k, act)
         if self.layout.track_state:
             self.heads["trk_state"] = Head(features, self.layout.track_state * k, act)
-        if self.layout.track_lag2:
-            self.heads["trk_off2"] = Head(features, 4 * k, act)
-            self.heads["trk_sig2"] = Head(features, 4 * k, act)
-        if self.layout.track_anchor:
-            self.heads["trk_anc"] = Head(features, 2 * k, act)
-            self.heads["trk_anc_sig"] = Head(features, 2 * k, act)
         self.fold = 2 ** max(depth_frame, depth_union)        # frames must be a multiple of this
         if init == "kaiming":
             for m in self.modules():
@@ -614,16 +610,8 @@ class TwoStageUNet(nn.Module):
         if self.layout.track_off:
             maps += [torch.tanh(self.heads["trk_off"](u)) * self.track_reach,
                      torch.sigmoid(self.heads["trk_sig"](u)) * SIGMA_SCALE + self.track_floor]
-        if self.layout.track_pres:
-            maps.append(torch.sigmoid(self.heads["trk_pres"](u)))
         if self.layout.track_state:
             maps.append(self.heads["trk_state"](u))
-        if self.layout.track_lag2:
-            maps += [torch.tanh(self.heads["trk_off2"](u)) * 2 * self.track_reach,
-                     torch.sigmoid(self.heads["trk_sig2"](u)) * 2 * SIGMA_SCALE + self.track_floor]
-        if self.layout.track_anchor:
-            maps += [torch.tanh(self.heads["trk_anc"](u)) * 2 * self.track_reach,
-                     torch.sigmoid(self.heads["trk_anc_sig"](u)) * 2 * SIGMA_SCALE + self.track_floor]
         return torch.cat(maps, 1)
 
 
@@ -641,12 +629,9 @@ class Layout:
     # 4Pi: each slot ends in its phase's cos, sin and sigma (`TwoStageUNet`'s ``phase``)
     phase: bool = False
     # tracks, after everything else (`TwoStageUNet`'s ``track``): offsets to t -+ 1 and their sigmas (8),
-    # the chances alive at t -+ 1 (2), the motion state's logits (track_state)
+    # the motion state's logits (track_state)
     track_off: bool = False
-    track_pres: bool = False
     track_state: int = 0
-    track_lag2: bool = False
-    track_anchor: bool = False
 
     @property
     def per_slot(self) -> int:
@@ -689,28 +674,13 @@ class Layout:
         return self.bg + self.backgrounds + 3 * self.reported
 
     @property
-    def trk_pres(self) -> int:
-        """The chances alive at t - 1 and t + 1."""
+    def trk_state(self) -> int:
+        """The first motion-state logit."""
         return self.trk + 8 * self.slots * self.track_off
 
     @property
-    def trk_state(self) -> int:
-        """The first motion-state logit."""
-        return self.trk_pres + 2 * self.slots * self.track_pres
-
-    @property
-    def trk_lag2(self) -> int:
-        """The offsets to t - 2 and t + 2, then their sigmas."""
-        return self.trk_state + self.slots * self.track_state
-
-    @property
-    def trk_anchor(self) -> int:
-        """The offset to the window's mean position, then its two sigmas."""
-        return self.trk_lag2 + 8 * self.slots * self.track_lag2
-
-    @property
     def channels(self) -> int:
-        return self.trk_anchor + 4 * self.slots * self.track_anchor
+        return self.trk_state + self.slots * self.track_state
 
     @classmethod
     def of(cls, out, layout: Layout | None = None) -> Layout:
