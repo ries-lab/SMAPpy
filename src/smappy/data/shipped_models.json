@@ -1,0 +1,4 @@
+{
+  "about": "Trained models SMAPpy downloads on first use (smappy/shipped_models.py): name, kind, file, sha256, bytes, urls (a u:cloud share link first, mirrors after), description, trained_for.",
+  "models": []
+}

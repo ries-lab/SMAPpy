@@ -60,7 +60,7 @@ class NetModelSettings:
     """The trained networks: one, or one per colour."""
     path: str = param("", label="trained model", kind="open_file", file_filter=MODEL_FILTER,
                       help="a model trained with moving molecules (Train a model..., molecules move): a job "
-                           "folder's model.safetensors")
+                           "folder's model.safetensors, or a shipped one from the menu, downloaded at the first run")
     path_2: str = param("", label="second colour's", kind="open_file", file_filter=MODEL_FILTER,
                         help="the model for the split camera's second half, trained for its dye; empty: the same "
                              "model for both")
@@ -127,6 +127,14 @@ def tracking_model_problem(path) -> Optional[str]:
     """Why a model file is no tracking model (None: it is one), read from its header without torch."""
     if not path:
         return "choose a trained model"
+    from .. import shipped_models
+    if shipped_models.is_shipped(path):
+        # judged by the registry (its kind), not the file: it may not be downloaded yet (`shipped_models.fetch`)
+        try:
+            e = shipped_models.entry(path)
+        except ValueError as error:
+            return str(error)
+        return None if e.get("kind") == "tracking" else f"{path} is no tracking model (kind {e.get('kind')})"
     try:
         from ..training import model_file
         meta = model_file.read_metadata(path)
@@ -172,12 +180,15 @@ class FitTracksNet(FitTracks):
         from ..netfit.predict import Predictor
         device = None if settings.model.device == "auto" else settings.model.device
         predictors = []
+        from .. import shipped_models
         for path in (settings.model.path, settings.model.path_2):
             if not path:
                 continue
             problem = tracking_model_problem(path)
             if problem:
                 raise ValueError(problem)
+            # a shipped model downloaded here the first time (`shipped_models`), its file thereafter
+            path = shipped_models.resolve(path, getattr(self, "_report", None))
             predictors.append(Predictor(model_file(path), device, threshold=settings.model.threshold,
                                         batch=settings.model.batch))
         if not predictors:
@@ -321,6 +332,12 @@ class FitTracksNet(FitTracks):
         state.titles["beads"] = ("beads: none" if not beads else f"beads: {dict(SOURCES)[settings.beads.source]}")
         for name in ("still_memory", "max_still", "still_gate"):
             state.active[f"tracks.{name}"] = settings.tracks.layers
+        # the shipped tracking models in both fields' menus, downloaded at the first run (`shipped_models`)
+        from .. import shipped_models
+        offered = shipped_models.choices("tracking")
+        if offered:
+            state.choices["model.path"] = offered
+            state.choices["model.path_2"] = offered
         if settings.model.path and state.notice is None:
             from . import Notice
             problem = tracking_model_problem(settings.model.path)

@@ -64,6 +64,14 @@ each prefitted on its half's own frames; its *Use this model* puts each
 half's model back into this fitter, the other half's into *second
 colour's*.
 
+**Shipped models**: the menu beside *trained model* and *second colour's*
+lists the models SMAPpy offers, each with what it was trained for.  One is
+downloaded the first time a run uses it (about 10 MB), kept in the
+configuration directory's `models` folder, and checked against the hash
+SMAPpy lists before every use: a file that differs is refused.  The field
+then reads `shipped: NAME`, which a saved workflow or batch keeps, so it
+runs the same model on another computer.
+
 **When not to use it**: for molecules that do not move (a DECODE or
 Gaussian fit); without a trained model; for a live acquisition (it needs the
 whole movie).  The thresholds below were set on one kinesin preset and one
