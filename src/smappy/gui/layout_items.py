@@ -71,12 +71,16 @@ def widget_at(layout, index: int):
     return widget
 
 
+def keeps_its_items(layout) -> bool:
+    """Whether ``layout`` is a Python layout (`widgets.FlowLayout`), which holds its
+    items' wrappers and hands them to Qt again: never `forget` its items."""
+    return not type(layout).__module__.startswith("PySide6")
+
+
 def forget_items(layout) -> None:
     """`forget` every item of ``layout`` and of its sub-layouts."""
-    if layout is None or not shiboken6.isValid(layout):
+    if layout is None or not shiboken6.isValid(layout) or keeps_its_items(layout):
         return
-    if not type(layout).__module__.startswith("PySide6"):
-        return                       # a Python layout keeps its items' wrappers itself
     for index in range(layout.count()):
         forget(layout.itemAt(index))
 

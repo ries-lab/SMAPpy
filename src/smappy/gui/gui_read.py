@@ -59,7 +59,7 @@ from PySide6.QtWidgets import (
     QWidget)
 
 from ..assistant.tools import ToolError, _pick, _plain
-from .layout_items import forget
+from .layout_items import forget, keeps_its_items
 
 #: Rows of a table or list a read gives; a table of thousands of ROIs is read by the tools
 #: that read the data, not row by row here.
@@ -205,6 +205,9 @@ class _Walker:
         self.reading = Reading()
         self.session = session
         self.seen: set = set()
+        # the layout items asked for, forgotten when the walk is over (`layout_items`):
+        # not before, since a layout can be met again inside its own walk
+        self.items: list = []
 
     # ------------------------------------------------------------ the walk
     def walk(self, widget: QWidget, path: List[str], label: str = "", root: bool = False) -> None:
@@ -308,16 +311,13 @@ class _Walker:
                 head = layout.itemAt(row, QFormLayout.LabelRole)
                 body = (layout.itemAt(row, QFormLayout.FieldRole)
                         or layout.itemAt(row, QFormLayout.SpanningRole))
-                try:
-                    self._form_row(head, body, path)
-                finally:
-                    forget(head)          # read: out of shiboken's map (`layout_items`)
-                    forget(body)
+                self.items += [head, body]
+                self._form_row(head, body, path)
             return
         for items, across in _rows(layout):
+            if not keeps_its_items(layout):
+                self.items += items
             self._row(items, across, path, label)
-            for item in items:
-                forget(item)              # read: out of shiboken's map (`layout_items`)
 
     def _form_row(self, head, body, path: List[str]) -> None:
         text = ""
@@ -483,7 +483,11 @@ def _model_rows(view: QAbstractItemView) -> Dict[str, Any]:
 def read_widget(widget: QWidget, session=None) -> Reading:
     """``widget`` -- a window, a tab's page -- read whole (the module's docstring)."""
     walker = _Walker(session)
-    walker.walk(widget, [], root=True)
+    try:
+        walker.walk(widget, [], root=True)
+    finally:
+        for item in walker.items:
+            forget(item)
     return walker.reading
 
 
