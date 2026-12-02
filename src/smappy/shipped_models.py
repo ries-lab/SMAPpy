@@ -21,10 +21,10 @@ path first and the older after, as `usage_log.upload` writes; any other URL is f
 read, no write, create, rename or delete) -- anyone downloads, nobody through the link changes anything; its
 owner uploads with their own account (the web page, the client or WebDAV with an app password).
 
-**Adding a model**: put the file into the share's folder; ``sha256sum`` it; add an entry (name, kind, file,
-sha256, bytes, description, trained_for; ``urls`` only for mirrors beside the share) to
-``data/shipped_models.json``; check it
-with ``python -c "from smappy import shipped_models as s; print(s.fetch('NAME'))"``.  A release then offers it.
+**Adding a model** is `scripts/publish_model.py`: it puts the file into the share's ``models/<kind>/`` with the
+owner's u:cloud login, reads it back through the public link and writes its entry (name, kind, file relative to
+the share, sha256, bytes, description, trained_for from the model's own record; ``urls`` only for mirrors) into
+``data/shipped_models.json``.  A release then offers it.
 
 The registry's fields per model: ``name`` (what the menu shows and the token names), ``kind`` (``tracking``:
 *Fit moving spots (network)*), ``file``, ``sha256``, ``bytes``, ``urls``, ``description`` (one line) and
@@ -86,7 +86,7 @@ def entry(value: str) -> dict:
 
 def local_path(e: dict) -> Path:
     """Where the model is kept once downloaded: by its hash, so a model replaced in the registry is a new file."""
-    return config_dir() / "models" / f"{e['sha256'][:12]}-{e['file']}"
+    return config_dir() / "models" / f"{e['sha256'][:12]}-{Path(e['file']).name}"
 
 
 def sha256_of(path: Path) -> str:
