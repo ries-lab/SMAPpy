@@ -8,12 +8,18 @@ own frame (100 ms): walkers 0.55 +- 0.2 um/s ~ 0.5 px, pauses 0.3 / 1 per s, dif
 
     python tracks/make_kin.py JOB ...     KB0_s0 (half 0, moving data), KD1_s0 (half 1, + track outputs, detached),
                                           KC0_s0 (the pruned outputs: offsets and state only, docs/tracking-network-plan.md)
+                                          KU_s0 (one model for both halves: KC's outputs over the union of the halves'
+                                                 photons, backgrounds and widths, docs/tracking-network-plan.md §8)
+    python tracks/make_kin.py --union-cal  the union's Gaussian calibration, cal/kin_gauss_u.h5 (100 - 240 nm)
 """
 import json, copy, pathlib, sys
 here = pathlib.Path(__file__).resolve().parent.parent
 base = json.load(open(here / "tracks/GMN7C_s0.json"))
 HALF = {0: dict(cal="kin_gauss_h0.h5", z=[-65.0, 65.0], photons=[200.0, 8000.0], bg=[250.0, 800.0], tmin=100.0),
-        1: dict(cal="kin_gauss_h1.h5", z=[-67.5, 67.5], photons=[30.0, 600.0], bg=[5.0, 30.0], tmin=30.0)}
+        1: dict(cal="kin_gauss_h1.h5", z=[-67.5, 67.5], photons=[30.0, 600.0], bg=[5.0, 30.0], tmin=30.0),
+        # both halves' ranges at once: the widths 100 - 240 nm (h0 100 - 230, h1 105 - 240), z the width less 170
+        "u": dict(cal="kin_gauss_u.h5", z=[-70.0, 70.0], photons=[30.0, 8000.0], bg=[5.0, 800.0], tmin=30.0)}
+UNION_SIGMA_NM = (100.0, 240.0)
 MOTION = {"density_per_40px": 25.0, "track_frames": [5.0, 60.0], "blink_off": 0.05, "kinds": [0.35, 0.35, 0.3],
           "speed_px": [0.15, 1.2], "pause": [0.03, 0.1], "step_px": [0.3, 1.5], "exposure": 0.5,
           "cross_share": 0.3, "margin_px": 8.0}
@@ -41,14 +47,23 @@ def settings(half, track=False, seed=0, test=None, outputs=None):
 
 if __name__ == "__main__":
     for name in sys.argv[1:]:
+        if name == "--union-cal":
+            sys.path.insert(0, str(here / "src_tracks"))
+            from smappy.calibrate.gaussian_psf import gaussian_calibration
+            from smappy.io.calibration import save_spline_calibration
+            save_spline_calibration(str(here / "cal" / HALF["u"]["cal"]),
+                                    gaussian_calibration(UNION_SIGMA_NM, 105.6, em_on=False), overwrite=True)
+            print("cal/kin_gauss_u.h5")
+            continue
         if name.startswith("--testset"):
             half = int(name[-1])
             t = settings(half); t["simulation"]["movie_windows"] = 1
             (here / "tracks" / f"KT{half}_settings.json").write_text(json.dumps(t, indent=1)); print("KT", half)
             continue
         arm, seed = name.split("_s")
-        half = int(arm[-1]); track = arm.startswith(("KD", "KC"))
-        outputs = PRUNED if arm.startswith("KC") else None
-        (here / "jobs" / f"{name}.json").write_text(json.dumps(settings(half, track, int(seed), f"KT{half}", outputs),
+        half = "u" if arm == "KU" else int(arm[-1]); track = arm.startswith(("KD", "KC", "KU"))
+        outputs = PRUNED if arm.startswith(("KC", "KU")) else None
+        test = "KT0" if half == "u" else f"KT{half}"      # the union's test loss on the GFP half's set: a monitor only
+        (here / "jobs" / f"{name}.json").write_text(json.dumps(settings(half, track, int(seed), test, outputs),
                                                                indent=1))
         print(name)
