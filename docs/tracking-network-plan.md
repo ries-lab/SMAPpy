@@ -410,6 +410,31 @@ samples each.
   sims x1 0.42 / 0.72, x2 0.30 / 0.66, x4 0.19 / 0.61 against KC1's 0.42 / 0.70, 0.30 / 0.65, 0.21 / 0.62;
   movies 3.8, 1.2, 10.3, 5.2, 7.5, 29.9, 16.5 against 4.4, 1.6, 11.7, 4.4, 7.5, 29.3, 17.0; controls 0; test-set
   J 0.793 against 0.798 (a test set drawn at the old widths).
+* **The walkers span about 5-fold in photons and 2-fold in background, not 20 - 50-fold.**  KC's tracks on movies
+  1 - 7, each half's own frames inside its lit disc, p5 / p50 / p95: GFP walkers 747 / 1662 / 3821 photons on
+  386 - 784 background (1202 tracks), far-red 98 / 170 / 332 on 10 - 18.5 (383 tracks); diffusing and stopped
+  tracks a little wider (stopped GFP 490 - 4776, aggregates).  The wide ranges came from the training window's
+  prefit rule (half the 1st percentile to 1.5 times the 99th, over all fits).
+* **The brightness tiers on the shared widths (2026-12-02; walkers recall / precision, movies 1 - 7 per 100 um^2,
+  controls in brackets):**
+  * *KF1* (KN1 on 60 - 600 photons, 10-fold): x1 0.42 / 0.69, x2 0.31 / 0.63, x4 0.20 / 0.61; movies 3.8, 1.4,
+    12.1, 5.6, 6.7, 29.9, 15.7 (0 - 0.2) against KN1's 74.4 in all; test J 0.797 against 0.792.  **A narrower
+    photon range gains nothing**: tiers of about 20-fold are enough.
+  * *KM* (80 - 2500 photons, 15 - 300 background) on both halves: GFP x1 0.51 / 0.77, x4 0.23 / 0.69, movies
+    10 - 45 % above KC0 (controls up to 1.5); far-red x1 0.37 / 0.67, x4 0.17 / 0.56, movies 8 - 26 % below KN1.
+    Its background starts at 15 where the far-red walkers' runs from 10: **a background range too narrow loses
+    data, a broad one costs little** -- Jonas: rather broader than too narrow.
+  * *KN0* (KC0 on 75 - 250 nm): x1 0.52 / 0.79, x2 0.38 / 0.72, x4 0.21 / 0.67 against KC0's 0.49 / 0.82,
+    0.38 / 0.77, 0.22 / 0.72; movies 14.5, 7.1, 30.0, 18.9, 19.9, 77.3, 40.5 (0 - 0.5), 9 - 20 % above KC0.  The
+    narrow widths cost GFP 3 - 5 points of precision on simulations whose in-focus GFP is 120 nm (no spot as
+    narrow as a real one, 81 nm) -- KM's GFP pattern is this, not its brightness.  Settled only by a benchmark
+    drawn at the true widths.
+  * *KW0* (KN0 on background 100 - 3000): x1 0.53 / 0.78, x2 0.39 / 0.72, x4 0.23 / 0.67; movies 15.6, 9.6, 36.0,
+    22.1, 21.9, 81.3, 44.5 (0.5 - 1.5); test J 0.840 against 0.848 (a test set drawn at 250 - 800).  **A broad
+    background costs nothing on the simulations**, finds 5 - 35 % more walkers on the movies, controls a little up.
+  * *KUL* (KU for 12 M samples; stopped itself at 9 M, no better over 100 epochs): far-red x1 0.26 / 0.55, x4
+    0.13 / 0.52, movies 0.8 - 16.5 -- KU's gap unchanged; GFP x1 0.55 / 0.73 with controls 1.1 - 6.5.  **The one
+    model's loss is not training budget.**
 
 **So: a few single-channel models that differ by brightness (each with a background range tied to it), all on one
 width range, 75 - 250 nm** -- the fitter takes one per half, nothing ties a model to a dye.  Not tied to a camera
