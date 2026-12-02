@@ -140,18 +140,24 @@ class PluginPanel(QWidget):
             self.part_buttons[part] = button
         # buttons at the foot of a part opening a window (`Plugin.part_windows`),
         # three to a row, as many as the control column holds
+        # A chain's are its steps', under the step's key (``fit.model``): at the foot of the key parameters
+        # when the chain asks a field of that part there -- the step itself is folded away under *steps* --
+        # else in the step's part
         self.part_window_buttons = {}
         rows = {}
+        keys = plugin_cls.interface() if hasattr(plugin_cls, "interface") else {}
         for part, label, window in plugin_cls.part_windows:
-            target = self.form.fields.get(part)
+            target = self._part_form(part)
             if not isinstance(target, SettingsForm):
                 continue
+            if any(k.startswith(part + ".") for k in keys):
+                target = self.form.keys_foot
             column = rows.setdefault(part, [])
             if not column or column[-1].count() >= 3:
                 column.append(QHBoxLayout())
                 target.layout().addLayout(column[-1])
             button = QPushButton(label)
-            button.clicked.connect(lambda _=False, w=window: self.open_window(w))
+            button.clicked.connect(lambda _=False, w=window, p=part: self.open_window(w, part=p))
             column[-1].addWidget(button)
             self.part_window_buttons[label] = button
         for column in rows.values():
@@ -724,15 +730,29 @@ class PluginPanel(QWidget):
             made.append(extra)
         return made
 
-    def open_window(self, window: Optional[str] = None) -> None:
+    def _part_form(self, part: str):
+        """The form of a part by its dotted name (``model``, a chain step's ``fit.model``); None if none."""
+        target = self.form
+        for name in part.split("."):
+            target = getattr(target, "fields", {}).get(name)
+            if not isinstance(target, SettingsForm):
+                return None
+        return target
+
+    def open_window(self, window: Optional[str] = None, part: str = "") -> None:
         """Hand the settings to the window the plugin names (`Plugin.window`,
-        or one of its `window_buttons`)."""
+        or one of its `window_buttons`, `part_windows`).  A chain step's part
+        (``fit.model``) hands that step's settings, and a window that sets
+        fields (``sets_values``) sets them in that step."""
         window = window or self.plugin.window
         try:
             settings = self.form.value()
         except ValueError as e:
             self.status.setText(str(e))
             return
+        step = part.rsplit(".", 1)[0] + "." if part.count(".") else ""
+        for name in step.split(".")[:-1]:
+            settings = getattr(settings, name)
         opener = self.session.window_openers.get(window)
         if opener is None:
             self.status.setText(f"no {window} window in this program")
@@ -742,7 +762,18 @@ class PluginPanel(QWidget):
                 QMessageBox.warning(self, self.plugin.name, self.status.text())
             return
         self.status.setText("")
-        opener(settings, **self._reply_to(opener))
+        extra = self._reply_to(opener, foreign=bool(step))
+        if getattr(opener, "sets_values", False):
+            extra["set_values"] = lambda values, at=step: self.set_values_from_window(
+                {at + k: v for k, v in values.items()})
+        opener(settings, **extra)
+
+    def set_values_from_window(self, values: dict) -> None:
+        """Fields set by a window this panel opened (``sets_values``: the trained model *Use this model*
+        chose), as an edit would set them: a run, the workspace and a chain then take them."""
+        self.form.set_values(values)
+        self.form.changed.emit()
+        self._describe()
 
     def start_run(self, ask: bool = True, **context) -> bool:
         """Run with the form's settings; whether the run started.

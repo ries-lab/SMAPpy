@@ -733,3 +733,33 @@ def test_molecules_move_on_the_whole_chip_reads_every_frame_where_the_movie_is_l
                                               frame_time_ms=50.0))
     prepared = run_prefit(s)
     assert prepared.halves is None and prepared.own.startswith("every frame")
+
+
+def test_use_this_model_hands_a_tracking_model_to_the_fitter_that_asked_and_the_other_half_to_its_second():
+    pytest.importorskip("PySide6")
+    from types import SimpleNamespace
+
+    from smappy.gui.app import ControlWindow as MainWindow
+    from smappy.plugins import fit_tracks_net
+    from smappy.plugins.fit_tracks_net import NetTrackFitSettings
+    set_into, pinned = [], []
+    window = SimpleNamespace(statusBar=lambda: SimpleNamespace(showMessage=lambda *a: None),
+                             _use_model_in=lambda *a: pinned.append(a[:2]),
+                             _training_asker=(NetTrackFitSettings(), set_into.append))
+    tracking = {"/jobs/K_main/model.safetensors", "/jobs/K_other/model.safetensors"}
+    old = fit_tracks_net.tracking_model_problem
+    fit_tracks_net.tracking_model_problem = lambda p: None if p in tracking else "no offsets"
+    try:
+        MainWindow.use_decode_model(window, "/jobs/K_main/model.safetensors")
+        MainWindow.use_decode_model(window, "/jobs/K_other/model.safetensors")
+        assert set_into == [{"model.path": "/jobs/K_main/model.safetensors"},
+                            {"model.path_2": "/jobs/K_other/model.safetensors"}]
+        # a DECODE model is no tracking fitter's: the pinned DECODE fitter gets it
+        MainWindow.use_decode_model(window, "/jobs/D/model.safetensors")
+        assert pinned == [("Localize/DECODE", "model.path")]
+        # nobody asked: the pinned tracking fitter
+        window._training_asker = None
+        MainWindow.use_decode_model(window, "/jobs/K_main/model.safetensors")
+        assert pinned[-1] == ("Localize/Track fit network", "model.path")
+    finally:
+        fit_tracks_net.tracking_model_problem = old

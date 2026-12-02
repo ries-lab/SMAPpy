@@ -842,6 +842,10 @@ def chain_class(spec: ChainSpec, path: Optional[str] = None) -> type:
         "name": name, "path": path or spec.path or f"{DEFAULT_GROUP}/{name}",
         "description": spec.description or " -> ".join(s.title() for _, s, _ in steps),
         "version": "1",
+        # the steps' buttons at the foot of a part (`Plugin.part_windows`), under the step's key: the tracking
+        # fitter's *Train a model...* in a workflow that fits with it, handed that step's settings
+        "part_windows": tuple((f"{key}.{part}", label, window) for key, _, cls in steps
+                              for part, label, window in getattr(cls, "part_windows", ())),
     }
     if spec.grouping == "ungrouped":
         # a chain that reads the localizations says so as a plugin does: a

@@ -23,8 +23,11 @@ between data sets:
   camera's halves;
 * *excitation* -- simultaneous, or alternating lasers;
 * *trained model* and *second colour's model* -- the network, trained with
-  moving molecules in the training window (the fit step's *Train a
-  model...*), one for both halves or one per half;
+  moving molecules in the training window, one for both halves or one per
+  half.  *Train a model...*, below these settings, opens that window with
+  the movie, camera, halves and excitation filled in and *molecules move*
+  on; its *Use this model* puts the model back here, the other half's job
+  (`<folder>_other`) into *second colour's model*;
 * *registration from*, *registration file* and *bead movies* -- how the two
   halves are put on top of each other;
 * *walker walks* -- how far a track must walk in one stretch to count as a

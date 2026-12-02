@@ -60,7 +60,9 @@ model trained without moving molecules is refused, and so is a model of the
 tracks pilot with outputs no longer read.  A split camera's halves each
 have their own model (*model* and *second colour's*): the training window,
 opened from here, takes this fitter's *channels* and writes a job per half,
-each prefitted on its half's own frames.
+each prefitted on its half's own frames; its *Use this model* puts each
+half's model back into this fitter, the other half's into *second
+colour's*.
 
 **When not to use it**: for molecules that do not move (a DECODE or
 Gaussian fit); without a trained model; for a live acquisition (it needs the

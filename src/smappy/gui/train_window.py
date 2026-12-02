@@ -1690,7 +1690,7 @@ class _Worker(QObject):
 
 class TrainWindow(QWidget):
     """Jobs on the left; *Prepare*, *Train*, *Follow* and *Try* on the right."""
-    model_chosen = Signal(str)            # *Use this model*: the DECODE fitter's model
+    model_chosen = Signal(str)            # *Use this model*: the asking fitter's model (`use_decode_model`)
 
     def __init__(self, settings=None, parent=None, open_hosts=None):
         super().__init__(parent)
@@ -2509,7 +2509,7 @@ class TrainWindow(QWidget):
             self.status_bar.showMessage("no model yet: it is written after the first epoch")
             return
         self.model_chosen.emit(str(model))
-        self.status_bar.showMessage(f"the DECODE fitter now uses {model}")
+        self.status_bar.showMessage(f"handed to the fitter: {model}")
 
 
 PREVIEW_PX = 40                     # a two-channel preview's channels, side by side, this many pixels each

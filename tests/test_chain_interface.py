@@ -51,3 +51,35 @@ def test_the_choices_are_every_steps_settings_down_through_its_parts():
     assert "rcc.n_timepoints" in choices["rcc"]
     assert not any(path.endswith(chain.GROUPING_FIELD) for rows in choices.values()
                    for path in rows)
+
+
+def test_a_workflow_offers_its_fitters_training_window_and_takes_the_model_it_chose():
+    # the tracking fitter's *Train a model...* in the network workflow, beside the key parameters (its step is
+    # folded under *steps*): the window gets the fit step's settings, and the model chosen lands in that step
+    import pytest
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+
+    from smappy import plugins
+    from smappy.gui.plugin_panel import PluginPanel
+    from smappy.session import Session
+    QApplication.instance() or QApplication([])
+    cls = plugins.get("Analysis/Tracking/Workflow/Kinesin tracking (network)")
+    assert ("fit.model", "Train a model...", "decode training") in cls.part_windows
+    session = Session()
+    asked = {}
+
+    def opener(settings=None, set_values=None):
+        asked.update(settings=settings, set_values=set_values)
+    opener.sets_values = True
+    session.window_openers["decode training"] = opener
+    panel = PluginPanel(cls, session)
+    button = panel.part_window_buttons["Train a model..."]
+    assert panel.form.keys_section.content.isAncestorOf(button)
+    panel.form.set_keys({})                                      # cleared keys keep it
+    assert panel.form.keys_foot.isAncestorOf(button)
+    button.click()
+    assert hasattr(asked["settings"].tracks, "still_memory")       # the fit step's own settings
+    asked["set_values"]({"model.path_2": "/models/far_red/model.safetensors"})
+    assert panel.form.value().fit.model.path_2 == "/models/far_red/model.safetensors"
+    panel.deleteLater()

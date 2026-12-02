@@ -1453,8 +1453,16 @@ class SettingsForm(QWidget):
         # hidden or greyed with its field, or with a part above it
         self._key_flags: dict[str, dict[str, bool]] = {"shown": {}, "active": {}}
         keys_box = QWidget()
+        column = QVBoxLayout(keys_box)
+        column.setContentsMargins(0, 0, 0, 0)
+        rows = QWidget()
         self._keys_form = form_layout()
-        keys_box.setLayout(self._keys_form)
+        rows.setLayout(self._keys_form)
+        column.addWidget(rows)
+        # below the keys, what `set_keys` never clears: a chain's step's window buttons (`PluginPanel`)
+        self.keys_foot = QWidget()
+        QVBoxLayout(self.keys_foot).setContentsMargins(0, 0, 0, 0)
+        column.addWidget(self.keys_foot)
         self.keys_section = CollapsibleSection("key parameters", keys_box, expanded=True)
         self.keys_section.hide()
         first_section = next((k for k in range(layout.count())

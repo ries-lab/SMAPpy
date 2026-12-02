@@ -453,6 +453,8 @@ class ControlWindow(QMainWindow):
         self.view3d_window = None
         self.psf_calibration_window = None
         self.decode_training_window = None
+        # who opened it last, settings and how to set its fields: *Use this model*'s model goes there
+        self._training_asker = None
         # the render window, brought to the front; Ctrl+2 beside the 3D
         # view's Ctrl+3.  Reset view is its button, Ctrl+0 its key from either
         # window (`RenderToolBar`); a menu item as well said it twice
@@ -490,8 +492,11 @@ class ControlWindow(QMainWindow):
             lambda settings=None: self.open_psf_calibration()
         # *Train DECODE* and the DECODE fitter's *Train a model...* (`gui/train_window.py`): handed the
         # fitter's settings, its movie, camera and calibration the start of a job
-        session.window_openers["decode training"] = \
-            lambda settings=None: self.open_decode_training(settings)
+        # The fitter or workflow that asked is told which model *Use this model* chose (``sets_values``)
+        def decode_training(settings=None, set_values=None):
+            self.open_decode_training(settings, set_values)
+        decode_training.sets_values = True
+        session.window_openers["decode training"] = decode_training
         # the DECODE fitter's *Model info...*: what the model file says, against the data
         session.window_openers["decode model"] = self.open_decode_model
         # the DECODE fitter's and the training window's *Training hosts...*: Preferences on that page
@@ -2402,10 +2407,13 @@ class ControlWindow(QMainWindow):
         self.psf_calibration_window.show()
         self.psf_calibration_window.raise_()
 
-    def open_decode_training(self, settings=None) -> None:
+    def open_decode_training(self, settings=None, set_values=None) -> None:
         """The DECODE training window, made once and opened as it was left; a model it is asked to use
-        goes to the DECODE fitter (`use_decode_model`)."""
+        goes to the fitter or workflow that last opened it (``set_values``), else to a pinned fitter of its
+        kind (`use_decode_model`)."""
         from .train_window import TrainWindow
+        if set_values is not None:
+            self._training_asker = (settings, set_values)
         if self.decode_training_window is None:
             self.decode_training_window = TrainWindow(
                 settings, parent=self, open_hosts=lambda: self.open_preferences("Training hosts"))
@@ -2445,24 +2453,47 @@ class ControlWindow(QMainWindow):
         dialog.show()
 
     def use_decode_model(self, path: str) -> None:
-        """Put a trained model into the DECODE fitter, as `use_calibration` puts a calibration into Spline 3D."""
+        """Put a trained model into the fitter that asked for it, as `use_calibration` puts a calibration into
+        Spline 3D: a tracking model (trained with *molecules move*) into *Fit moving spots (network)* -- the
+        second colour's when its job is a split camera's other half (`train_window.write_jobs`) -- or a
+        workflow's step of it, any other into the DECODE fitter."""
+        from ..plugins.fit_tracks_net import tracking_model_problem
+        tracking = tracking_model_problem(path) is None
+        field = "model.path_2" if tracking and Path(path).parent.name.endswith("_other") else "model.path"
+        which = "second colour's model" if field.endswith("_2") else "model"
+        asked, set_values = getattr(self, "_training_asker", None) or (None, None)
+        if set_values is not None and hasattr(getattr(asked, "tracks", None), "still_memory") == tracking:
+            try:
+                set_values({field: str(path)})
+                self.statusBar().showMessage(f"{Path(path).name} is now the {which} of the fitter that asked "
+                                             "for it", 8000)
+                return
+            except RuntimeError:          # that panel is gone (its tab closed, its chain rebuilt)
+                self._training_asker = None
+        if tracking:
+            self._use_model_in("Localize/Track fit network", field, path, "Fit moving spots (network)", which)
+        else:
+            self._use_model_in("Localize/DECODE", field, path, "DECODE fitter", which)
+
+    def _use_model_in(self, plugin: str, field: str, path: str, name: str, which: str) -> None:
+        """The first pinned ``plugin`` gets the model at ``path`` in ``field``, its tab and section shown."""
         for index in range(self.tabs.count()):
             tab = self.tab_page(index)
             slots = getattr(tab, "slots", None)
             if not slots:
                 continue
             for instance in tab.tab.instances:
-                if instance.plugin != "Localize/DECODE":
+                if instance.plugin != plugin:
                     continue
                 panel = slots[instance.id].ensure()
                 if panel is None:
                     break
                 self.show_tab(index)
                 tab.open_section(instance.id)
-                panel.form.set_values({"model.path": str(path)})
-                self.statusBar().showMessage(f"the DECODE fitter now uses {Path(path).name}", 8000)
+                panel.form.set_values({field: str(path)})
+                self.statusBar().showMessage(f"the {name} now uses {Path(path).name} as its {which}", 8000)
                 return
-        self.statusBar().showMessage(f"{Path(path).name} is trained, but no DECODE fitter is pinned to a tab - "
+        self.statusBar().showMessage(f"{Path(path).name} is trained, but no {name} is pinned to a tab - "
                                      "add one with + and set its model", 12000)
 
     def use_calibration(self, path: str, dual: bool = False) -> None:

@@ -188,10 +188,18 @@ channels by the job's calibration at the movie's camera ROI, as the DECODE
 fitter cuts them, and its localizations are drawn where channel 0 saw them.
 
 **Use.**  *Use this model*, beside the jobs, puts the chosen job's newest
-model into the DECODE fitter's *trained model*.
+model into the fitter that opened the window: the DECODE fitter's *trained
+model*, or, for a model trained with *molecules move*, *Fit moving spots
+(network)*'s -- a split camera's other half (`<folder>_other`) into its
+*second colour's* -- wherever that fitter is, a workflow's step included.
+Opened from the menu, the window hands it to the first such fitter pinned
+to a tab.
 
 The DECODE fitter's *Train a model...* opens this window with the fitter's
-movie, microscope, PSF calibration and *run on* filled in.
+movie, microscope, PSF calibration and *run on* filled in; *Fit moving
+spots (network)*'s, and the *Kinesin tracking (network)* workflow's below
+its key parameters, also with *molecules move* on, its halves and its
+excitation.
 
 ## Controls
 
@@ -227,8 +235,10 @@ one to add it: its job files are copied here, and its progress is followed
 from then on as for a job sent from here.
 
 ### Use this model
-Puts the chosen job's newest model into the DECODE fitter's *trained model*
-(from a workstation, copied back first).  It does not fit anything.
+Puts the chosen job's newest model into the *trained model* of the fitter
+that opened the window -- DECODE, or *Fit moving spots (network)* for a
+tracking model (from a workstation, copied back first).  It does not fit
+anything.
 
 ### Add existing job...
 List a job folder made elsewhere, or one taken off the list.  The movie is
