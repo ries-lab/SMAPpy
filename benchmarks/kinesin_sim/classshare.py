@@ -10,6 +10,11 @@ and classified with the network's state as gate (0.3) and promotion (0.6) (`link
 
     python benchmarks/kinesin_sim/classshare.py WORKFLOW NAME ...     NAME: x1 x2 x4 real
 
+``linker:TAG`` -- a model without track outputs (``KB``: moving data, no offsets or state), its tables as
+`cross_models.py` writes them under TAG, linked by *Link tracks*' global assignment (300 nm, memory 3 own frames,
+minimum 5) and cut at jumps -- turns need a walking state, which it lacks -- then *Classify tracks* without the
+network's state: the best a network without the extra outputs gets today (docs/tracking-network-plan.md §8).
+
 ``KINESIN_LINK`` names another of `linkcheck.VARIANTS` for the netfit workflows (default: two layers, still
 memory 10).
 """
@@ -47,6 +52,13 @@ def tracks_of(locs, workflow):
         return np.full(len(np.asarray(locs["x_nm"])), -1), SB.classes_of
     if workflow == "fms":
         return np.asarray(locs["track_id"]), SB.classes_of
+    if workflow.startswith("linker:"):
+        from smappy.tracking.cut import cut_tracks
+        tid = DC.linked_ids(locs, DC.NETFIT_FILTER, algorithm="global")
+        own = np.asarray(locs["frame"]) // 2
+        tid = cut_tracks(tid, own, np.asarray(locs["x_nm"], float), np.asarray(locs["y_nm"], float),
+                         floor=0.0)
+        return tid, SB.classes_of
     tid, _ = LC.link(locs, LINK)
     return tid, SC.classes_with_state(SC.mean_walk(tid, np.asarray(locs["p_walk"], float)), 0.3, 0.6)
 
@@ -65,11 +77,11 @@ if __name__ == "__main__":
         if name == "real":
             r = {}
             for label in ("movie", "shuffled"):
-                f = f"real_own{DC.RO}.{label}.fms.hdf5" if workflow == "fms" else f"real_own{DC.RO}.{label}.{workflow}.hdf5"
+                f = f"real_own{DC.RO}.{label}.{workflow.split(':')[-1]}.hdf5"
                 locs = _load(DC.OUT / f)
                 tid, rule = tracks_of(locs, workflow)
                 SB.CLASS_OF = rule
-                if workflow != "fms":
+                if workflow != "fms" and not workflow.startswith("linker:"):
                     SB.classified_walkers = SC.with_state(SC.mean_walk(tid, np.asarray(locs["p_walk"], float)),
                                                           0.3, 0.6)
                 r[label] = DC.own_counts(CG.table_with(locs, tid))
@@ -88,7 +100,7 @@ if __name__ == "__main__":
             locs = _load(DC.OUT / (f"{name}.fms.hdf5" if src == "fms" else f"{name}.netfit_{src}.hdf5"))
             tid, rule = tracks_of(locs, workflow)
             SB.CLASS_OF = rule
-            if workflow != "fms" and not SB.ORACLE:
+            if workflow != "fms" and not workflow.startswith("linker:") and not SB.ORACLE:
                 SB.classified_walkers = SC.with_state(SC.mean_walk(tid, np.asarray(locs["p_walk"], float)), 0.3, 0.6)
             s = SB.score(DC.recipe_of(name), CG.table_with(locs, tid), track_ids=tid, filt=DC.NO_FILTER)
             SB.classified_walkers = SC._classified

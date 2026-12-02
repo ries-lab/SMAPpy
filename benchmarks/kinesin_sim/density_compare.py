@@ -129,9 +129,9 @@ def classified(name, tag):
     return out
 
 
-def linked_ids(locs, filt):
-    """*Link tracks*' linker (300 nm, memory 3, minimum 5) per half and laser parity on the rows passing ``filt``;
-    -1 elsewhere."""
+def linked_ids(locs, filt, algorithm="simple"):
+    """*Link tracks*' linker (300 nm, memory 3, minimum 5; ``algorithm`` simple or global) per half and laser parity
+    on the rows passing ``filt``; -1 elsewhere."""
     from smappy.tracking.link import link_tracks
     g = {k: np.asarray(locs[k]) for k in ("x_nm", "y_nm", "frame", "xy_err_nm", "sigma_nm", "camera_channel")}
     ok = (g["xy_err_nm"] <= filt["xy_err_nm"]) & (g["sigma_nm"] <= filt["sigma_nm"])
@@ -143,7 +143,7 @@ def linked_ids(locs, filt):
             if len(rows) < 2:
                 continue
             t, _ = link_tracks(g["x_nm"][rows], g["y_nm"][rows], g["frame"][rows] // 2, max_jump_nm=300.0, memory=3,
-                               min_length=5)
+                               min_length=5, algorithm=algorithm)
             t = np.asarray(t)
             tid[rows] = np.where(t >= 0, t + nxt, -1)
             nxt = int(tid.max()) + 1
