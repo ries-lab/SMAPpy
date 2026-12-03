@@ -56,10 +56,27 @@ def test_the_camera_gives_back_the_photons_with_the_em_registers_excess_noise():
     lam = torch.full((200_000,), 50.0)
     em = simulate.camera(lam, CameraModel(em_gain=100.0, read_noise_e=0.0), g)
     assert em.mean().item() == pytest.approx(50.0, rel=0.01)
-    # rounding to ADU adds (conversion / gain)^2 / 12, negligible here
     assert (em.var() / em.mean()).item() == pytest.approx(2.0, rel=0.03)
     plain = simulate.camera(lam, CameraModel(em_gain=0.0, conversion=1.0, read_noise_e=0.0), g)
     assert (plain.var() / plain.mean()).item() == pytest.approx(1.0, rel=0.03)
+
+
+def test_the_camera_is_drawn_in_photons_unrounded_and_never_saturates():
+    g = torch.Generator().manual_seed(4)
+    # an EMCCD at gain 100 and 5 e- an ADU would clamp at 3 260 photons in a pixel through 16-bit ADU
+    lam = torch.full((100_000,), 20_000.0)
+    em = simulate.camera(lam, CameraModel(em_gain=100.0, conversion=5.0, read_noise_e=58.8), g)
+    assert em.mean().item() == pytest.approx(20_000.0, rel=0.01) and em.max().item() > 20_000.0
+    # the read noise in photons, the electrons' over the gain: 58.8 e- is 0.59 photons; no step of 0.05
+    dark = simulate.camera(torch.zeros(100_000), CameraModel(em_gain=100.0, read_noise_e=58.8), g)
+    assert dark.std().item() == pytest.approx(0.588, rel=0.02)
+    assert torch.unique(dark).numel() > 90_000
+    # the conversion and the offset play no part
+    a = simulate.camera(lam[:1000], CameraModel(em_gain=0.0, conversion=0.5, offset=100.0, read_noise_e=1.5),
+                        torch.Generator().manual_seed(5))
+    b = simulate.camera(lam[:1000], CameraModel(em_gain=0.0, conversion=2.0, offset=400.0, read_noise_e=1.5),
+                        torch.Generator().manual_seed(5))
+    assert torch.equal(a, b)
 
 
 def test_a_batch_is_the_frames_the_settings_ask_for_and_its_targets_are_in_the_middle_frame():

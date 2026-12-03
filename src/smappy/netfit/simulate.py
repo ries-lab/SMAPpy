@@ -12,8 +12,9 @@ cut at ``photons_min``.
 **Frames**: a background uniform per frame -- or, with ``background_jitter`` at 0 or above, uniform per
 movie and jittered by that fraction from frame to frame -- the spots (`render.SplineRenderer`, the calibration as
 the camera reads it), then the camera -- Poisson, the EM register (a gamma of shape the electrons,
-the excess noise), read noise, rounding to ADU -- and back to photons by the fitter's own factor
-(`CameraModel.adu_to_photons`), so the network is trained on what it will be given.
+the excess noise), read noise -- drawn in the units the fitter converts the data to, ``(counts - offset) *
+e/ADU / EM gain``, so the network is trained on what it will be given; never through ADU, whose rounding is
+negligible and whose 16-bit clamp taught a bright EMCCD tier saturated spots (`camera`).
 
 **Uneven backgrounds** (``background_uneven``): a share of the movies has its background multiplied by
 a smooth field, fixed over the movie (`background_modulation`); their target is then the map.
@@ -172,15 +173,22 @@ def emitters(sim: SimulationSettings, batch: int, g: torch.Generator, device, fr
 
 
 def camera(photons: torch.Tensor, cam: CameraModel, g: torch.Generator) -> torch.Tensor:
-    """Expected photons a pixel to what the fitter hands the network: ADU drawn, back to photons."""
+    """Expected photons a pixel to what the fitter hands the network, ``(counts - offset) * e/ADU / EM gain``,
+    drawn in those units: the electrons, an EM register's multiplication, the read noise over the gain.
+
+    Never through ADU.  The fitter converts the data back exactly, so all ADU added was its rounding --
+    at most (conversion / gain)^2 / 12, 0.02 photons^2 on the sCMOS against a read noise of 2.25 -- and its
+    16-bit clamp, which on an EMCCD at gain 100 and 5 e- an ADU saturates at 3 260 photons in a pixel: a
+    bright tier trained so learnt clipped spots and failed on unclipped ones (docs/decode/static-gaussian-
+    models.md §5.4).  Data worth fitting are not saturated, so neither is the training; and in these units
+    the camera is only its excess noise and its read noise, whatever its conversion and offset."""
     electrons = torch.poisson(photons * cam.qe, generator=g)
     if cam.em_gain:
-        # the sum of n exponential multiplications is a gamma of shape n and scale the gain
+        # the sum of n exponential multiplications is a gamma of shape n, here in units of the gain
         shape = electrons.clamp_min(1e-6)
-        electrons = torch._standard_gamma(shape) * cam.em_gain * (electrons > 0)
-    read = cam.read_noise_e * torch.randn(photons.shape, generator=g, device=photons.device)
-    adu = torch.round((electrons + read) / cam.conversion + cam.offset).clamp(0, 65535)
-    return (adu - cam.offset) * cam.adu_to_photons
+        electrons = torch._standard_gamma(shape) * (electrons > 0)
+    read = cam.read_noise_e / (cam.em_gain or 1.0)
+    return electrons + read * torch.randn(photons.shape, generator=g, device=photons.device)
 
 
 def draw_batch(renderer: SplineRenderer, sim: SimulationSettings, cam: CameraModel, batch: int,

@@ -113,8 +113,9 @@ class ChannelSettings:
 
 @dataclass
 class CameraModel:
-    """The camera the frames are drawn for, and back to photons as the fitter converts them
-    (`CameraMetadata.adu_to_photons`), so the network sees what it will be given."""
+    """The camera the frames are drawn for, in the photons the fitter converts its data to
+    (`CameraMetadata.adu_to_photons`), so the network sees what it will be given: only the EM register and
+    the read noise reach the frames (`simulate.camera`); the conversion and offset are recorded with the model."""
     conversion: float = 5.0                   # e- per ADU
     offset: float = 398.6                     # ADU
     em_gain: float = 100.0                    # 0: no EM register
