@@ -289,9 +289,10 @@ def test_a_fit_outside_the_trained_range_says_so_in_its_text_and_its_file(tiny, 
     monkeypatch.setattr(fit_decode, "read_model", narrow)
     out = tmp_path / "fit.hdf5"
     result = plugins.get(PLUGIN)().run(Context(), settings(tiny["tif"], tiny["model"], **{"output.path": str(out)}))
-    said = [line for line in result.text.splitlines() if "background outside the training's" in line]
+    # the model check's sentence (`training.suited`): the background found below the one the model drew
+    said = [line for line in result.text.splitlines() if "background is lower than the model was trained for" in line]
     assert len(said) == 1 and said[0].startswith("warning:")             # once, not again by the plugin
-    assert any("background outside" in w for w in load_localizations(out).metadata["warnings"])
+    assert any("background is lower" in w for w in load_localizations(out).metadata["warnings"])
 
 
 def test_the_model_part_opens_the_training_window_with_the_fitters_settings_and_the_hosts():
