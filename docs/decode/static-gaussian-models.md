@@ -217,7 +217,7 @@ the simulated camera's saturation (5.4), which a real EMCCD that bright avoids a
 dimmest EMCCD data, below 120 photons, are no tier's: GS1 halved finds 0.44 at 70 where GS1E found 0.66.
 
 **The check on halved EMCCD data**, its ranges read in the camera's photons (`suited.on_camera`), says
-what it says on sCMOS data: nothing within a tier's doubled range, spots split from 1.4 times above its
+what it says on sCMOS data: nothing within a tier's doubled range, spots split from 1.3 -- 2 times its
 top (GS1 from 1 700 photons, GS2 from 5 000, GS3 from 8 500, GS4 from 24 000), and dimmer data below its
 bottom, where the next tier down finds more.  It is quiet on GS5 at 40 000 photons (0.67), the top of its
 doubled range and saturated.
