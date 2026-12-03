@@ -132,6 +132,31 @@ A model's found median floors near 0.7 of its bottom (GS2 at 40 photons: 0.66), 
 the brightest of molecules it cannot see, so the cut has to sit above that floor: `DIMMER` = 0.8.  It
 is checked again with GS3E between GS2 and GS4.
 
+### 5.4 The brightest tier needs its camera (GS6, GS6E, 2026-12-03)
+
+Below 20 000 photons the EMCCD models serve both cameras (5.1), but GS6 does not.  Jaccard at 15
+molecules a 40 x 40 pixels, background 2 % / 10 % of the photons:
+
+| photons | sCMOS data: GS5E | GS6E | GS6 | EMCCD data: GS5E | GS6E | GS6 |
+|---|---|---|---|---|---|---|
+| 8 500 | 0.99 / 0.99 | 0.99 / 0.98 | 0.99 / 0.98 | 0.99 / 0.97 | 0.98 / 0.97 | 0.96 / 0.78 |
+| 14 000 | 0.99 / 0.99 | 0.99 / 0.96 | 0.99 / 0.98 | 0.99 / 0.97 | 0.98 / 0.97 | 0.93 / 0.73 |
+| 24 000 | 0.96 / 0.87 | 0.84 / 0.42 | 0.99 / 0.98 | 0.95 / 0.92 | 0.98 / 0.98 | 0.84 / 0.46 |
+| 40 000 | 0.58 / 0.17 | 0.43 / 0.06 | 0.99 / 0.98 | 0.53 / -- | 0.98 / -- | 0.54 / -- |
+| 70 000 | 0.37 / 0.09 | 0.19 / 0.06 | 0.87 / 0.90 | 0.32 / -- | 0.84 / -- | 0.25 / -- |
+
+Each tier-6 model holds its range on its own camera and loses it on the other: GS6E on sCMOS data
+falls to 0.43 at 40 000 photons and below GS5E, GS6 on EMCCD data to 0.46 at 24 000.  The fitter's
+check flags neither within the range -- the photons found stay inside it, no spot splits -- and
+calls GS6 on EMCCD data at 24 000 "dimmer", which is wrong.  So tier 6 is one model per camera, and
+the check has to know which camera a model was trained for (the model file records it,
+`camera.em_gain`).
+
+-- marks the EMCCD sets at 40 000 photons and more with 10 % background: their background, 4 000
+photons a pixel, is 80 000 ADU at gain 100 and 5 e- an ADU, above the simulator's 16-bit clamp
+(`netfit/simulate.py`), so every frame is saturated and every model finds nothing.  A real EMCCD there
+runs at a lower gain; those sets say nothing about the models.
+
 ## References
 
 - Dempsey et al. 2011, Nat. Methods 8, 1027: [10.1038/nmeth.1768](https://doi.org/10.1038/nmeth.1768) -- dyes' photons per switching event.
