@@ -357,7 +357,9 @@ too, a moment after it last moved: its numbers appear here under *draft,
 not added*, nothing is stored, and *Add* keeps them for the new ROI rather
 than measuring it again.  A draft moved or dropped takes its numbers with it.
 Untick it to scroll a large project without anything being computed behind
-you; the numbers are then shown as stored.
+you; the numbers are then shown as stored.  Adding a step to the per-region
+steps ticks it again, and *draw its figures* too: a step just added is to be
+seen working on the selected ROI.
 
 ### Apply proposals
 At the top of the per-region steps, beside *Measure all*: sets on the ROIs

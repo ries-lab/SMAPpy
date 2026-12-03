@@ -66,6 +66,8 @@ class RegionSteps(QWidget):
     """Edit the project's block and run it over its regions."""
 
     ran = Signal(object)              # the run's `Result`
+    # a step was added to the project's steps (by the list's + or *Add to per-region steps*), not a project loaded
+    step_added = Signal()
 
     def __init__(self, session, parent=None):
         super().__init__(parent)
@@ -148,6 +150,7 @@ class RegionSteps(QWidget):
         # a block inside the block is for a chain; here the steps are the
         # block's, and *for each* says what they repeat over
         self.panel.block_button.hide()
+        self._counted = (id(project), len(project.block.steps))
         self.panel.changed.connect(self._rewire)
         layout.addWidget(self.panel)
         self._project = project
@@ -245,6 +248,12 @@ class RegionSteps(QWidget):
     # steps, so what is listened to is listened to again each time
     def _rewire(self) -> None:
         self.store()
+        project = self.session.rois
+        counted = (id(project), len(project.block.steps))
+        before = getattr(self, "_counted", None)
+        self._counted = counted
+        if before is not None and before[0] == counted[0] and counted[1] > before[1]:
+            self.step_added.emit()
         inner = self.panel.panel
         # the run's log: the line under the controls says how it ended, and an
         # empty box under Run read as a gap in the tab

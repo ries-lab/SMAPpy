@@ -152,6 +152,33 @@ def test_measure_this_roi_measures_the_selected_one_with_measuring_off(app):
     window.close()
 
 
+def test_adding_a_step_ticks_measuring_and_figures_so_it_is_seen_working(app):
+    # Track view added by hand showed nothing until both were ticked (Jonas, 2026-12-03)
+    from PySide6.QtCore import QCoreApplication
+
+    from smappy.chain import Step
+    from smappy.gui.roi_tab import ROIHeader
+    session, project, window = track_window()
+    header = ROIHeader(session)
+    header.manager = window
+    header.measure.setChecked(False)
+    header.plot.setChecked(False)
+    before = len(project.block.steps)
+    header.steps.panel._insert(Step(plugin="Analysis/Measure/Cluster shape"))
+    assert len(session.rois.block.steps) == before + 1
+    assert header.measure.isChecked() and header.plot.isChecked()
+    # another file's project with more steps than this one had is no step added
+    header.measure.setChecked(False)
+    header.plot.setChecked(False)
+    session._rois = None
+    session.rois.block.steps = [Step(plugin="Analysis/Measure/Cluster shape")] * (before + 3)
+    header.steps.follow_project()
+    for _ in range(3):
+        QCoreApplication.processEvents()
+    assert not header.measure.isChecked() and not header.plot.isChecked()
+    window.close()
+
+
 # ------------------------------------------------- chains: sections are the list
 
 def test_a_step_switched_off_keeps_its_section_and_its_settings(app):

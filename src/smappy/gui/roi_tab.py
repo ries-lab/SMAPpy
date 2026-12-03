@@ -126,6 +126,7 @@ class ROIHeader(QWidget):
         from .region_steps import RegionSteps
         self.steps = RegionSteps(session)
         self.steps.ran.connect(self._evaluated)
+        self.steps.step_added.connect(self._step_added)
         slayout.addWidget(self.steps)
         # what chains measured in the ROIs with their own steps, a group each
         from .region_groups import RunGroups
@@ -409,6 +410,14 @@ class ROIHeader(QWidget):
             self.manager.set_plotting(on)
         else:
             self.project.navigation["plot_evaluation"] = bool(on)
+
+    def _step_added(self) -> None:
+        """A step just added is to be seen working: the selected ROI measured and its figures drawn
+        (Jonas, 2026-12-03: Track view added by hand showed nothing until both were ticked)."""
+        if self._loading:
+            return
+        self.measure.setChecked(True)
+        self.plot.setChecked(True)
 
     def _evaluated(self, result) -> None:
         self._update_counts()
