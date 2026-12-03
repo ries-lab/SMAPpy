@@ -167,3 +167,73 @@ def test_molecules_along_a_line_are_not_taken_for_split_spots():
                 keep[rows[b]] = False
     share, ratio = suited.close_pairs(f[keep], x[keep], y[keep])
     assert ratio > suited.SPLIT_RATIO and share < suited.SPLIT_SHARE
+
+
+# the same model trained on an sCMOS (no EM gain) and on an EMCCD (`netfit.train`'s record of its camera)
+SCMOS = {**META, "settings": {**META["settings"], "camera": {"conversion": 0.5, "offset": 100.0, "em_gain": 0.0}}}
+EMCCD = {**META, "settings": {**META["settings"], "camera": {"conversion": 5.0, "offset": 398.6, "em_gain": 100.0}}}
+
+
+def test_emccd_data_are_halved_for_an_scmos_model_and_scmos_data_doubled_for_an_emccd_one():
+    assert suited.noise_scale(SCMOS, 2.0) == 0.5 and suited.noise_scale(EMCCD, 1.0) == 2.0
+    assert suited.noise_scale(SCMOS, 1.0) == suited.noise_scale(EMCCD, 2.0) == 1.0
+    # a record without its camera (DECODE's port), or two channels: never rescaled
+    assert suited.noise_scale(META, 2.0) == 1.0
+    assert suited.noise_scale({**SCMOS, "channels": {"kind": "colour"}}, 2.0) == 1.0
+
+
+def test_an_scmos_model_holds_emccd_data_of_twice_its_photons():
+    rng = np.random.default_rng(11)
+    cols = _found(rng, 4000, (2000, 16000), (20, 1000), (100, 200))       # EMCCD photons: twice GS4's range
+    on_emccd = suited.check(SCMOS, cols["photons"], cols["background"], cols["sigma_nm"], PIXEL, excess=2.0)
+    assert on_emccd.suited, on_emccd.said
+    # read as sCMOS data, the same photons reach past the model's top
+    on_scmos = suited.check(SCMOS, cols["photons"], cols["background"], cols["sigma_nm"], PIXEL, excess=1.0)
+    assert any("more photons than the training drew (8,000" in s for s in on_scmos.said)
+
+
+def test_the_shipped_scmos_tier_offered_for_emccd_data_is_the_one_whose_doubled_range_holds_them():
+    shipped = [{**e, "trained_for": {**e["trained_for"], "excess_noise": 1.0}} for e in SHIPPED]
+    rng = np.random.default_rng(12)
+    cols = _found(rng, 3000, (400, 2400), (4, 200), (100, 180))              # EMCCD: GS2's 150 - 1 200, doubled
+    v = suited.check(SCMOS, cols["photons"], cols["background"], cols["sigma_nm"], PIXEL, shipped, "GS4", excess=2.0)
+    assert any("dimmer" in s for s in v.said)
+    assert v.better == "GS2"
+    # on an sCMOS the same photons are not dimmer than GS4's own range
+    v = suited.check(SCMOS, cols["photons"], cols["background"], cols["sigma_nm"], PIXEL, shipped, "GS4", excess=1.0)
+    assert not any("dimmer" in s for s in v.said)
+
+
+def test_the_window_engine_hands_an_scmos_model_emccd_photons_halved_and_doubles_what_it_reports():
+    from smappy.metadata import CameraMetadata
+    from smappy.window_engine import WindowEngine
+
+    class Seen:
+        """A predictor that reports one molecule a frame at the frame's mean, and keeps what it was handed."""
+        window, metadata = 1, SCMOS
+
+        def __init__(self):
+            self.handed = []
+
+        def __call__(self, photons, first_frame=0):
+            self.handed.append(np.array(photons))
+            n = len(photons) - 2
+            mean = photons[1:-1].mean((1, 2))
+            return {"frame": np.arange(n) + first_frame, "x_pix": np.full(n, 3.0), "y_pix": np.full(n, 4.0),
+                    "z_nm": np.zeros(n), "photons": 100 * mean, "photons_err": 10 * mean, "background": mean,
+                    "prob": np.ones(n), "x_err_pix": np.full(n, 0.1), "y_err_pix": np.full(n, 0.1),
+                    "z_err_nm": np.ones(n)}
+
+    frames = np.full((6, 8, 8), 100 + 2 * 40, np.uint16)           # 40 photons a pixel at gain 100, 50 e- an ADU
+    tables = {}
+    for em in (True, False):
+        camera = CameraMetadata(conversion=50.0, offset=100, emgain=100.0, em_on=em, pixelsize_um=(0.1, 0.1))
+        predictor = Seen()
+        engine = WindowEngine(camera, predictor)
+        tables[em] = (engine.push(frames, 0), predictor.handed[0][1:-1].mean())
+    (emccd, handed_em), (scmos, handed) = tables[True], tables[False]
+    assert np.isclose(handed_em, 20.0) and np.isclose(handed, 40 * 100)    # EM: 40 photons, halved; else 4 000
+    # what it reports in the camera's photons again; the positions and their errors as reported
+    assert np.allclose(emccd["background"], 40.0) and np.allclose(emccd["photons"], 4000.0)
+    assert np.allclose(emccd["photons_err"], 400.0)
+    assert np.allclose(emccd["x_nm"], scmos["x_nm"]) and np.allclose(emccd["x_err_nm"], scmos["x_err_nm"])

@@ -1,6 +1,6 @@
 ---
-version: "3"
-covers: [smappy.plugins.fit_decode.field_warnings, smappy.plugins.fit_decode.DecodeFit.fourpi_model, smappy.netfit.fourpi.FourPiPredictor, smappy.plugins.fit_decode.fourpi_calibration, smappy.training.predictors.fourpi, smappy.netfit.field.FieldRecord, smappy.plugins.fit_decode.DecodeFit, smappy.netfit.fit_two.TwoChannelPredictor, smappy.plugins.fit_decode.DecodeFit.channel_move, smappy.channel_move.ChannelMove, smappy.plugins.fit._TwoChannelFit.measure_move, smappy.netfit.fit_two.moved_calibration, smappy.plugins.fit_decode.two_channel_calibration, smappy.training.predictors.load, smappy.netfit.predict.Predictor, smappy.netfit.predict.auto_batch, smappy.plugins.fit_decode.DecodeFit.condition_warnings, smappy.plugins.fit_decode.torch_here, smappy.calibration_list.differences, smappy.plugins.fit_decode.model_summary, decode_smlm.predict.auto_batch, smappy.plugins.fit_decode.range_warnings, smappy.plugins.fit_decode.model_verdict, smappy.training.suited.check, smappy.training.suited.judge, smappy.training.suited.better_shipped, smappy.training.suited.suggestion, smappy.training.suited.close_pairs, smappy.plugins.fit_decode.frame_background_line, smappy.plugins.fit_decode.last_verdict, smappy.plugins.fit_decode.DecodeFit.checks, smappy.plugins.fit_decode.read_model, smappy.plugins.fit_decode._mirrored, smappy.window_engine.WindowEngine, smappy.pipeline.drive, smappy.training.model_file.read_metadata, smappy.plugins.fit_decode.remote_predictor, smappy.decode_remote.RemotePredictor, decode_smlm.serve.serve, decode_smlm.neuralfitter.models.model_speced_impl.SigmaMUNet, decode_smlm.neuralfitter.loss.GaussianMMLoss, decode_smlm.neuralfitter.post_processing.SpatialIntegration, decode_smlm.utils.param_io.autoset_scaling]
+version: "4"
+covers: [smappy.plugins.fit_decode.field_warnings, smappy.training.suited.noise_scale, smappy.training.suited.on_camera, smappy.plugins.fit_decode.DecodeFit.fourpi_model, smappy.netfit.fourpi.FourPiPredictor, smappy.plugins.fit_decode.fourpi_calibration, smappy.training.predictors.fourpi, smappy.netfit.field.FieldRecord, smappy.plugins.fit_decode.DecodeFit, smappy.netfit.fit_two.TwoChannelPredictor, smappy.plugins.fit_decode.DecodeFit.channel_move, smappy.channel_move.ChannelMove, smappy.plugins.fit._TwoChannelFit.measure_move, smappy.netfit.fit_two.moved_calibration, smappy.plugins.fit_decode.two_channel_calibration, smappy.training.predictors.load, smappy.netfit.predict.Predictor, smappy.netfit.predict.auto_batch, smappy.plugins.fit_decode.DecodeFit.condition_warnings, smappy.plugins.fit_decode.torch_here, smappy.calibration_list.differences, smappy.plugins.fit_decode.model_summary, decode_smlm.predict.auto_batch, smappy.plugins.fit_decode.range_warnings, smappy.plugins.fit_decode.model_verdict, smappy.training.suited.check, smappy.training.suited.judge, smappy.training.suited.better_shipped, smappy.training.suited.suggestion, smappy.training.suited.close_pairs, smappy.plugins.fit_decode.frame_background_line, smappy.plugins.fit_decode.last_verdict, smappy.plugins.fit_decode.DecodeFit.checks, smappy.plugins.fit_decode.read_model, smappy.plugins.fit_decode._mirrored, smappy.window_engine.WindowEngine, smappy.pipeline.drive, smappy.training.model_file.read_metadata, smappy.plugins.fit_decode.remote_predictor, smappy.decode_remote.RemotePredictor, decode_smlm.serve.serve, decode_smlm.neuralfitter.models.model_speced_impl.SigmaMUNet, decode_smlm.neuralfitter.loss.GaussianMMLoss, decode_smlm.neuralfitter.post_processing.SpatialIntegration, decode_smlm.utils.param_io.autoset_scaling]
 ---
 
 ## What it does
@@ -101,9 +101,18 @@ rings as far apart.
 **The frames become photons.**  The counts are converted with the camera:
 the [offset](plugin:Panels/Glossary) taken off, times the
 [conversion](plugin:Panels/Glossary), divided by the
-[EM gain](plugin:Panels/Glossary).  The network was trained on frames
-simulated with the camera's noise, so the photons are not divided by the
-excess-noise factor of an EMCCD as a likelihood fit's are.
+[EM gain](plugin:Panels/Glossary).  A network trained on the data's kind of
+camera sees these photons as they are: it learnt that camera's noise.  One
+trained on the other kind sees them rescaled.  An EMCCD's gain register
+doubles the variance of what it amplifies (its *excess noise*), so EMCCD data
+of N photons, halved, have the noise of N / 2 photons on an sCMOS -- and
+their positions the precision of N / 2 photons too, which is all the register
+leaves.  So a model trained on an sCMOS sees EMCCD data halved, as a
+likelihood fit divides them, and the photons and background it reports are
+doubled back; a model trained with EM gain sees sCMOS data doubled.  The
+positions and their errors are left as they are.  The shipped models are
+trained on an sCMOS, and on EMCCD data each one's range is twice as many
+photons.  The run's record keeps the factor (`noise_scale`).
 
 **Each frame is seen with its neighbours.**  A model trained with a frame
 window of three sees the frame before and after the one it localizes: a
@@ -256,7 +265,10 @@ its background likewise, and a Gaussian model's width at 1.2 times its range's
 half beyond the middle.  So data brighter or wider than the training pile up
 there, and data dimmer than it are found less, their photons low.  After a run
 the fit's photons, background and, for a Gaussian model, widths in the data's
-pixels are compared with what the training drew:
+pixels are compared with what the training drew -- in the data's photons, so
+for a model trained on the other kind of camera its ranges are rescaled as the
+frames are (an sCMOS model of 1 000 to 8 000 photons holds EMCCD data of
+2 000 to 16 000):
 
 * more than 5 % of the localizations brighter than the top of the training's
   photons (for DECODE's own models, its mean plus three spreads), or with a

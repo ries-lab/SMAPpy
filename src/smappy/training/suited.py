@@ -17,6 +17,14 @@ trained for, the in-frame photons of the molecules on have their median at about
 bottom (a blink's first and last frames are partly lit) and 23 % of them below it: so the bottom is said to be
 missed only when the median is well below it, `DIMMER` (docs/decode/static-gaussian-models.md).
 
+**The camera.**  An EM register doubles the variance of the photons it amplifies (`CameraMetadata.excess_noise`),
+so EMCCD data at a mean of N photons and their positions are, in the first two moments, sCMOS data of N / 2
+photons: the DECODE fitter hands a model trained without EM gain the EMCCD data's photons halved and doubles
+what it reports, and a model trained with EM gain sCMOS data's photons doubled (`noise_scale`, `WindowEngine`).
+On the static grid an sCMOS model on halved EMCCD data found what the EMCCD twin found, its range twice as many
+photons (docs/decode/static-gaussian-models.md §5.4).  So a model's ranges are read in the data's photons
+(`on_camera`): an sCMOS model of 1 000 - 8 000 photons holds EMCCD data of 2 000 - 16 000.
+
 The judge reads the same few numbers from the model's file (`trained_for`, as `scripts/publish_model.py` lists
 them for a shipped model) and from the table (`data_ranges`); `judge` says what is wrong, `better_shipped`
 picks the shipped model of a kind whose ranges hold the data, and `suggestion` the ranges a training for the
@@ -82,8 +90,45 @@ def close_pairs(frame, x_px, y_px, frames: int = SPLIT_FRAMES, seed: int = 0) ->
     return float(within / len(d)), float(within / max(far, 1))
 
 
+#: an EM register's excess noise, in variance, as `CameraMetadata.excess_noise` takes it
+EM_EXCESS = 2.0
+
+
 def _pair(v):
     return None if v is None else (float(v[0]), float(v[1]))
+
+
+def excess_noise(meta: dict) -> float | None:
+    """The excess noise of the camera a model was trained on (`EM_EXCESS` with EM gain, 1 without); None where
+    its record does not say (DECODE's port's, a two-channel or 4Pi model's: their frames are not rescaled)."""
+    meta = meta or {}
+    cam = (meta.get("settings") or {}).get("camera")
+    if not isinstance(cam, dict) or meta.get("channels"):
+        return None
+    return EM_EXCESS if cam.get("em_gain") else 1.0
+
+
+def noise_scale(meta: dict, data_excess: float | None) -> float:
+    """What the data's photons are multiplied by before the network, and what it reports divided by: the
+    model's excess noise over the data's -- 0.5 for EMCCD data and a model trained on an sCMOS, 2 the other
+    way, 1 for the same camera or where either is not known."""
+    model = excess_noise(meta)
+    return 1.0 if model is None or not data_excess else float(model) / float(data_excess)
+
+
+def on_camera(model: dict, data_excess: float | None) -> dict:
+    """``model``'s ranges (`trained_for`, or a registry entry's ``trained_for`` read alike) in the photons of
+    data with ``data_excess``: photons and background times the data's excess noise over the model's
+    (`noise_scale`'s inverse); unchanged where either is not known."""
+    m = model.get("excess_noise")
+    if not m or not data_excess or float(m) == float(data_excess):
+        return model
+    k = float(data_excess) / float(m)
+    out = dict(model)
+    for name in ("photons", "background"):
+        if out.get(name):
+            out[name] = (out[name][0] * k, out[name][1] * k)
+    return out
 
 
 def trained_for(meta: dict) -> dict:
@@ -100,6 +145,8 @@ def trained_for(meta: dict) -> dict:
             photons = (max(float(mu[0]) - 2 * float(mu[1]), 0.0), float(mu[0]) + 3 * float(mu[1]))
     out = {"photons": photons, "photons_top": "its mean and three spreads" if photons and not (
                sim.get("photons_range") or drew.get("photons_range")) else "the top of its range", "background": _pair(sim.get("background") or drew.get("background"))}
+    if excess_noise(meta) is not None:
+        out["excess_noise"] = excess_noise(meta)
     psf = meta.get("psf") or {}
     if psf.get("sigma_nm") and psf.get("pixel_nm"):
         px = float(np.sqrt(np.prod(np.broadcast_to(np.asarray(psf["pixel_nm"], float), 2))))
@@ -219,17 +266,18 @@ def holds(model: dict, data: DataRanges) -> bool:
     return not (w and data.widths_px) or (w[0] / SLACK <= data.widths_px[0] and data.widths_px[2] <= w[1] * SLACK)
 
 
-def better_shipped(entries: list, data: DataRanges, current: str = "") -> dict | None:
+def better_shipped(entries: list, data: DataRanges, current: str = "", excess: float | None = None) -> dict | None:
     """The shipped model (a registry entry with ``trained_for``) whose ranges hold the data, the one whose
     photons' middle (on a log scale) is nearest the data's median; None if none does or it is ``current``.
-    The registry's widths are in the training's pixels, as the data's are (`gaussian_psf.as_widths`)."""
+    The registry's widths are in the training's pixels, as the data's are (`gaussian_psf.as_widths`); its
+    photons in the data's camera's (`on_camera`, ``excess`` the data's excess noise)."""
     if not data.photons:
         return None
     best, gap = None, np.inf
     for e in entries:
         t = e.get("trained_for") or {}
-        model = {"photons": _pair(t.get("photons")), "background": _pair(t.get("background")),
-                 "widths_px": _pair(t.get("widths_px"))}
+        model = on_camera({"photons": _pair(t.get("photons")), "background": _pair(t.get("background")),
+                           "widths_px": _pair(t.get("widths_px")), "excess_noise": t.get("excess_noise")}, excess)
         if not model["photons"] or not holds(model, data):
             continue
         g = abs(np.log(data.photons[1]) - 0.5 * np.log(model["photons"][0] * model["photons"][1]))
@@ -319,11 +367,13 @@ class Verdict:
 
 
 def check(meta: dict, photons=None, background=None, sigma_nm=None, pixel_nm=None, shipped: list | None = None,
-          current: str = "", positions=None) -> Verdict:
+          current: str = "", positions=None, excess: float | None = None) -> Verdict:
     """The verdict on a model (its file's record ``meta``) for what it found: the columns of its table, the
     data's pixel, ``positions`` (frame, x, y in pixels) for split spots; ``shipped``: the registry's entries to
-    offer one of (`shipped_models.entries`), ``current`` the shipped name in use, if any."""
-    model = trained_for(meta)
+    offer one of (`shipped_models.entries`), ``current`` the shipped name in use, if any; ``excess``: the data's
+    camera's excess noise (`CameraMetadata.excess_noise`), which the model's ranges are read in (`on_camera`;
+    None: as the model has them)."""
+    model = on_camera(trained_for(meta), excess)
     data = data_ranges(photons, background, sigma_nm, pixel_nm)
     data.shares = shares(model, photons, background, sigma_nm, pixel_nm, positions)
     said = judge(model, data)
@@ -332,7 +382,10 @@ def check(meta: dict, photons=None, background=None, sigma_nm=None, pixel_nm=Non
     # a split model's photons are not the data's, nor a capped background: no shipped model is judged from
     # them, only brighter ones
     beyond = _split(data) or _background_capped(data, model)
-    best = better_shipped([e for e in (shipped or []) if not beyond or
-                           (_pair((e.get("trained_for") or {}).get("photons")) or (0, 0))[1] > model.get("photons", (0, np.inf))[1]],
-                          data if not beyond else _brighter(data, model), current)
+    def top(e):
+        t = e.get("trained_for") or {}
+        return (on_camera({"photons": _pair(t.get("photons")), "excess_noise": t.get("excess_noise")}, excess)
+                .get("photons") or (0, 0))[1]
+    best = better_shipped([e for e in (shipped or []) if not beyond or top(e) > model.get("photons", (0, np.inf))[1]],
+                          data if not beyond else _brighter(data, model), current, excess)
     return Verdict(said, data, better=best["name"] if best else "", suggest=suggestion(data, model))

@@ -22,9 +22,13 @@ A model trained on Gaussians (`calibrate.gaussian_psf`) has the spot's width whe
 its ``z_nm`` is written as ``sigma_nm`` and its error as ``sigma_err_nm``.
 
 The positions go on the camera chip, the acquisition's ROI added, and into nm as every fitter's
-do (`locs.to_nm`).  The photons are ``(counts - offset) * e/ADU / EM gain``, without the
-excess-noise factor a likelihood fit divides by: the network was trained on frames simulated
-with EM noise, and sees them as they are.
+do (`locs.to_nm`).  The photons are ``(counts - offset) * e/ADU / EM gain``.  A model trained on the
+data's kind of camera sees them as they are.  One trained on the other kind sees them rescaled by
+the two cameras' excess noise, `training.suited.noise_scale` -- EMCCD data halved for a model
+trained on an sCMOS, as a likelihood fit divides by the excess noise -- and the photons and
+background it reports are scaled back, the positions and their errors left as they are: halved
+EMCCD photons have the variance of Poisson photons, and the information of half the photons is
+what an EM register leaves (docs/decode/static-gaussian-models.md §5.4).
 """
 from __future__ import annotations
 
@@ -38,13 +42,21 @@ from .locs import Localizations, to_nm
 from .metadata import CameraMetadata
 
 
+#: the columns a rescaled model's photons are in (``background_map`` a two-channel model's, never rescaled)
+PHOTON_COLUMNS = ("photons", "photons_err", "background", "photons_c", "photons_c_err", "background_c")
+
+
 class WindowEngine:
     """Frames -> localizations through a predictor that needs ``window`` frames of context."""
 
     def __init__(self, camera: CameraMetadata, predictor):
+        from .training.suited import noise_scale
         self.camera = camera
         self.predictor = predictor
         self.window = int(predictor.window)
+        # the data's photons for a model trained on another kind of camera (`noise_scale`): 1, or 0.5 for EMCCD
+        # data and an sCMOS model
+        self.scale = noise_scale(getattr(predictor, "metadata", None) or {}, camera.excess_noise)
         self._context: Optional[np.ndarray] = None   # photons of frames next - window .. last seen
         self._next: Optional[int] = None             # the first frame not yet localized
         self.stats = {"frames": 0, "localizations": 0, "network_seconds": 0.0}
@@ -58,6 +70,8 @@ class WindowEngine:
         if not len(frames):
             return None
         photons = to_photons(frames, self.camera)
+        if self.scale != 1.0:
+            photons = photons * np.float32(self.scale)
         self.stats["frames"] += len(photons)
         done = []
         if self._next is not None and first_frame != self._next + self._waiting():
@@ -112,6 +126,8 @@ class WindowEngine:
         n = len(cols["frame"])
         if not n:
             return None
+        if self.scale != 1.0:
+            cols = {k: (np.asarray(v) / self.scale if k in PHOTON_COLUMNS else v) for k, v in cols.items()}
         ox, oy = self.camera.roi_offset
         # a model trained on Gaussians reports their width where another reports z (`calibrate.gaussian_psf`)
         from .calibrate.gaussian_psf import as_widths

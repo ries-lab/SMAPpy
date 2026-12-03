@@ -31,6 +31,11 @@ numpy alone (`model_file.read_metadata`).
   with, so data taken with the EM register and beads without it (or the reverse) are flipped
   before the network sees them (`predict.frames_mirrored`), from the model's
   ``calibration_em_on`` and the data's camera -- never a setting;
+* the camera's noise: a model trained on an sCMOS sees EMCCD data's photons halved, the EM register's
+  excess noise taken out as a likelihood fit takes it out, and its photons and background are doubled
+  back (and the reverse for a model trained with EM gain) -- `training.suited.noise_scale` in
+  `WindowEngine`, recorded as ``noise_scale``; its ranges are read in the data's photons, so an sCMOS
+  model of 1 000 - 8 000 photons holds EMCCD data of 2 000 - 16 000 (`suited.on_camera`);
 * whether the model suits the data (`training.suited`): after the run the fitted photons, background
   and a Gaussian model's widths against what the training drew (`range_warnings`, `model_verdict`) -- a
   network has no answer for a molecule brighter than any it was shown, and misses ones dimmer -- with a
@@ -422,10 +427,11 @@ def field_warnings(meta: dict, camera) -> list:
     return said
 
 
-def model_verdict(locs, meta: dict, pixel_nm=None, current: str = ""):
+def model_verdict(locs, meta: dict, pixel_nm=None, current: str = "", excess: float | None = None):
     """Whether the model suits what it found (`training.suited.check`): its photons, background and, for a
     Gaussian model, widths (in the data's pixels ``pixel_nm``) against what the training drew, with a better
-    shipped model (`SHIPPED_KIND`) or the ranges to train one on when it does not."""
+    shipped model (`SHIPPED_KIND`) or the ranges to train one on when it does not; ``excess``, the data's
+    camera's excess noise, puts the training's photons in the data's (`suited.on_camera`)."""
     from .. import shipped_models
     from ..training.suited import check
     col = lambda name: np.asarray(locs[name]) if name in locs else None
@@ -435,23 +441,24 @@ def model_verdict(locs, meta: dict, pixel_nm=None, current: str = ""):
         px, py = (float(v) for v in np.broadcast_to(np.asarray(pixel_nm, float), 2))
         positions = (col("frame"), col("x_nm") / px, col("y_nm") / py)
     return check(meta, col("photons"), col("background"), col("sigma_nm") if meta.get("psf") else None,
-                 pixel_nm, shipped=offered, current=current, positions=positions)
+                 pixel_nm, shipped=offered, current=current, positions=positions, excess=excess)
 
 
-def range_warnings(locs, meta: dict, pixel_nm=None, current: str = "") -> list:
+def range_warnings(locs, meta: dict, pixel_nm=None, current: str = "", excess: float | None = None) -> list:
     """The fit's photons, background and widths against what the training drew, as sentences, with what to do
     about it (`model_verdict`)."""
     if not len(locs):
         return []
-    return model_verdict(locs, meta, pixel_nm, current).lines()
+    return model_verdict(locs, meta, pixel_nm, current, excess).lines()
 
 
-def frame_background_line(meta: dict, frame_photons) -> str:
+def frame_background_line(meta: dict, frame_photons, excess: float | None = None) -> str:
     """A sentence when the frame's median (photons a pixel) is outside the background the model was trained on
     by more than the network's cap (1.2): on frames of sparse molecules the median is the background, so this
-    says before any fit, and whatever the model finds, that it was trained for another background."""
-    from ..training.suited import trained_for
-    bg = trained_for(meta).get("background")
+    says before any fit, and whatever the model finds, that it was trained for another background -- in the
+    data's photons (``excess``, `suited.on_camera`)."""
+    from ..training.suited import on_camera, trained_for
+    bg = on_camera(trained_for(meta), excess).get("background")
     if not bg or frame_photons is None or not np.size(frame_photons):
         return ""
     level = float(np.median(frame_photons))
@@ -461,11 +468,11 @@ def frame_background_line(meta: dict, frame_photons) -> str:
     return ""
 
 
-def preview_verdict(meta: dict, table, frame_photons, verdict, settings) -> list:
+def preview_verdict(meta: dict, table, frame_photons, verdict, settings, excess: float | None = None) -> list:
     """The Preview's lines on the model: the frame's background (`frame_background_line`), then what its
     localizations say (``verdict``, the fitter's `DecodeFit._verdict`, when there is a table)."""
     out = []
-    line = frame_background_line(meta, frame_photons)
+    line = frame_background_line(meta, frame_photons, excess)
     if line:
         out.append(line)
     if verdict is not None and meta:
@@ -489,7 +496,8 @@ def last_verdict(ctx: Optional[Context], settings) -> list:
 class DecodeFit(_FitPlugin):
     description = "Deep-learning fitter for high densities (DECODE)."
     Settings = DecodeFitSettings
-    version = "3"            # 3: a Gaussian model's widths in the data's pixels (`gaussian_psf.as_widths`)
+    version = "4"            # 3: a Gaussian model's widths in the data's pixels (`gaussian_psf.as_widths`); 4: another
+    #                          camera's frames rescaled by the excess noise (`suited.noise_scale`)
     channel_part = "none"
     # a network: its table has a grid within the pixels for *after the fit* to equalise
     network = True
@@ -629,6 +637,7 @@ class DecodeFit(_FitPlugin):
 
     def provenance(self, camera, finder, model, settings, source) -> dict:
         from ..pipeline import _version
+        from ..training.suited import noise_scale
         meta = dict(model.metadata)
         return {"source": str(source) if source is not None else None, "camera": camera.to_dict(),
                 "decode": {"model": str(settings.model.path), "device": model.device,
@@ -636,6 +645,7 @@ class DecodeFit(_FitPlugin):
                                "transformation_used": model.transformation_used.tolist(),
                                "two_channel_calibration": str(model.cal_path)} if hasattr(model, "moved") else {}),
                            "threshold": model.raw_th, "frames_mirrored": model.frames_mirrored,
+                           "noise_scale": noise_scale(meta, camera.excess_noise),
                            "window": model.window, "calibration": meta.get("calibration_source"),
                            "model_metadata": meta},
                 "smappy_version": _version()}
@@ -673,7 +683,7 @@ class DecodeFit(_FitPlugin):
         from .. import shipped_models
         path = str(settings.model.path)
         current = path[len(shipped_models.TOKEN):] if shipped_models.is_shipped(path) else ""
-        return model_verdict(locs, meta, pixel, current)
+        return model_verdict(locs, meta, pixel, current, camera.excess_noise if camera is not None else None)
 
     # ---------------------------------------------------------- the form
     def describe(self, ctx: Optional[Context], settings) -> FormState:
@@ -790,7 +800,7 @@ class DecodeFit(_FitPlugin):
         # before the fit: is the model suited?  The frames' localizations against the training's ranges, and the
         # frame's median -- on sparse frames its background, whatever the model finds -- against its background
         said = preview_verdict(getattr(predictor, "metadata", None) or {}, table, photons,
-                               self._verdict if table is not None else None, settings)
+                               self._verdict if table is not None else None, settings, camera.excess_noise)
         if said:
             result.text += "\n" + "\n".join(said)
             result.data["model_check"] = said

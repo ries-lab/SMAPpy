@@ -57,6 +57,10 @@ def trained_for(path: Path) -> dict:
     out["track_outputs"] = sorted(k for k, v in track.items() if v and k != "sigma_floor_px") or None
     from smappy.training.predictors import fourpi, two_channel
     out["channels"] = 4 if fourpi(meta) else 2 if two_channel(meta) else 1
+    # the camera's excess noise it was trained with: the fitter reads its ranges in the data's photons, an
+    # sCMOS model's doubled on EMCCD data (`training.suited.on_camera`)
+    from smappy.training.suited import excess_noise
+    out["excess_noise"] = excess_noise(meta)
     # the widths in the training's pixels: what a model measures and what choosing between models compares, so
     # a camera of another pixel is another range in nm, not another model (`gaussian_psf.as_widths`)
     if out.get("widths_nm") and out.get("pixel_nm"):
