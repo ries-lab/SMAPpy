@@ -56,7 +56,7 @@ def draw(a):
 
 
 KEEP = ("jaccard", "recall", "precision", "rmse_lat_nm", "rmse_ax_nm", "crlb_width_lat", "pixel_ks_excess",
-        "pixel_mod", "molecules", "threshold")
+        "pixel_mod", "molecules", "threshold", "suited", "said", "found_photons", "found_background")
 
 
 #: a molecule counts (missed or found) from this share of its level's lower edge in the frame: the 100-photon rule
@@ -86,6 +86,15 @@ def evaluate(model_path, path, device, level):
              "err": np.c_[to(e["x_err"]) * pixel_nm[0], to(e["y_err"]) * pixel_nm[1], to(e["z_err_nm"])]}
     out = metrics.evaluate(truth, found, pixel_nm, photons_min=COUNT_FROM * level * (1 - SPREAD))
     out.update(molecules=len(truth["frame"]), threshold=p.threshold)
+    # what the fitter would say of the model on these data (`training.suited`, `fit_decode.model_verdict`): the
+    # check's thresholds against where the model's Jaccard falls behind its neighbours'
+    from smappy.calibrate.gaussian_psf import width_of
+    from smappy.training.model_file import read_metadata
+    from smappy.training.suited import check
+    meta = read_metadata(model_path)
+    sigma = width_of(to(e["z_nm"]), meta["psf"]) if meta.get("psf") else None
+    v = check(meta, to(e["photons"]), to(e["background"]), sigma, pixel_nm)
+    out.update(suited=v.suited, said=v.said, found_photons=v.data.photons, found_background=v.data.background)
     return out
 
 
