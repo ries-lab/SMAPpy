@@ -39,6 +39,10 @@ def make_app(argv=None):
     collect_on_gui_thread(app)
     install_icon(app)
     install_screen_fit(app)
+    # all of the computer, or a share that leaves an acquisition room
+    # (Preferences > General; the switch in the control window's status bar)
+    from .. import resources
+    resources.apply()
     # SMAPPY_DEBUG_FOCUS: who takes the keyboard, for a bug only a real
     # window system shows (`focus_log`)
     from .focus_log import install as install_focus_log

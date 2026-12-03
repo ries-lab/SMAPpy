@@ -163,6 +163,17 @@ class PluginPanel(QWidget):
         for column in rows.values():
             for row in column:
                 row.addStretch(1)
+        # the computer shared with an acquisition (`resources`), under a part's *more*:
+        # the switch alone, the profiles are Preferences'
+        self.share_switches = []
+        for part in plugin_cls.share_switch:
+            target = self._part_form(part)
+            if target is None or target.more_section is None:
+                continue
+            from .share_switch import ShareSwitch
+            switch = ShareSwitch()
+            target.more_section.content.layout().addRow(switch)
+            self.share_switches.append(switch)
         # a field that reads the session -- the layers editor offers its
         # columns and copies its layers -- is told which one
         for leaf in self.form.leaves():

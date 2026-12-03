@@ -125,6 +125,11 @@ class LiveSession:
         from .app import ControlWindow, RenderWindow
 
         app = make_app()
+        # driven by MicroClaw, the microscope is acquiring on this computer: its
+        # share, kept for whatever is fitted beside the acquisition afterwards
+        # (`resources`, the control window's *limit resources*)
+        from .share_switch import set_shared
+        set_shared(True)
         self.session = Session()
         from .identity import install_identity
         install_identity(app, self.session)

@@ -509,6 +509,13 @@ What a plugin gets wrong without it:
   (`clusters.py`), and `ctx.table(layer)` another layer's table.  Say on the
   plugin's page which table it reads.
 * `ctx.session` may be `None`: a script says `Context(locs=locs)`.
+* **How much of the computer a run may use is `smappy/resources.py`'s**: all
+  of it, or the *shared* profile that leaves an acquisition room (the
+  control window's *limit resources*).  Threads are `n_threads=0`
+  to the C++ (capped per module by `set_default_threads`) or
+  `resources.threads()` for a Python pool, never `os.cpu_count()`; memory
+  a run spends in proportion to the movie is checked against
+  `undo.memory()`, which is within the profile's limit.
 * `ctx.report` for progress, `ctx.warn` for what must not be missed (progress
   overwrites the one, not the other).
 * Return a **new** table in `Result.locs`, never edit `ctx.locs`, and return

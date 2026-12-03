@@ -14,6 +14,33 @@ import pytest
 
 from smappy.io.ndtiff import INDEX_NAME, SUMMARY_MARKER, SUMMARY_OFFSET
 
+
+@pytest.fixture(autouse=True)
+def all_of_the_computer_after():
+    """A live session shares the computer (`resources`) and keeps it for the next
+    start; the next test on this worker must not run shared, at low priority."""
+    from smappy import resources
+    before = resources._stored()
+    yield
+    resources._store(before)
+    resources.apply(resources.DEFAULTS[resources.FULL])
+
+
+@pytest.mark.slow
+def test_a_live_session_shares_the_computer_with_the_acquisition(tmp_path):
+    from smappy import resources
+    from smappy.gui.live_session import LiveSession, fit_settings
+    settings = fit_settings("Localize/Gaussian 2D", {"source.path": str(tmp_path / "none.tif")})
+    live = LiveSession("Localize/Gaussian 2D", settings)
+    try:
+        live.open()
+    except Exception:          # noqa: BLE001 -- no movie: only the switch is asked about
+        pass
+    assert resources.shared()
+    for window in (live.control, live.render):
+        if window is not None:
+            window.close()
+
 PLUGIN = "Localize/Gaussian 2D"
 
 

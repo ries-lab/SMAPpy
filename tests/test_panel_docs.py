@@ -21,7 +21,7 @@ PANELS = {"Panels/Render tab", "Panels/Regions tab", "Panels/ROI manager",
           "Panels/Camera editor", "Panels/Glossary", "Panels/Your own plugins",
           "Panels/Bead selector", "Panels/Microscope manager", "Panels/Assistant",
           "Panels/DECODE training", "Panels/Training hosts", "Panels/Usage log",
-          "Panels/Region results"}
+          "Panels/Region results", "Panels/Limit resources"}
 # pages beside the panels that belong to no widget, so name no controls
 WIDGETLESS = {"Panels/Glossary", "Panels/Your own plugins", "Panels/Bead average"}
 

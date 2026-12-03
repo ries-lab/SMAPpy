@@ -1254,6 +1254,10 @@ class Plugin:
     # `window_buttons` are: where the window belongs to one part, the DECODE
     # fitter's *PSF model* and its *Train a model...*.
     part_windows: Tuple[Tuple[str, str, str], ...] = ()
+    # The parts whose *more* holds the *limit resources* tick
+    # (`smappy.resources`): a setting of the computer, never of the plugin, shown
+    # where a long run is set up -- the fitters' *source*.  Not in the settings.
+    share_switch: Tuple[str, ...] = ()
 
     def __init_subclass__(cls, **kwargs):
         # At definition, not at the first run: a dropped-in plugin that does

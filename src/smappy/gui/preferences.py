@@ -1,6 +1,6 @@
 """Preferences: the folders scanned for plugins, light or dark,
 whether quitting asks about unsaved changes and whether startup looks for
-updates, the workstations DECODE trains on, and the usage log and where it
+updates, how much of the computer SMAPpy may use, the workstations DECODE trains on, and the usage log and where it
 is sent.
 
 Both are things the user names on purpose.  One plugin folder is scanned
@@ -134,6 +134,11 @@ class GeneralPage(QWidget):
         self.check_updates.setChecked(updates.automatic())
         self.check_updates.toggled.connect(updates.set_automatic)
         layout.addWidget(self.check_updates)
+        # the switch between all of the computer and a share for an acquisition,
+        # the profiles under *more* (`share_switch`, `resources`)
+        from .share_switch import ProfilesEditor
+        self.resources = ProfilesEditor()
+        layout.addWidget(self.resources)
         # pip cannot make it (`gui.desktop_icon`): here for whoever said no at
         # the first start, or lost it
         row = QHBoxLayout()

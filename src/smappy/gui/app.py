@@ -302,6 +302,10 @@ class ControlWindow(QMainWindow):
         from .activity import ActivityIndicator
         self.activity_indicator = ActivityIndicator(self)
         self.statusBar().addPermanentWidget(self.activity_indicator)
+        # all of the computer, or a share that leaves an acquisition room (`resources`)
+        from .share_switch import ShareSwitch
+        self.share_switch = ShareSwitch(self)
+        self.statusBar().addPermanentWidget(self.share_switch)
 
         menu = _add_menu(self.menuBar(), "File", self)
         # one Open for tables, images and stacks, sorted as a drop is; whether
