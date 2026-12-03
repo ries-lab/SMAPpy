@@ -81,7 +81,44 @@ rule of `metrics.evaluate` made relative to the level, since it would leave the 
 
 ## 5. Results
 
-To come.
+### 5.1 The camera: train on the EMCCD (GS4 and GS4E, 2026-12-03)
+
+Jaccard of the two GS4 models on both grids, background 2 % / 10 % of the photons, 15 molecules a
+40 x 40 pixels:
+
+| photons | sCMOS data: GS4 | GS4E | EMCCD data: GS4 | GS4E |
+|---|---|---|---|---|
+| 1 000 | 0.97 / 0.95 | 0.96 / 0.94 | 0.94 / 0.77 | 0.96 / 0.92 |
+| 3 000 | 0.99 / 0.97 | 0.99 / 0.98 | 0.86 / 0.68 | 0.98 / 0.95 |
+| 5 000 | 0.99 / 0.97 | 0.99 / 0.99 | 0.82 / 0.65 | 0.98 / 0.96 |
+| 8 500 | 0.98 / 0.95 | 0.99 / 0.98 | 0.77 / 0.59 | 0.97 / 0.94 |
+
+The EMCCD model loses nothing on sCMOS data within its range, and the sCMOS model loses up to a third
+of the molecules on EMCCD data: it was never shown the excess noise of the gain register (twice the
+variance), takes its fluctuations for molecules and misses dim ones.  Below the range the EMCCD
+model is a little worse on sCMOS data (0.53 against 0.61 at 200 photons, 10 % background), where a
+dimmer tier takes over anyway.  So the tiers are trained on the EMCCD (`GS<k>E`); GS1 is trained both
+ways, since a dim tier is where the camera's noise counts most, before the sCMOS twins are dropped.
+
+### 5.2 Where a tier stops (GS2, GS4; the others to come)
+
+A tier fails far more steeply above its top than below its bottom.  Below, it misses the dimmest
+molecules gradually: GS4 (1 000 -- 8 000) still finds 0.93 at 600 photons and 0.82 at 350 (2 %
+background, 15 molecules), where GS2 finds 0.93 and 0.89.  Above, it splits each spot into several
+localizations within a pixel of each other: GS4 falls from 0.98 at 8 500 to 0.61 at 14 000, GS2
+(150 -- 1 200) from 0.95 at 1 000 to 0.80 at 1 700 and 0.45 at 3 000, its recall staying 1 and its
+precision falling.  The photons it reports do not show it -- they stay below its top -- which is why
+the fitter's check counts close pairs instead (5.3).
+
+### 5.3 The fitter's check against the grid
+
+`training/suited.py` was run on every model and set.  Split spots (more than 10 % of the
+localizations with another within a pixel in the same frame, and more than 0.35 times as many within
+a pixel as 2 -- 3 pixels away) or a background above the training's flag every set 1.4 times or more
+above a model's top, on both grids, but one GS2 set on the EMCCD grid, and no set within a model's
+range; where the background piles at the cap, only brighter tiers are offered: there a model has at most 0.07 and 0.25.  The "dimmer" rule (the photons' median below
+the range's bottom) fires at 1 000 photons on GS4, where it still finds 0.97 -- too early; it is set
+from the crossovers with GS3 once that is scored.
 
 ## References
 
