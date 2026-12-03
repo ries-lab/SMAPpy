@@ -262,11 +262,13 @@ pixels are compared with what the training drew:
   photons (for DECODE's own models, its mean plus three spreads), or with a
   background above its range, or a background whose median is above or
   below it;
-* the photons' median below the bottom of the training's range: on data the
-  model was trained for the median is about 2.4 times the bottom (a blink's
-  first and last frames are partly lit, and 23 % of the molecules on are below
-  the bottom), so a median below it says the data are much dimmer and dim
-  molecules are missed;
+* the photons' median below 0.8 times the bottom of the training's range: on
+  data the model was trained for the median is about 2.4 times the bottom (a
+  blink's first and last frames are partly lit, and 23 % of the molecules on
+  are below the bottom), so a median that low says the data are much dimmer
+  and dim molecules are missed.  On simulated data a dimmer model found 15 --
+  35 % more molecules there, and hardly any more where the median was between
+  0.8 and 1 times the bottom;
 * more than 10 % of the spots narrower or wider than the widths it was trained
   on, in pixels;
 * spots split: a model on spots brighter than its training does not report

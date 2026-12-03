@@ -48,6 +48,15 @@ def test_palm_data_on_a_dstorm_model_are_dimmer_and_the_palm_tier_is_offered():
     assert "shipped: GS2" in v.lines()[-1]
 
 
+def test_a_median_just_below_the_bottom_is_not_called_dimmer():
+    # on the grid GS4 still found 0.97 where its found median was 0.8 - 0.9 of its bottom: no dimmer tier did better
+    rng = np.random.default_rng(7)
+    cols = _found(rng, 3000, (500, 1700), (20, 60), (100, 180))
+    v = _verdict(cols)
+    assert suited.DIMMER * 1000 < v.data.photons[1] < 1000
+    assert not any("dimmer" in s for s in v.said)
+
+
 def test_data_brighter_than_the_training_pile_at_its_cap_and_are_warned_about():
     rng = np.random.default_rng(3)
     cols = _found(rng, 2000, (1000, 8000), (20, 500), (100, 200))

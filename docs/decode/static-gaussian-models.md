@@ -116,9 +116,21 @@ the fitter's check counts close pairs instead (5.3).
 localizations with another within a pixel in the same frame, and more than 0.35 times as many within
 a pixel as 2 -- 3 pixels away) or a background above the training's flag every set 1.4 times or more
 above a model's top, on both grids, but one GS2 set on the EMCCD grid, and no set within a model's
-range; where the background piles at the cap, only brighter tiers are offered: there a model has at most 0.07 and 0.25.  The "dimmer" rule (the photons' median below
-the range's bottom) fires at 1 000 photons on GS4, where it still finds 0.97 -- too early; it is set
-from the crossovers with GS3 once that is scored.
+range; where the background piles at the cap, only brighter tiers are offered: there a model has at most 0.07 and 0.25.  The "dimmer" rule, the photons' median below
+the range's bottom, fired at 1 000 photons on GS4, where it still found 0.97, and at 3 000 on GS5
+(0.98): too early.  Against the best dimmer model on the sCMOS grid (GS1, GS2, GS4, GS5), by the found
+median over the model's bottom:
+
+| median / bottom | a dimmer model's gain in Jaccard |
+| --- | --- |
+| below 0.5 | 0.02 -- 0.65 (GS4 at 70 -- 350 photons, GS5 at 120 -- 1 000) |
+| 0.5 -- 0.8 | 0 -- 0.07 (GS4 at 600, GS5 at 1 700), but 0.15 -- 0.35 for GS2 at 40 -- 70 (0.66 -- 0.81) |
+| 0.8 -- 1.0 | -0.02 -- 0.05 (GS4 at 1 000, GS5 at 3 000), 0.04 -- 0.09 for GS2 at 120 |
+| above 1.0 | none (at most 0.04) |
+
+A model's found median floors near 0.7 of its bottom (GS2 at 40 photons: 0.66), since it finds only
+the brightest of molecules it cannot see, so the cut has to sit above that floor: `DIMMER` = 0.8.  It
+is checked again with GS3E between GS2 and GS4.
 
 ## References
 

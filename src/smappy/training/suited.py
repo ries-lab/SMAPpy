@@ -15,7 +15,7 @@ within a pixel than chance (it resolves no pair that close), 1 - 4 %; on spots b
 from looking alike (docs/decode/static-gaussian-models.md).  On data the model was
 trained for, the in-frame photons of the molecules on have their median at about 2.4 times the range's
 bottom (a blink's first and last frames are partly lit) and 23 % of them below it: so the bottom is said to be
-missed only when the median is below it (docs/decode/static-gaussian-models.md).
+missed only when the median is well below it, `DIMMER` (docs/decode/static-gaussian-models.md).
 
 The judge reads the same few numbers from the model's file (`trained_for`, as `scripts/publish_model.py` lists
 them for a shipped model) and from the table (`data_ranges`); `judge` says what is wrong, `better_shipped`
@@ -37,6 +37,11 @@ WIDTHS_OUTSIDE = 0.10
 SLACK = 1.03
 #: fewer localizations than this say nothing either way
 MIN_LOCS = 20
+#: the data are dimmer than the training when the photons' median is below this share of its range's bottom.
+#: On the static grid a dimmer tier found 0.15 - 0.35 more (Jaccard) once the median was below 0.8 times the
+#: bottom, and between 0.8 and 1 at most 0.05 more and often less: GS4 at 1 000 photons (median 0.8 - 0.9 of
+#: its bottom) still found 0.97, GS5 at 3 000 (0.9 - 1.0) 0.98 (docs/decode/static-gaussian-models.md)
+DIMMER = 0.8
 #: the ranges a training for the data is suggested: photons from half the 10th percentile to twice the
 #: 90th, background from half the 5th to twice the 95th (rather broader than too narrow, Jonas 2026-12-02)
 PHOTONS_WIDEN, BACKGROUND_WIDEN = 2.0, 2.0
@@ -183,7 +188,7 @@ def judge(model: dict, data: DataRanges) -> list:
             said.append(f"{s['photons_above']:.0%} of the localizations have more photons than the training drew "
                         f"({ph[1]:,.0f}, {model.get('photons_top', 'the top of its range')}): their photons and "
                         f"positions are extrapolated")
-        elif data.photons[1] < ph[0]:
+        elif data.photons[1] < DIMMER * ph[0]:
             said.append(f"the data are dimmer than the model was trained for: half the localizations have fewer "
                         f"than {data.photons[1]:,.0f} photons a frame, the training drew {ph[0]:,.0f} to "
                         f"{ph[1]:,.0f} -- dim molecules are missed")
