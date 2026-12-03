@@ -23,6 +23,11 @@ the bead's size, and the stack's direction (``--flip``: the piezo moves the samp
 and ellipticity: the input's polarisation is not known), the bead's xyz, its photons with a smooth bleaching curve
 (``--bleach-order``, the counts fall 4.4x over the stack) and one background.  The first scan column is masked
 (the flyback's).  Poisson likelihood by L-BFGS through autograd, as `confocal_bead.py`.
+
+``--line-background`` (2026-12-03, a Gaussian scan with an open pinhole and ~1500 counts of background that
+jumps between scan lines): a background per plane and line and a slope along x per plane, added to the beam's
+image, the turnaround columns at both ends masked.  How to run and judge these fits for every pattern:
+`.claude/skills/scanned-beads/SKILL.md`.
 """
 from __future__ import annotations
 
@@ -236,6 +241,20 @@ def half_deviance_offset(n, keep):
     return float(np.where(n > 0, n - n * np.log(np.where(n > 0, n, 1.0)), 0.0).sum())
 
 
+def with_lines(fm):
+    """The forward model with the background map ``line.background`` (K, Y, X) added, where the parameters hold
+    one (`--line-background`): the beam's image is fitted with a negligible background of its own."""
+    def out(q, batch):
+        mu = fm(q, batch)
+        return mu + q["line.background"][None, None] if "line.background" in q else mu
+    return out
+
+
+def background_of(p):
+    """What the centroids take off: the line background's map, or the one background."""
+    return p["line.background"].detach().numpy() if "line.background" in p else float(p["emitter.background"])
+
+
 def fit(args, stack, seed):
     from uipsf import Batch
     from uipsf.model.pupil import GRID_MARGIN
@@ -244,8 +263,12 @@ def fit(args, stack, seed):
     keep = np.ones(stack.shape, bool)
     keep[..., :, 0] = False                         # the flyback's column
     keep[..., 0, :] = False                         # and the first line, dark in every plane
+    if args.line_background:                        # the turnarounds, both ends of every line
+        keep[..., :, :2] = False
+        keep[..., :, -2:] = False
     batch = Batch(data=torch.tensor(stack)[None, None], z_nm=z, mask=torch.tensor(keep)[None, None])
     psf, fm, base = build(args, batch, mode_list)
+    fm = with_lines(fm)
     na_lo, na_hi = 0.5, args.na * GRID_MARGIN
     rng = np.random.default_rng(seed)
     K, Y, X = stack.shape
@@ -254,6 +277,12 @@ def fit(args, stack, seed):
     w = np.clip(stack.sum(0) - K * b0, 0, None)                 # the stack's centroid: a lobed beam's peak is a lobe
     yy, xx = np.mgrid[:Y, :X]
     xy0 = [((w * xx).sum() / w.sum() - (X - 1) / 2) * step[0], ((w * yy).sum() / w.sum() - (Y - 1) / 2) * step[1]]
+    if args.line_background:                     # each line's median off, the turnarounds out: the brightest point
+        from scipy.ndimage import gaussian_filter
+        flat = stack[:, :, 3:-3] - np.median(stack[:, :, 3:-3], axis=2, keepdims=True)
+        sm = gaussian_filter(flat.astype(float), (1, 2, 2))
+        k0, y0, x0 = np.unravel_index(np.argmax(sm), sm.shape)
+        xy0 = [(x0 + 3 - (X - 1) / 2) * step[0], (y0 - (Y - 1) / 2) * step[1]]
     v = {"phase": torch.tensor(np.zeros(len(mode_list)) if seed == 0 else rng.normal(0, 0.3, len(mode_list))),
          "na": torch.tensor(float(np.log((args.na_start - na_lo) / (na_hi - args.na_start)))),
          "angle": torch.tensor(float(np.radians(args.angle_start))), "ellipticity": torch.tensor(0.0),
@@ -261,6 +290,11 @@ def fit(args, stack, seed):
          "lnN": torch.tensor(np.log(stack[K // 2].sum() * 3.0)) + (torch.zeros(K) if args.per_plane else 0),
          "bleach": torch.zeros(0 if args.per_plane else args.bleach_order),
          "lnb": torch.tensor(np.log(b0))}
+    xn = torch.tensor(np.linspace(-1, 1, X))
+    if args.line_background:                     # a background per plane and line, a slope along x per plane
+        v["B"] = torch.tensor(np.median(stack, axis=2).astype(float))
+        v["gx"] = torch.zeros(K)
+        v["lnb"] = torch.tensor(np.log(1e-3))
     if args.fill == "gauss":
         v["lnfill"] = torch.tensor(np.log(1.0 if seed == 0 else rng.uniform(0.5, 2.0)))
         v["centre"] = torch.zeros(2)
@@ -295,6 +329,8 @@ def fit(args, stack, seed):
             v[name].data.view(-1)[i] = val
     if args.na_fixed:
         held["na"] = [(0, float(v["na"]))]
+    if args.line_background:
+        held["lnb"] = [(0, float(v["lnb"]))]
     if args.polarisation == "linear":            # χ = 0: a linear polarisation, its angle learnt
         held["ellipticity"] = [(0, 0.0)]
     for name, t in v.items():
@@ -332,6 +368,8 @@ def fit(args, stack, seed):
             out["mask.radius"] = 0.2 + 0.78 * torch.sigmoid(v["m_radius"])
         if "m_lnbalance" in v:
             out["mask.balance"] = v["m_lnbalance"].exp()
+        if "B" in v:
+            out["line.background"] = v["B"][:, :, None] + v["gx"][:, None, None] * xn
         return out
 
     m = torch.tensor(keep)
@@ -392,7 +430,7 @@ def tilts(fm, batch, p, stack, keep, mode_list, step):
     """The core's tilt (the report's), the whole field's, and what `tilt_figure` draws."""
     slopes, (z, curves) = tilt(fm, batch, p, stack, keep, mode_list, step, reach_nm=800.0, core_nm=500.0)
     w_slopes, (_, w_curves) = tilt(fm, batch, p, stack, keep, mode_list, step)
-    err = centroid_errors(stack.astype(float), float(p["emitter.background"]), step)
+    err = centroid_errors(stack.astype(float), background_of(p), step)
     return slopes, w_slopes, (slopes, z, curves, err, dict(w_curves, slopes=w_slopes))
 
 
@@ -432,7 +470,7 @@ def tilt(fm, batch, p, stack, keep, mode_list, step, reach_nm=1000.0, core_nm=No
     off-centre iris sends the light in at an angle, which tilts the whole focal cone; coma tilts it too, through the
     asymmetric focus and defocus together.  The slopes are straight lines through the planes within ``reach_nm``
     of the stage's zero, where the light stays in the scan field: nm sideways per µm of z."""
-    b = float(p["emitter.background"])
+    b = background_of(p)
     variants = {"data": None, "model": {}}
     if "iris.centre" in p:
         if "mask.centre" in p:           # the beam is the SLM pattern's axis: move iris and pattern together
@@ -503,6 +541,8 @@ def correlations(v, nll, mode_list, held, h=1e-4):
     leaves the correlations."""
     names, coords = [], []
     for name, t in v.items():
+        if name in ("B", "gx"):                  # the line background: thousands of nuisances, held here
+            continue
         for i in range(t.numel()):
             if any(i == j for j, _ in held.get(name, [])):
                 continue
@@ -530,7 +570,10 @@ def correlations(v, nll, mode_list, held, h=1e-4):
         flat[i] += h
         H[k] = (gp - gm) / (2 * h)
     H = (H + H.T) / 2
-    C = torch.linalg.inv(H)
+    flat_dirs = [names[k] for k in range(len(names)) if abs(float(H[k, k])) < 1e-12]
+    if flat_dirs:                                # a coordinate the likelihood does not see: say so, invert the rest
+        print(json.dumps({"no curvature": flat_dirs}), flush=True)
+    C = torch.linalg.pinv(H)
     sd = torch.sqrt(torch.clamp(torch.diag(C), min=0))
     R = C / torch.outer(sd, sd)
     shared = [k for k, nm in enumerate(names) if not nm.startswith("lnN")]
@@ -701,8 +744,12 @@ def redraw_tilt(args, stack):
     keep = np.ones(stack.shape, bool)
     batch = Batch(data=torch.tensor(stack)[None, None], z_nm=z, mask=torch.tensor(keep)[None, None])
     psf, fm, _base = build(args, batch, modes(args.modes))
+    fm = with_lines(fm)
     p = torch.load(os.path.join(args.figures, f"{args.tag}_params.pt"))
     step = [h * args.scale for h in STEP_NM]
+    if args.line_background:
+        keep[..., :, 0] = keep[..., 0, :] = False
+        keep[..., :, :2] = keep[..., :, -2:] = False
     slopes, w_slopes, curves = tilts(fm, batch, p, stack, keep, modes(args.modes), step)
     err = curves[3]
     with torch.no_grad():
@@ -772,6 +819,8 @@ def main():
     ap.add_argument("--per-plane", action="store_true", help="a free photon count per plane (`PerObservation`)")
     ap.add_argument("--grid", type=int, default=64)
     ap.add_argument("--iters", type=int, default=300)
+    ap.add_argument("--line-background", action="store_true",
+                    help="a background per plane and scan line and a slope along x per plane, the turnarounds masked")
     ap.add_argument("--rounds", type=int, default=2)
     ap.add_argument("--starts", type=int, default=1)
     ap.add_argument("--out", default=None)

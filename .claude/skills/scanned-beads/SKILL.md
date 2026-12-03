@@ -1,0 +1,161 @@
+---
+name: scanned-beads
+description: Analyse bead z stacks from a scanning (confocal) microscope -- the PhaseFLUX confocal above all -- with uipsf's scanned-beam model, write one PDF report per scan and compare scans. Gives the instrument's constants, the file format, the commands per pattern (Gaussian, top-hat, half-moon), the pitfalls and how to read the results. Use when asked to fit, analyse, characterise or align from a bead scan, a confocal z stack, a PhaseFLUX file, a top-hat or half-moon pattern, or to make or update the scanned-PSF reports.
+---
+
+# Bead z stacks on a scanning microscope
+
+What this is for: **characterising and aligning the excitation beam** -- its NA, where it enters the objective,
+the SLM pattern's position, step and size, the aberrations, the detector's offset -- from one fluorescent bead
+scanned in 3-D.  Not localisation.  The physics and the decisions behind the model are
+`docs/uipsf/scanned-psfs.md` (§8a: these data; §3-5: the model); this file is the practical part.  It was
+written on 2026-12-03 from four scans; check what you rely on against the scripts (the code wins) and correct
+this file when it is wrong.
+
+## The scripts (`benchmarks/uipsf/real/`)
+
+| script | does |
+| --- | --- |
+| `confocal_gauss_stack.py` | the fit: one stack, one result line (JSON) to `--out`, figures and the parameters (`<tag>_params.pt`) to `--figures` |
+| `confocal_report.py REPORT_DIR` | one PDF per entry of `REPORT_DIR/observations.json`, from `fits.jsonl` and `figures/` |
+| `confocal_aberrations.py REPORT_DIR PSF_DIR` | every fit's phase on common pupil discs (`SCANS` lists the scans), `aberrations.json` and a figure |
+| `tophat_iris_study.py` | simulation: the top-hat's zero against the iris's distance from the SLM |
+| `confocal_beam_path.py OUT.png` | the unfolded beam path with its magnifications |
+
+They need the repository installed (`pip install -e .[uipsf]`: torch, tifffile).  Run them from the
+repository's root, under **bash**, not zsh: zsh does not split `$OPTS`, and every flag then arrives as one
+argument (`bash <<'EOF' ... EOF`).  A fit takes 2-8 minutes on a laptop CPU; run it `nice`, in the
+background, one at a time.
+
+## The instrument (PhaseFLUX confocal, Ries lab)
+
+Excitation, 640 nm: laser - motorised iris Ø 1.1 mm, **40-50 mm before the SLM** in the collimated beam -
+SLM (Kopin) - f250 - f500 - scanner (galvos) - scan lens f100 - tube lens f200 - objective f1.8, NA 1.45 oil.
+A mirror can bypass the SLM (a Gaussian beam); **its position is in no file** -- the SLM's label stays at the
+last pattern -- so take it from the file name ("Bypass", "gauss") or ask.
+
+Detection: objective - tube lens - scan lens - scanner, dichroic - f75 - pinhole - f100 - f30 - APD Ø 180 µm.
+
+| from | to | magnification | so |
+| --- | --- | --- | --- |
+| SLM | back focal plane | ×4 (500/250 · 200/100) | 1 NA unit = 0.45 mm at the SLM; the back aperture's radius 2.61 mm (1.8 × 1.45) |
+| SLM | scanner plane | ×2 | |
+| sample | pinhole | ×83.3 (200/1.8 · 75/100) | a 200 µm pinhole is 2.4 µm in the sample; 2 mm is 24 µm (open) |
+| sample | APD | ×25 (× 30/100) | the APD's 180 µm is 7.2 µm in the sample |
+
+Pupil coordinates in the fits are **objective pupil radii** (1 = NA 1.45).  To report alignment: × 2610 µm at
+the back aperture, ÷ 4 at the SLM.
+
+**What the files record** (Micro-Manager TIFF written by "PhaseFLUX"; per frame `MicroManagerMetadata`):
+the scan step and range in volts (`Confocal-StepX/Y`, `Confocal-RangeX/Y`), dwell and settling time, each
+plane's stage z (`Event` → `z_pos`, µm; also `z-step_um` and OME `PhysicalSizeZ`), the SLM's state and label
+(`KopinSLM-Active`, `KopinSLM-Label`: `1Dx` half-moon, `1Dz29px` top-hat, `Black`), the lasers' levels
+(`iChrome-MLE-TCP-Laser n: 3. Level %`), the XY stage position.  `PixelSizeUm` is 0.  `Confocal-Simulation`
+is a device setting present in real scans: ignore it.
+
+**What they do not record**, taken from `PSF/20261127_meta.txt` in the data folder and the user:
+- the scanner's calibration, **1324 (x) / 1907 (y) nm per V** (`NM_PER_V` in the fit script);
+- the pinhole: **200 µm on 2026-11-27** (the SLM scans), **2 mm (open) on 2026-12-02 and 2026-12-03**;
+- the iris: 1.1 mm; the objective, NA 1.45 oil; the bypass mirror's position.
+
+Data: `~/Library/Mobile Documents/com~apple~CloudDocs/Vienna/Data/Phaseflux/` (iCloud; the older scans in
+`PSF/`).  Never copy data into the repository.
+
+**Reading**: the fit script reads through SMAPpy's `open_stack` -- tifffile's own Micro-Manager reader
+follows a broken index map in these files ("MMStack is missing 1 pages") and can return planes with the
+frames' JSON in their first rows.  The warning itself is harmless when the planes are read by SMAPpy.
+
+## Fitting
+
+The model: uipsf's `ScannedBeamPSF` -- a vectorial beam focused through `MinimalPupil` (Zernike phase, Noll
+5-11, shared by excitation and detection), an iris setting the excitation NA (learnt), the iris's **Fresnel
+shadow** from its distance before the SLM, a Gaussian fill, an elliptical polarisation, the SLM pattern, a
+50 nm bead, the APD as an effective disc, a free photon count per plane, Poisson likelihood, L-BFGS.
+
+Always (every pattern):
+
+    --per-plane --iris --fill gauss --apd-um 90 --pinhole-mag 25 --iris-z-mm 45 --correlations \
+    --fig-dpi 150 --figures REPORT_DIR/figures --out REPORT_DIR/fits.jsonl --tag TAG
+
+Per pattern:
+
+| pattern | add | start |
+| --- | --- | --- |
+| Gaussian (SLM bypassed) | nothing | `--na-start 1.0` (it learns ~0.95) |
+| top-hat (`1Dz..`, z donut) | `--mask top-hat --mask-radius 0.7` | `--na-start 1.2` |
+| half-moon (`1Dx`, x donut) | `--mask half-moon --polarisation linear --hold m_centre:0=0` | `--na-start 1.2` |
+
+Situational:
+- `--line-background`: a background per plane and scan line plus a slope along x per plane, both turnaround
+  columns masked.  **Use it when the planes show horizontal stripes or a background that changes between
+  planes** (look first: `--figures` of a plain fit, or the raw planes).  Without it such a stack fails
+  silently-badly: the bead runs off (z of microns), photons per plane explode, ½ deviance per position is
+  tens.  The 2026-12-03 Gaussian scan needed it (background ~1500 counts, line to line 35× Poisson).
+- `--apd-um`: what the detector is in the sample is `apd_um / pinhole_mag`.  90 at ×25 (3.6 µm) fitted
+  the open-pinhole Gaussian best (profiled 30-180); why not the nominal 180 is open.  **With the 200 µm pinhole
+  the pinhole (2.4 µm) is smaller**: model it as `--apd-um 200 --pinhole-mag 83.3`.  The 2026-11-27 scans
+  were fitted at 3.6 µm, which should be checked.
+- `--correlations`: the Hessian's errors and correlations; costs a gradient pair per free coordinate (the
+  line background is left out of it).
+- `--starts N`: more random starts (phase, fill); use 2-3 when a fit looks odd.
+- `--redraw-pupil`, `--redraw-tilt` (with the fit's own options and `--figures`, `--tag`): redraw from
+  `<tag>_params.pt` without fitting (`--redraw-tilt` redraws planes, side views and tilt).
+
+## Judging a fit
+
+Read the result line (`fits.jsonl`, the last line for the file):
+
+- `half_deviance / pixels` -- ½ deviance per scan position.  ~0.7-1 is the noise; 1-4 good (bright scans show
+  the model's small misses); **tens means the fit failed** -- look at the planes.
+- `xyz` -- the bead within the scanned field and |z| well under the stack's range.  A bead at the edge or at
+  z of microns is a failed start or an unmodelled background.
+- `photons` per plane -- smooth, rising to the focus; jumps of orders of magnitude mean failure.
+- `na` -- Gaussian ~0.95, top-hats ~1.20-1.21 (the iris; 1.22 expected), half-moon 1.10 (dim, less sure).
+- `iris_centre` (pupil radii) -- the beam's entry into the objective: about (−0.04, +0.07); 0.17-0.22 mm at
+  the back aperture, in y.  Values of 0.3 or more are suspect.
+- `mask_params` -- top-hat: radius ~0.575 objective pupil radii (0.69 of the lit radius; design 0.71),
+  `alpha` (step / π) 1.15-1.18; half-moon: step 0.94 π, rotation ~0.
+- `lit` -- the aberration over the lit disc only (tilt, defocus and the iris's shadow removed): RMS waves,
+  Strehl, modes.  **Compare aberrations between scans only on a common disc** (`confocal_aberrations.py`):
+  outside its lit disc a fit's coefficients are unconstrained (the raw `phase` disagrees by factors).
+- `tilt` -- nm of sideways focus shift per µm of z, from the beam's core (within 0.5 µm, over ±0.8 µm):
+  data / model / model with the beam on axis.  Data and model agree within ~5 nm/µm on a good fit; the beam on
+  axis removes most of it.  `tilt_whole` is the whole field's centre, pulled by the out-of-focus halo at the
+  field's edge: not the tilt.
+- `std` and `correlations` -- Poisson errors, a lower bound: the data are ~2× noisier than Poisson.
+
+Then look at the figures: `<tag>_planes.png` (data, model, residual per plane), `<tag>_sections.png` (xz, yz),
+`<tag>_tilt.png`, `<tag>_pupil.png`.  Residual structure that repeats across planes is something the model
+misses; stripes along lines are background.
+
+## The report
+
+`REPORT_DIR` (e.g. `reports/scanned_psf_2026-12/`, not in git) holds `fits.jsonl`, `figures/` and
+`observations.json`: per tag `file` (the TIFF's name, matching the result line), `title`, `about` (one line:
+planes, pattern, wavelength, pinhole, iris, date), 4-5 `observations` (short; numbers from the fit, each
+claim checked against the result line), `model` (one line), `figures` captions for `planes`, `tilt`,
+`pupil`.  Copy an existing entry's captions.  `python3 benchmarks/uipsf/real/confocal_report.py REPORT_DIR`
+writes `<tag>.pdf` for every entry: page 1 summary and key numbers, the pupil map (µm at the back aperture and
+the SLM), planes with side views, tilt, pupil.  Render a page or two to PNG (`fitz`, 60-70 dpi) and look
+before sending.  Keep it concise: the essentials, not every parameter.
+
+## What is known (2026-12-03)
+
+- The focus tilts in y because the beam enters the objective 0.17-0.22 mm off axis; not coma.
+- The iris acts through its Fresnel shadow at +45 mm (−45 or a hard disc fit clearly worse); its phase is
+  0.015 waves, mostly defocus -- left out it would be read as aberration.
+- The top-hat's step is above π on both beads (1.15-1.18 π): the SLM's phase calibration at 640 nm.
+- Top-hat and iris are co-centred within 0.03 pupil radii.
+- SLM scans agree among themselves in aberrations (astig 0 −4 nm, coma y +3-4 nm on the Gaussian's disc);
+  the bypass Gaussian differs (coma y +12, coma x −7, astig 45 +6).  Coma y's difference fits a different
+  spherical (+35-46 nm) about the objective's axis seen by the off-centre beam; astig 45 and part of coma x
+  are the path's own.
+- Open: the APD's effective 3.6 µm; patx's NA 1.10; patx's x tilt; the halo at the field's edge; the 27 Nov
+  scans' detector (200 µm pinhole).
+
+## Working habits
+
+- One fit at a time, `nice`, in the background; leave the machine room to work.
+- Write what a new scan says into `observations.json` and, when it changes what is known, into
+  `docs/uipsf/scanned-psfs.md` §8a and the list above.
+- Changes to the scripts: keep `ruff check` clean, commit by name, never data or PDFs.
