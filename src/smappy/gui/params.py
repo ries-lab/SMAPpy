@@ -1689,6 +1689,8 @@ class SettingsForm(QWidget):
         session decides (`Plugin.describe`).  Unknown names are ignored, as
         for hints."""
         for path, choices in lists.items():
+            if path in self.key_fields:              # its copy at the top offers them too, as for hints
+                self.key_fields[path].set_choices(choices)
             if self._routed("set_choices", path, choices):
                 continue
             target = self
