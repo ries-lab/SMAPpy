@@ -45,6 +45,8 @@ def main(argv=None) -> int:
     utf8_streams(sys.stdout, sys.stderr)
     import matplotlib
     matplotlib.use("Agg")          # no window, ever: this runs as a subprocess
+    from .. import resources
+    resources.apply()              # the machine's profile: shared with an acquisition or not
     from . import command_name
     p = argparse.ArgumentParser(prog=command_name("smappy-batch"), description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)

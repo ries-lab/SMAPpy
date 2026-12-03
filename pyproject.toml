@@ -40,6 +40,9 @@ dependencies = [
     "tifffile>=2022.7.28",
     "h5py>=3.10",
     "pyyaml>=6.0.1",    # camera configs: CameraMetadata.from_yaml
+    # BLAS's threads capped at run time when the computer is shared with an
+    # acquisition (`smappy.resources`); pure Python, 20 kB
+    "threadpoolctl>=3.1",
     # The GUI is how smappy is used, so it installs by default: `pip install
     # smappy-smlm` has to be the whole story, and an extra is opt-in by
     # definition -- there is no "on unless excluded" in the metadata, and uv

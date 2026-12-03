@@ -1323,7 +1323,8 @@ def render_voronoi(locs: Localizations, fov: FieldOfView, settings: "RenderSetti
             row, col = np.divmod(chunk, fov.nx)
             centres = np.column_stack([fov.x0 + (col + 0.5) * fov.pixelsize,
                                        fov.y0 + (row + 0.5) * fov.pixelsize])
-            _, site = tree.query(centres, workers=n_threads if n_threads > 0 else -1)
+            from .resources import threads as allowed
+            _, site = tree.query(centres, workers=n_threads if n_threads > 0 else allowed())
             rho = cells.density[site]
             # a centre in a small cell is already counted, an open one is empty
             use = np.isfinite(rho) & ~small[site]

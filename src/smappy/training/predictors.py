@@ -62,8 +62,14 @@ def load(path, device=None, *, frames_mirrored: bool = False, threshold: float |
     the model's own); ``batch``: frames through the network at once, 0 as many as memory allows;
     ``corner`` (x, y): the frames' corner on the chip, the camera ROI's offset, which a field-dependent
     model's maps are made from (`netfit.field`)."""
+    from ..resources import limit_torch
     from . import model_file
     meta = model_file.read_metadata(Path(path))
+    try:
+        import torch  # noqa: F401 -- loaded now so its threads are capped before the first frame
+    except ImportError:
+        pass
+    limit_torch()
     method = meta.get("method")
     if method == DECODE:
         from decode_smlm.predict import RAW_TH, load_predictor

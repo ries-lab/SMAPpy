@@ -322,6 +322,36 @@ class FitTracks(_FitPlugin):
     def model(self, settings, camera):
         return settings.model.model()
 
+    #: bytes a pixel of the movie costs at the engine's peak (`TrackEngine.end`): the frames as
+    #: read and joined (2 x 2), as photons (4), each half's static and dynamic layer (2 x 4)
+    BYTES_PER_PIXEL = 16
+
+    def preflight(self, ctx: Context, settings):
+        """The camera question first; then, since the whole movie is held at once, whether it
+        fits in the memory there is -- within the limit when the computer is shared with an
+        acquisition (`smappy.resources`) -- rather than swapping the acquisition out."""
+        asked = super().preflight(ctx, settings)
+        if asked is not None:
+            return asked
+        try:
+            from ..import_columns import gigabytes
+            from ..undo import memory
+            from .fit import _open
+            source = _open(settings.source, watch=False)
+            src = settings.source
+            stop = min(src.stop, source.n_frames) if src.stop else source.n_frames
+            need = (max(stop - src.start, 0) * int(np.prod(source.shape))
+                    * self.BYTES_PER_PIXEL)
+            available = memory()[1]
+        except Exception:          # noqa: BLE001 -- an estimate is no reason to refuse a run
+            return None
+        if not available or need <= available:
+            return None
+        return (f"This movie needs about {gigabytes(need)} at once, and "
+                f"{gigabytes(available)} is available to SMAPpy. Fitting it may slow the "
+                "computer down, or an acquisition running beside it.\n\n"
+                "Fit a part of it (the source's first and last frame) to need less. Run anyway?")
+
     def _halves(self, settings, camera, source):
         """``(layout or None, one finder per half)`` -- a `TieredFinder` at detection's cutoff,
         in the drawn region's wrapper when there is one."""

@@ -718,7 +718,9 @@ def run(job: Job, limit: Optional[int] = None, force: bool = False,
     report = _new_report(job, cls)
     emit("JOBS", len(items))
     aborted = None
+    from .resources import follow
     for n, item in enumerate(items, 1):
+        follow()           # the control window's *limit resources*, flipped meanwhile
         entry, aborted = _process(cls, job, item, f"{n}/{len(items)}", force, emit)
         report["files"].append(entry)
         if aborted:

@@ -151,9 +151,10 @@ def running_median(stack: np.ndarray, half_frames: int, every: int = 5,
     def one(k: int) -> None:
         medians[k] = np.median(s[idx[k]], axis=0)
 
-    import os
     from concurrent.futures import ThreadPoolExecutor
-    workers = threads if threads > 0 else (os.cpu_count() or 1)
+
+    from .resources import threads as allowed
+    workers = threads if threads > 0 else allowed()
     # each sample copies 2 half + 1 frames: a few GB of them at once at most
     workers = max(1, min(workers, len(samples), int(2e9 // max(s[0].nbytes * len(offsets), 1))))
     if workers == 1:

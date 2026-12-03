@@ -86,7 +86,15 @@ def _windows_memory() -> Optional[tuple]:
 
 
 def memory() -> tuple:
-    """``(total, available)`` bytes, best effort.
+    """``(total, available)`` bytes SMAPpy may count on: the machine's
+    (`system_memory`) within the memory limit of the active profile, when the
+    computer is shared with an acquisition (`smappy.resources`)."""
+    from .resources import limit_memory
+    return limit_memory(*system_memory())
+
+
+def system_memory() -> tuple:
+    """``(total, available)`` bytes of the machine, best effort.
 
     `psutil` if the environment happens to have it -- it is not a dependency
     and will not become one for this -- then the platform's own call, then an

@@ -77,7 +77,6 @@ is over the rows that have a value (`group.group`).
 """
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Optional, Tuple
 
@@ -384,7 +383,9 @@ def voronoi_areas(points: np.ndarray, tile: Optional[int] = None, threads: int =
     # here, on the caller's thread, as tiles finish; if it raises, the tiles
     # not yet begun are dropped and the ones running finish first.
     from concurrent.futures import as_completed
-    workers = threads if threads > 0 else min(8, os.cpu_count() or 1)
+
+    from ..resources import threads as allowed
+    workers = threads if threads > 0 else min(8, allowed())
     with ThreadPoolExecutor(max_workers=workers) as pool:
         futures = [pool.submit(one, mine) for mine in jobs]
         try:

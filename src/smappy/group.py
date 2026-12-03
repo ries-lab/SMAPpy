@@ -79,7 +79,6 @@ columns those are is per format and belongs in a setting, not in a constant.
 from __future__ import annotations
 
 from dataclasses import dataclass
-import os
 import warnings
 from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
@@ -162,6 +161,12 @@ INTEGER_COLUMNS = ("tid", "trace_index", "track_id_true", "state_true", "track_i
 # `track_id` (its *output column*, `plugins/link_tracks.py`)
 TRACK_COLUMNS_KEY = "track_columns"
 
+
+
+def _allowed() -> int:
+    """The threads a step may start: every core, or the shared profile's (`resources`)."""
+    from .resources import threads
+    return threads()
 
 def length_column(column: str) -> str:
     """Where a track id column's lengths go: ``track_id`` -> ``track_length``,
@@ -366,7 +371,7 @@ def _radix_order(x, frame, keys, workers) -> Optional[np.ndarray]:
 
     if len(edges) <= 2:
         return one(0)
-    with ThreadPoolExecutor(max_workers=workers or min(16, (os.cpu_count() or 4))) as pool:
+    with ThreadPoolExecutor(max_workers=workers or min(16, _allowed())) as pool:
         return np.concatenate(list(pool.map(one, range(len(edges) - 1))))
 
 

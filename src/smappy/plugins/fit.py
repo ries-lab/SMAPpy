@@ -544,6 +544,7 @@ class _FitPlugin(Plugin):
     registration comes from."""
 
     changes_locs = True
+    share_switch = ("source",)       # the computer shared with an acquisition, beside *frames per block*
 
     preview_help = ("run one frame and draw it: the detected candidates over "
                     "the image, and the filtered image the threshold acts on. "
@@ -1445,13 +1446,20 @@ class _FitPlugin(Plugin):
         from ..frametags import FrameTags, acquisition
         tags = FrameTags()
         behind = [0]              # frames written and not yet read: the lag
+        # fewer frames at once where the computer is shared with an acquisition
+        # and its memory limit would not hold *frames per block* (`resources`):
+        # speed only, never the result
+        from ..resources import frames_per_block
+        chunk = frames_per_block(src.chunk, getattr(source, "shape", None), read_ahead=2)
+        if chunk < src.chunk:
+            ctx.report(f"{chunk} frames per block, within the memory this computer shares")
         if src.live:
             from ..io.watch import WatchSettings
             # given `ctx.writer_finished`, the writer's word ends the watch
             # and *stop after* is never consulted (`smappy.io.watch`)
             def on_behind(frames: int) -> None:
                 behind[0] = frames
-            blocks = self.watch_blocks(source, src.path, chunk=src.chunk, start=src.start,
+            blocks = self.watch_blocks(source, src.path, chunk=chunk, start=src.start,
                                        stop=src.stop,
                                        settings=WatchSettings(timeout=src.live_timeout,
                                                               poll=LIVE_POLL_SECONDS),
@@ -1462,7 +1470,7 @@ class _FitPlugin(Plugin):
         else:
             stop = min(src.stop, source.n_frames) if src.stop else None
             source.tags = tags
-            blocks = _until(source.frames(chunk=src.chunk, start=src.start, stop=stop),
+            blocks = _until(source.frames(chunk=chunk, start=src.start, stop=stop),
                             ctx.stop)
             total = max((stop if stop is not None else source.n_frames) - src.start, 0)
         # the frames kept with the table: counted as they go past, so the

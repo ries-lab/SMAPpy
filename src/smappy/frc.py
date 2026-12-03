@@ -293,8 +293,9 @@ def frc_curve(first: np.ndarray, second: np.ndarray, rings=None
     radius, counts = _ring_index(size) if rings is None else rings
     length = len(counts)
     # scipy's, not numpy's: it threads, and the canvas was sized for it
-    a = fftshift(fft2(taper(first), workers=-1))
-    b = fftshift(fft2(taper(second), workers=-1))
+    from .resources import threads as allowed
+    a = fftshift(fft2(taper(first), workers=allowed()))
+    b = fftshift(fft2(taper(second), workers=allowed()))
     flat = radius.ravel()
 
     def ring_sum(values) -> np.ndarray:
@@ -456,12 +457,11 @@ def _workers(requested: int) -> Tuple[int, int]:
     better grain -- they are independent, and the histogram and the ring sums
     parallelize with them, where inside a transform only the transform does.
     """
-    import os
-
     if requested and requested > 0:
         count = int(requested)
     else:
-        count = os.cpu_count() or 1
+        from .resources import threads as allowed
+        count = allowed()
     return (1, -1) if count <= 1 else (count, 1)
 
 
