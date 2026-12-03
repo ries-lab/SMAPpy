@@ -160,6 +160,105 @@
           2.367
         ]
       }
+    },
+    {
+      "name": "2D PALM",
+      "kind": "gaussian",
+      "file": "models/gaussian/gs2_emccd.safetensors",
+      "sha256": "0cb7d753973b789262785d6a43e2e4e0d891882125d8b7e4652b3b83cabb997a",
+      "bytes": 9805924,
+      "description": "PALM (mEos): 150 - 1200 photons a frame on a background of 2 - 200 a pixel",
+      "trained_for": {
+        "photons": [
+          150.0,
+          1200.0
+        ],
+        "background": [
+          2.0,
+          200.0
+        ],
+        "widths_nm": [
+          65.0,
+          270.0
+        ],
+        "pixel_nm": [
+          108.0,
+          108.0
+        ],
+        "frames_read": 7,
+        "method": "netfit-v1",
+        "channels": 1,
+        "widths_px": [
+          0.602,
+          2.5
+        ]
+      }
+    },
+    {
+      "name": "2D dim dSTORM",
+      "kind": "gaussian",
+      "file": "models/gaussian/gs3_emccd.safetensors",
+      "sha256": "9cf2b8b80acc176c1f391bfdeab14048f66e0cb6d4c5236924da92b47c5402d4",
+      "bytes": 9805932,
+      "description": "dim dSTORM, photoactivatable dyes: 400 - 3200 photons a frame on a background of 5 - 400 a pixel",
+      "trained_for": {
+        "photons": [
+          400.0,
+          3200.0
+        ],
+        "background": [
+          5.0,
+          400.0
+        ],
+        "widths_nm": [
+          65.0,
+          270.0
+        ],
+        "pixel_nm": [
+          108.0,
+          108.0
+        ],
+        "frames_read": 7,
+        "method": "netfit-v1",
+        "channels": 1,
+        "widths_px": [
+          0.602,
+          2.5
+        ]
+      }
+    },
+    {
+      "name": "2D dSTORM",
+      "kind": "gaussian",
+      "file": "models/gaussian/gs4_emccd.safetensors",
+      "sha256": "5c434cb27702a127ae6e10c1508efbedbfa298324a20d0fcbfeb9decb62d9f9f",
+      "bytes": 9805940,
+      "description": "dSTORM (AF647): 1000 - 8000 photons a frame on a background of 10 - 1000 a pixel",
+      "trained_for": {
+        "photons": [
+          1000.0,
+          8000.0
+        ],
+        "background": [
+          10.0,
+          1000.0
+        ],
+        "widths_nm": [
+          65.0,
+          270.0
+        ],
+        "pixel_nm": [
+          108.0,
+          108.0
+        ],
+        "frames_read": 7,
+        "method": "netfit-v1",
+        "channels": 1,
+        "widths_px": [
+          0.602,
+          2.5
+        ]
+      }
     }
   ]
 }
