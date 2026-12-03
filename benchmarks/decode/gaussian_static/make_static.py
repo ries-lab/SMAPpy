@@ -31,12 +31,12 @@ CAL = "cal/static_gauss.h5"
 #: photons a frame (uniform) and background photons a pixel (uniform), per tier; the targets from tmin photons in
 #: the frame.  Filled from the agreed table (docs/decode/static-gaussian-models.md, "The tiers")
 TIERS = {
-    "GS1": dict(photons=(60.0, 500.0), bg=(1.0, 50.0), tmin=30.0),
-    "GS2": dict(photons=(150.0, 1200.0), bg=(2.0, 120.0), tmin=75.0),
-    "GS3": dict(photons=(400.0, 3200.0), bg=(5.0, 300.0), tmin=100.0),
-    "GS4": dict(photons=(1000.0, 8000.0), bg=(10.0, 600.0), tmin=100.0),
-    "GS5": dict(photons=(2500.0, 20000.0), bg=(20.0, 1500.0), tmin=100.0),
-    "GS6": dict(photons=(6000.0, 50000.0), bg=(50.0, 3000.0), tmin=100.0),
+    "GS1": dict(photons=(60.0, 500.0), bg=(1.0, 80.0), tmin=30.0),          # PALM, dim (FPs at short exposures)
+    "GS2": dict(photons=(150.0, 1200.0), bg=(2.0, 200.0), tmin=75.0),       # PALM (mEos: 200 - 1000, bg 5 - 20)
+    "GS3": dict(photons=(400.0, 3200.0), bg=(5.0, 400.0), tmin=100.0),      # dim dSTORM, PA dyes
+    "GS4": dict(photons=(1000.0, 8000.0), bg=(10.0, 1000.0), tmin=100.0),   # dSTORM AF647 (1 - 10 k, mode 3 - 5 k)
+    "GS5": dict(photons=(2500.0, 20000.0), bg=(20.0, 2500.0), tmin=100.0),  # DNA-PAINT 100 ms (3 - 25 k on 200 - 1000)
+    "GS6": dict(photons=(6000.0, 50000.0), bg=(50.0, 5000.0), tmin=100.0),  # DNA-PAINT long exposures, bright dSTORM
 }
 
 #: an sCMOS (the training window's defaults for one: 0.5 e- an ADU, 1.5 e- read noise) and an EMCCD (DECODE's
