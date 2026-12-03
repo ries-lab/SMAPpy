@@ -196,6 +196,32 @@ positions and their errors as reported; the run records the factor (`noise_scale
 model's ranges in the data's photons (`suited.on_camera`; the registry's `trained_for.excess_noise`).
 No model trained on clipped frames is shipped.
 
+### 5.5 The six sCMOS models, on both cameras (2026-12-03)
+
+GS3, trained last, finds on sCMOS data within its range what GS3E finds (0.95 -- 0.98 at 600 -- 3 000
+photons, 2 % background) with a smaller lateral error (15 -- 29 nm against 22 -- 43 nm).  Jaccard of
+each tier on its own range, 2 % / 10 % background, 15 molecules a 40 x 40 pixels; on the EMCCD the frames
+halved and the range in the camera's photons twice the training's:
+
+| tier | sCMOS: photons | Jaccard | EMCCD, halved: photons | Jaccard |
+|---|---|---|---|---|
+| GS1 | 70 -- 350 | 0.70 -- 0.83 / 0.54 -- 0.81 | 120 -- 1 000 | 0.70 -- 0.94 / 0.52 -- 0.89 |
+| GS2 | 200 -- 1 000 | 0.83 -- 0.95 / 0.76 -- 0.93 | 350 -- 1 700 | 0.88 -- 0.98 / 0.76 -- 0.94 |
+| GS3 | 600 -- 3 000 | 0.95 -- 0.98 / 0.92 -- 0.96 | 1 000 -- 5 000 | 0.96 -- 0.98 / 0.92 -- 0.96 |
+| GS4 | 1 700 -- 8 500 | 0.98 -- 0.99 / 0.95 -- 0.97 | 3 000 -- 14 000 | 0.98 -- 0.99 / 0.96 -- 0.97 |
+| GS5 | 5 000 -- 14 000 | 0.98 -- 0.99 / 0.97 | 8 500 -- 24 000 | 0.97 -- 0.99 / 0.82 -- 0.97 |
+| GS6 | 8 500 -- 40 000 | 0.99 / 0.98 | 14 000 -- 24 000 | 0.98 -- 0.99 / 0.90 -- 0.98 |
+
+The EMCCD's lower values at 24 000 photons with 10 % background, and everything at 40 000 and more, are
+the simulated camera's saturation (5.4), which a real EMCCD that bright avoids at a lower gain.  The
+dimmest EMCCD data, below 120 photons, are no tier's: GS1 halved finds 0.44 at 70 where GS1E found 0.66.
+
+**The check on halved EMCCD data**, its ranges read in the camera's photons (`suited.on_camera`), says
+what it says on sCMOS data: nothing within a tier's doubled range, spots split from 1.4 times above its
+top (GS1 from 1 700 photons, GS2 from 5 000, GS3 from 8 500, GS4 from 24 000), and dimmer data below its
+bottom, where the next tier down finds more.  It is quiet on GS5 at 40 000 photons (0.67), the top of its
+doubled range and saturated.
+
 ## References
 
 - Dempsey et al. 2011, Nat. Methods 8, 1027: [10.1038/nmeth.1768](https://doi.org/10.1038/nmeth.1768) -- dyes' photons per switching event.
