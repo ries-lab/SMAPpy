@@ -64,9 +64,10 @@ Photons and background are drawn uniform (linear) over each range, as the traini
 Everything else is the training window's optimised model (`netfit.job.settings_from_estimates`):
 GMN7C (a ConvGRU over 7 frames), each sample's mean on-time drawn over 1 -- 3 frames, half the movies
 with an uneven background, 50 molecules on a frame per 40 x 40 pixels, 6 M samples, the sCMOS of the
-training window's defaults (0.5 e- an ADU, 1.5 e- read noise).  **The camera question**: GS4 is
-trained a second time on an EMCCD (gain 100, DECODE's example package's Evolve 512), `GS4E`, to see
-whether an sCMOS model serves EMCCD data or each tier needs an EMCCD twin.
+training window's defaults (0.5 e- an ADU, 1.5 e- read noise).  Every tier was trained a second time
+on an EMCCD (gain 100, 5 e- an ADU, 58.8 e- read noise: DECODE's example package's Evolve 512), `GS<k>E`,
+to see which camera to train on (5.1, 5.4): **the shipped models are the sCMOS ones**, and the DECODE
+fitter hands them EMCCD data halved.
 
 ## 4. How they are scored
 
@@ -81,7 +82,7 @@ rule of `metrics.evaluate` made relative to the level, since it would leave the 
 
 ## 5. Results
 
-### 5.1 The camera: train on the EMCCD (GS4 and GS4E, 2026-12-03)
+### 5.1 The camera, as first seen: each model on the other's data as they are (GS4 and GS4E, 2026-12-03)
 
 Jaccard of the two GS4 models on both grids, background 2 % / 10 % of the photons, 15 molecules a
 40 x 40 pixels:
@@ -97,8 +98,10 @@ The EMCCD model loses nothing on sCMOS data within its range, and the sCMOS mode
 of the molecules on EMCCD data: it was never shown the excess noise of the gain register (twice the
 variance), takes its fluctuations for molecules and misses dim ones.  Below the range the EMCCD
 model is a little worse on sCMOS data (0.53 against 0.61 at 200 photons, 10 % background), where a
-dimmer tier takes over anyway.  So the tiers are trained on the EMCCD (`GS<k>E`); GS1 is trained both
-ways, since a dim tier is where the camera's noise counts most, before the sCMOS twins are dropped.
+dimmer tier takes over anyway.  So the tiers were first trained on the EMCCD (`GS<k>E`), and v0.7.13
+shipped GS1E -- GS5E.  That was undone by 5.4: the EMCCD data halved suit the sCMOS model as well as
+the EMCCD model suits them, and an EMCCD model of a bright tier learns the simulated camera's
+saturation.
 
 ### 5.2 Where a tier stops (GS2, GS4; the others to come)
 
@@ -132,10 +135,10 @@ A model's found median floors near 0.7 of its bottom (GS2 at 40 photons: 0.66), 
 the brightest of molecules it cannot see, so the cut has to sit above that floor: `DIMMER` = 0.8.  It
 is checked again with GS3E between GS2 and GS4.
 
-### 5.4 The brightest tier needs its camera (GS6, GS6E, 2026-12-03)
+### 5.4 One model for both cameras: EMCCD data halved (2026-12-03)
 
-Below 20 000 photons the EMCCD models serve both cameras (5.1), but GS6 does not.  Jaccard at 15
-molecules a 40 x 40 pixels, background 2 % / 10 % of the photons:
+**GS6 first looked as though it needed its camera.**  Jaccard at 15 molecules a 40 x 40 pixels,
+background 2 % / 10 % of the photons, each model on the data as they are:
 
 | photons | sCMOS data: GS5E | GS6E | GS6 | EMCCD data: GS5E | GS6E | GS6 |
 |---|---|---|---|---|---|---|
@@ -145,17 +148,53 @@ molecules a 40 x 40 pixels, background 2 % / 10 % of the photons:
 | 40 000 | 0.58 / 0.17 | 0.43 / 0.06 | 0.99 / 0.98 | 0.53 / -- | 0.98 / -- | 0.54 / -- |
 | 70 000 | 0.37 / 0.09 | 0.19 / 0.06 | 0.87 / 0.90 | 0.32 / -- | 0.84 / -- | 0.25 / -- |
 
-Each tier-6 model holds its range on its own camera and loses it on the other: GS6E on sCMOS data
-falls to 0.43 at 40 000 photons and below GS5E, GS6 on EMCCD data to 0.46 at 24 000.  The fitter's
-check flags neither within the range -- the photons found stay inside it, no spot splits -- and
-calls GS6 on EMCCD data at 24 000 "dimmer", which is wrong.  So tier 6 is one model per camera, and
-the check has to know which camera a model was trained for (the model file records it,
-`camera.em_gain`).
+The fitter's check flagged neither GS6E on sCMOS data nor GS6 on EMCCD data within the range.
 
--- marks the EMCCD sets at 40 000 photons and more with 10 % background: their background, 4 000
-photons a pixel, is 80 000 ADU at gain 100 and 5 e- an ADU, above the simulator's 16-bit clamp
-(`netfit/simulate.py`), so every frame is saturated and every model finds nothing.  A real EMCCD there
-runs at a lower gain; those sets say nothing about the models.
+**Most of that is the simulated EMCCD's saturation.**  The simulator clamps at 16 bits
+(`netfit/simulate.py`, `camera`), which at gain 100 and 5 e- an ADU is 3 257 photons in a pixel: from
+14 000 photons a spot the brightest spots' peaks are clipped in almost every test frame (0.04 % of the
+pixels at 14 000, 1.4 % at 40 000, 2 % background), and at 40 000 photons and more with 10 % background
+-- 4 000 photons a pixel of background alone -- every frame is saturated and every model finds nothing
+(the -- above).  GS6E, whose training's background reaches 5 000, learnt clipped spots: so it wins on
+EMCCD data and fails on sCMOS data, whose bright peaks it never saw clipped.  A real EMCCD that bright
+runs at a lower gain; those sets say little about the models.
+
+**EMCCD data halved are sCMOS data** (Jonas, 2026-12-03).  An EM register doubles the variance of what
+it amplifies: EMCCD data of mean N photons have variance 2N, halved mean N / 2 and variance N / 2,
+Poisson's -- and the information of N / 2 photons, which is all the register leaves.  So the sCMOS models
+were scored on the EMCCD grid with the frames divided by 2 before the network and the photons and
+background it reported multiplied by 2 (`grid.py`'s `GRID_HALVE`).  Each model's range moves to twice
+its photons, and within it the halved sCMOS model finds what the EMCCD model finds within its own
+(2 % background, 15 molecules):
+
+| EMCCD photons | GS2, halved | GS2E | GS4, halved | GS4E | GS6, halved | GS6E |
+|---|---|---|---|---|---|---|
+| 350 | 0.88 | 0.88 | 0.49 | 0.81 | | |
+| 600 | 0.95 | 0.93 | 0.77 | 0.91 | | |
+| 1 700 | 0.98 | 0.82 | 0.97 | 0.97 | 0.81 | 0.92 |
+| 3 000 | 0.92 | 0.47 | 0.98 | 0.98 | 0.93 | 0.96 |
+| 8 500 | 0.37 | 0.24 | 0.99 | 0.97 | 0.98 | 0.98 |
+| 14 000 | | | 0.98 | 0.60 | 0.99 | 0.98 |
+| 24 000 | | | 0.71 | 0.36 | 0.98 | 0.98 |
+
+The lateral errors agree too (GS4 at 8 500: 13 nm halved, 14 nm GS4E; GS6 at 24 000: 11 and 9 nm).
+GS6 halved falls at 40 000 (0.77 against 0.98) where the clipped spots begin to dominate, which a real
+camera at that brightness avoids.  The one loss is the dimmest EMCCD data: GS1 halved covers 120 --
+1 000 photons, and at 70 photons finds 0.44 where GS1E finds 0.66 -- a dimmer tier's work, if such data
+come.
+
+The other way, an EMCCD model on sCMOS data doubled, moves the model's range to half its photons and
+roughly matches the twin there (2 % background: GS4E doubled at 600 -- 3 000 finds 0.92 -- 0.97, GS4
+0.93 -- 0.99; GS6E at 1 000 -- 8 500 finds 0.94 -- 0.98, but only 0.68 at 14 000, where its learnt
+clipping no longer fits unclipped spots).
+
+So **the shipped models are the sCMOS ones, for both cameras.**  The DECODE fitter rescales a camera's
+frames by the two excess noises, the model's over the data's (`training.suited.noise_scale` in
+`WindowEngine`: EMCCD data halved for an sCMOS model, sCMOS data doubled for an EMCCD one, nothing for the
+same camera or a record without its camera), scales the photons and background back and leaves the
+positions and their errors as reported; the run records the factor (`noise_scale`).  The check reads a
+model's ranges in the data's photons (`suited.on_camera`; the registry's `trained_for.excess_noise`).
+No model trained on clipped frames is shipped.
 
 ## References
 
