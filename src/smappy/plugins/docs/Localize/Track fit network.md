@@ -1,6 +1,6 @@
 ---
-version: "2"
-covers: [smappy.plugins.fit_tracks_net.FitTracksNet, smappy.plugins.fit_tracks_net.FitTracksNet.finish, smappy.plugins.fit_tracks_net.FitTracksNet.preview, smappy.plugins.fit_tracks_net.track_states, smappy.plugins.fit_tracks_net.tracking_model_problem, smappy.track_net.NetTrackEngine, smappy.track_net.link_cues, smappy.track_net.link_table, smappy.tracking.offsets.link_by_offsets, smappy.tracking.offsets.link_layers, smappy.tracking.cut.cut_tracks, smappy.netfit.predict.Predictor, smappy.dynamic_layer.own_frames, smappy.track_fit.lit_mask, smappy.channel_overlay.overlay_table, smappy.region_runs.column_table]
+version: "3"
+covers: [smappy.plugins.fit_tracks_net.FitTracksNet, smappy.plugins.fit_tracks_net.TierChooser, smappy.track_net.half_levels, smappy.track_net.choose_tier, smappy.plugins.fit_tracks_net.FitTracksNet.finish, smappy.plugins.fit_tracks_net.FitTracksNet.preview, smappy.plugins.fit_tracks_net.track_states, smappy.plugins.fit_tracks_net.tracking_model_problem, smappy.track_net.NetTrackEngine, smappy.track_net.link_cues, smappy.track_net.link_table, smappy.tracking.offsets.link_by_offsets, smappy.tracking.offsets.link_layers, smappy.tracking.cut.cut_tracks, smappy.netfit.predict.Predictor, smappy.dynamic_layer.own_frames, smappy.track_fit.lit_mask, smappy.channel_overlay.overlay_table, smappy.region_runs.column_table]
 ---
 
 ## What it does
@@ -53,31 +53,44 @@ walk, at every density.  Stuck molecules land in the right class far more
 often (55–72 % of their localizations against 30–34 %), and far fewer stuck
 or diffusing molecules are called walkers.
 
-**What it needs**: a model trained with moving molecules -- *Train a
-model...* opens the training window, where the part *molecules move* turns
-this on -- and, for two colours, the beads that register the halves.  A
-model trained without moving molecules is refused, and so is a model of the
-tracks pilot with outputs no longer read.  A split camera's halves each
-have their own model (*model* and *second colour's*): the training window,
-opened from here, takes this fitter's *channels* and writes a job per half,
-each prefitted on its half's own frames; its *Use this model* puts each
-half's model back into this fitter, the other half's into *second
-colour's*.
+**What it needs**: nothing but the movie, the camera and, for two colours,
+the beads that register the halves.  *trained model* starts on *auto*: SMAPpy
+ships three tracking models that differ by how bright the spots are and how
+much background they sit on, and each half of the movie gets the one its own
+frames call for (see *The model on auto* below):
 
-**Shipped models**: the menu beside *trained model* and *second colour's*
-lists the models SMAPpy offers, each with what it was trained for.  One is
+| model | photons a frame | background a pixel | for |
+| --- | --- | --- | --- |
+| *tracking dim* | 30 – 600 | 3 – 60 | far-red dyes |
+| *tracking mid* | 150 – 3 000 | 20 – 600 | fluorescent proteins (GFP) |
+| *tracking bright* | 200 – 8 000 | 100 – 3 000 | bright spots on a high background |
+
+All three were trained on spots 75 – 250 nm wide (σ) at a pixel of
+105.6 nm, with walkers, diffusing and stuck molecules mixed.  Each is
 downloaded the first time a run uses it (about 10 MB), kept in the
 configuration directory's `models` folder, and checked against the hash
-SMAPpy lists before every use: a file that differs is refused.  The field
-then reads `shipped: NAME`, which a saved workflow or batch keeps, so it
-runs the same model on another computer.  A model trained on Gaussians is
-not tied to a camera: it sees spots a range of pixels wide, so on another
-pixel size `sigma_nm` is its width in the data's pixels times the data's
-pixel.
+SMAPpy lists before every use: a file that differs is refused.
+
+**Your own model** for data none of them was trained for: *Train a
+model...* opens the training window, where the part *molecules move* is on.
+A split camera's halves each get their own model (*trained model* and
+*second colour's*): the training window, opened from here, takes this
+fitter's *channels* and writes a job per half, each prefitted on its half's
+own frames; its *Use this model* puts each half's model back into this
+fitter, the other half's into *second colour's*.  A model trained without
+moving molecules is refused, and so is a model of the tracks pilot with
+outputs no longer read.
+
+**Shipped models by name**: the menu beside *trained model* and *second
+colour's* lists *auto* and each shipped model with what it was trained for.
+A chosen one reads `shipped: NAME`, which a saved workflow or batch keeps,
+so it runs the same model on another computer.  A model trained on
+Gaussians is not tied to a camera: it sees spots a range of pixels wide, so
+on another pixel size `sigma_nm` is its width in the data's pixels times the
+data's pixel.
 
 **When not to use it**: for molecules that do not move (a DECODE or
-Gaussian fit); without a trained model; for a live acquisition (it needs the
-whole movie).  The thresholds below were set on one kinesin preset and one
+Gaussian fit); for a live acquisition (it needs the whole movie).  The thresholds below were set on one kinesin preset and one
 movie, so check a new kind of data against its shuffled control.
 
 ## How it works
@@ -98,6 +111,14 @@ cue = {"off_dx_px": off[:, 0] + rng.normal(0, 0.05, 90), "off_dy_px": off[:, 1] 
        "p_still": np.r_[np.zeros(30), np.ones(30), np.full(30, 0.2)], "p_walk": np.r_[np.ones(30), np.zeros(60)],
        "p_diff": np.r_[np.zeros(60), np.full(30, 0.8)]}
 tid, layer = link_cues(frame, pos[:, 0], pos[:, 1], cue, LinkOptions())
+from smappy.track_net import HalfLevels, choose_tier
+from smappy.plugins.fit_tracks_net import tracking_tiers
+tiers = tracking_tiers()
+bg_grid, ph_grid = np.geomspace(1, 5000, 90), np.geomspace(20, 30000, 90)
+chosen = [[choose_tier(HalfLevels(0.8 * b, b, p, 100), [t["trained_for"] for t in tiers]) for b in bg_grid]
+          for p in ph_grid]
+tier_map = np.array([[k for k, _ in row] for row in chosen])
+held = np.array([[said.startswith("chosen") for _, said in row] for row in chosen])
 ```
 
 **1. Each half in its own frames.**  The movie is held whole.  With a split
@@ -108,7 +129,28 @@ its laser lit -- found from the halves' brightness as *Fit moving spots*
 finds them.  A half's *own frames* are what the network reads and what the
 linking counts in.
 
-**2. The network.**  Each half goes through its model.  The network reads 7
+**2. The model.**  On *auto* each half is measured before its network runs
+(see *The model on auto*) and given the lowest shipped model that holds its
+background and spots; the run's text says which, and for what.
+
+```figure Which shipped model *auto* gives a half, by its background (a pixel) and its spots' photons (a frame); the light area is held by none, where the nearest is taken and a model of your own is advised.  Far-red halves of the kinesin movies lie at 10 – 23 and 220 – 290, GFP halves at 520 – 960 and 1 200 – 8 000.
+fig.set_size_inches(5.5, 3.6)
+ax = fig.subplots()
+colours = np.array([[0.85, 0.35, 0.25], [0.25, 0.55, 0.85], [0.95, 0.75, 0.2]])
+img = colours[tier_map] * np.where(held, 1.0, 0.45)[..., None] + np.where(held, 0.0, 0.55)[..., None]
+ax.imshow(img, origin="lower", aspect="auto", extent=(0, 1, 0, 1))
+lx = lambda v: np.log(v / bg_grid[0]) / np.log(bg_grid[-1] / bg_grid[0])
+ly = lambda v: np.log(v / ph_grid[0]) / np.log(ph_grid[-1] / ph_grid[0])
+for k, t in enumerate(tiers):
+    ax.text(lx(np.sqrt(np.prod(t["trained_for"]["background"]))), ly(np.sqrt(np.prod(t["trained_for"]["photons"]))),
+            t["name"].split()[-1], ha="center", va="center", fontsize=9)
+ticks = [1, 10, 100, 1000]
+ax.set_xticks([lx(v) for v in ticks], [str(v) for v in ticks])
+ax.set_yticks([ly(v) for v in (100, 1000, 10000)], ["100", "1000", "10000"])
+ax.set(xlabel="background (photons a pixel)", ylabel="spots (photons a frame)")
+```
+
+**3. The network.**  Each half goes through its model.  The network reads 7
 own frames around the one it localizes, so the first and last 3 own frames
 of a half have no localizations.  Each localization keeps its offsets
 (`off_dx_px`, `off_dy_px`, chip pixels) and their sigmas (`off_sx_px`,
@@ -116,17 +158,17 @@ of a half have no localizations.  Each localization keeps its offsets
 from its median frame, as *Fit moving spots* measures it, for the densities
 *Classify tracks* reports.
 
-**3. The halves overlaid** by the beads' registration, as in *Fit moving
+**4. The halves overlaid** by the beads' registration, as in *Fit moving
 spots*, and the *after the fit* steps (drift and the like) run.
 
-**4. Linking by the offsets.**  Each colour on its own, own frame by own
+**5. Linking by the offsets.**  Each colour on its own, own frame by own
 frame: every localization is assigned to an open track end by one optimal
 assignment, the cost the distance between the end and where the localization
 says its molecule was, in units of its sigma.  No link beyond *gate* (3)
 sigmas.  A track may skip *memory* own frames (1); a skipped frame costs half
 a sigma, and the offset is taken as a speed and its sigma grows with the gap.
 
-**5. Two layers.**  The localizations whose still probability is above *still
+**6. Two layers.**  The localizations whose still probability is above *still
 above* (0.4) are linked apart, with their own memory (*still memory*, 10 own
 frames) and gate (*still gate*, 5 sigmas): a stuck molecule does not move,
 so its dark frames can be bridged far longer, and its localizations scatter
@@ -141,7 +183,7 @@ for t in np.unique(tid[tid >= 0]):
 ax.set(xlabel="x (px)", ylabel="y (px)", aspect="equal")
 ```
 
-**6. The cut.**  Each track is cut where it jumps -- a step longer than 3
+**7. The cut.**  Each track is cut where it jumps -- a step longer than 3
 times its median step and 2.5 times its own precision, judged by its second
 differences -- but not between two localizations the network calls
 diffusing, whose steps are heavy-tailed; and where a walk turns sharply
@@ -149,13 +191,46 @@ diffusing, whose steps are heavy-tailed; and where a walk turns sharply
 side), judged only where both stretches walk.  A single localization is no
 track.
 
-**7. The region table**: per track its colour, length, first and last frame,
+**8. The region table**: per track its colour, length, first and last frame,
 duration, displacement, speed, eccentricity, the walking test (as *Fit
 moving spots*'), whether it is a still track (`layer`), and the mean of the
 network's state probabilities (`p_still_mean`, `p_walk_mean`,
 `p_diff_mean`).
 
 ## In detail
+
+**The model on auto.**  Each half's own frames are sampled (at most 100,
+spread over the movie).  Their median frame is the background; over the lit
+part (the median frame's smooth level above the middle of its range, as for
+the lit area) its 10th percentile and median are read.  The spots are the
+local maxima of the frames less that median, smoothed by a Gaussian of one
+pixel, each frame about its own level, more than 6 robust standard
+deviations high; a spot's photons are the sum over 5 × 5 pixels less 25
+times the median of the ring around them.  The ring matters: a bleaching
+movie's first frames lie above its median frame everywhere, and summed over
+the box that lift was read as photons -- the GFP halves of the kinesin
+movies came to 7 000 – 9 800 photons a spot, their fits to 750 – 3 800.
+
+The rule comes from scoring each model on data inside and outside its
+ranges (docs/tracking-network-plan.md, §8).  A model on data above its tops
+did as well as the one trained there: *tracking mid* on the GFP walkers, up
+to 3 800 photons on 780 a pixel, found as many walkers as *tracking bright*
+with a third of its chance walkers.  A model on data under its bottom edges
+lost half to two thirds of the walkers: *tracking mid* on the far-red
+walkers, on a background of 10 – 18.5 under its 20.  So the shipped model
+chosen is the lowest whose bottom edges lie under the data -- its background
+from at most 1.1 times the half's 10th percentile, its photons from at most
+1.1 times the spots' median -- and whose tops are not far below them: the
+half's median background and the spots' median photons at most 1.5 times
+its tops.  Fewer than 20 spots say nothing about the photons, and the
+background alone decides.  Where no model holds a half, the one nearest on
+a log scale of background and photons is used, and the run says to train
+one.
+
+On the kinesin movies of the M5: every far-red half *tracking dim*; the
+GFP halves *tracking mid* on four movies and *tracking bright* on three, on
+backgrounds of 740 – 960 a pixel, where the two had scored alike; the
+motorPAINT movies *tracking mid* and *tracking dim*.
 
 **The offsets' units.**  The network predicts in the half's own pixels; a
 flipped half's offsets are turned back with its positions, so `off_dx_px`
@@ -192,14 +267,16 @@ first and last 3 of each half are not localized.
 
 ## Parameters
 ### model.path
-A job folder's `model.safetensors` from the training window with *molecules
-move* on.  Its header says whether it predicts offsets; a model without them
-is refused before the movie is read.
+*auto* unless the data fall outside every shipped model (the run says so):
+then a job folder's `model.safetensors` from the training window with
+*molecules move* on.  A model's header says whether it predicts offsets; a
+model without them is refused before the movie is read.
 
 ### model.path_2
 For a split camera whose dyes differ in brightness and background (GFP and
 a far-red dye), a model trained for each half: the training window's
-`_other` job.  Empty, the first model serves both halves.
+`_other` job.  Empty, the first model serves both halves -- on *auto* each
+half still gets its own shipped model.
 
 ### model.threshold
 Lower finds more dim molecules and more false ones; the linking and the
@@ -229,7 +306,10 @@ cues (`off_dx_px`, `off_dy_px`, `off_sx_px`, `off_sy_px`, `p_still`,
 `p_walk`, `p_diff`), `track_id` and its length, `layer` (1: linked in the
 still layer), `camera_channel` (the half) and `channel` (the colour) for
 two colours, `lit`.  The fit's record (each colour's own frames, the lit
-areas) goes into the table's metadata, where *Classify tracks* reads it.
+areas) goes into the table's metadata, where *Classify tracks* reads it;
+on *auto* so does which shipped model each half was fitted with and the
+levels it was chosen for (`network_tracks_models`), which the run's text
+says too.
 
 The region table *per track_id: Fit moving spots (network)* and a figure of
 the walking tracks with their speeds.

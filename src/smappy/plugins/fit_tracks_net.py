@@ -53,17 +53,47 @@ from .fit_tracks import (
 LABEL = "Fit moving spots (network)"
 MODEL_FILTER = "SMAPpy's tracking models (*.safetensors);;All files (*)"
 assert LABEL != FMS_LABEL
+#: a model field's value for each half's own shipped tier (`TierChooser`, `track_net.choose_tier`)
+AUTO = "auto"
+
+
+class TierChooser:
+    """*trained model* on *auto*: the shipped tracking models (`shipped_models`, kind ``tracking``), each half
+    given the one its own frames call for (`track_net.half_levels`, `choose_tier`) when the engine reaches it.
+    Every tier is downloaded and loaded when the fit starts -- three models of 10 MB, once -- so a choice costs
+    nothing but the measurement.  ``device``, ``threshold``, ``window`` and ``metadata`` as a `Predictor`'s, for
+    the record and the preview."""
+
+    def __init__(self, entries, predictors):
+        self.entries, self.predictors = list(entries), list(predictors)
+        first = self.predictors[0]
+        self.device, self.threshold, self.metadata = first.device, first.threshold, {}
+        self.window = max(p.window for p in self.predictors)
+
+    def choose(self, stack):
+        from ..track_net import choose_tier, half_levels
+        tiers = [e["trained_for"] for e in self.entries]
+        k, said = choose_tier(half_levels(stack), tiers)
+        return self.predictors[k], f"model shipped: {self.entries[k]['name']}, {said}"
+
+
+def tracking_tiers() -> list:
+    """The registry's tracking models with the ranges a choice reads (`shipped_models.entries`)."""
+    from .. import shipped_models
+    return [e for e in shipped_models.entries("tracking")
+            if (e.get("trained_for") or {}).get("photons") and (e.get("trained_for") or {}).get("background")]
 
 
 @dataclass
 class NetModelSettings:
     """The trained networks: one, or one per colour."""
-    path: str = param("", label="trained model", kind="open_file", file_filter=MODEL_FILTER,
-                      help="a model trained with moving molecules (Train a model..., molecules move): a job "
-                           "folder's model.safetensors, or a shipped one from the menu, downloaded at the first run")
+    path: str = param(AUTO, label="trained model", kind="open_file", file_filter=MODEL_FILTER,
+                      help="auto: the shipped model for each half's brightness and background; or a model "
+                           "trained with moving molecules (Train a model..., molecules move), or a shipped one "
+                           "from the menu, downloaded at the first run")
     path_2: str = param("", label="second colour's", kind="open_file", file_filter=MODEL_FILTER,
-                        help="the model for the split camera's second half, trained for its dye; empty: the same "
-                             "model for both")
+                        help="the model for the split camera's second half, trained for its dye; empty: as the "
+                             "first (on auto, its own tier)")
     threshold: float = param(0.5, label="threshold", min=0.01, max=0.99, advanced=True,
                              help="the detection probability a localization must reach")
     device: str = param("auto", label="device", choices=DEVICES, advanced=True,
@@ -127,6 +157,9 @@ def tracking_model_problem(path) -> Optional[str]:
     """Why a model file is no tracking model (None: it is one), read from its header without torch."""
     if not path:
         return "choose a trained model"
+    if path == AUTO:
+        return None if tracking_tiers() else ("this SMAPpy lists no shipped tracking models: choose a trained "
+                                              "model")
     from .. import shipped_models
     if shipped_models.is_shipped(path):
         # judged by the registry (its kind), not the file: it may not be downloaded yet (`shipped_models.fetch`)
@@ -160,7 +193,8 @@ class FitTracksNet(FitTracks):
                    "the frame before and each localization's motion state, linked in two layers, cut at jumps "
                    "and walking turns, the halves overlaid by beads, the tracks as regions.")
     Settings = NetTrackFitSettings
-    version = "2"            # 2: a Gaussian model's widths in the data's pixels (`gaussian_psf.as_widths`)
+    version = "3"            # 2: a Gaussian model's widths in the data's pixels (`gaussian_psf.as_widths`)
+    #                          3: *auto*, the shipped tier each half's levels call for, by default
     channel_part = "choice"
     network = True
     part_windows = (("model", "Train a model...", "decode training"),
@@ -181,16 +215,23 @@ class FitTracksNet(FitTracks):
         device = None if settings.model.device == "auto" else settings.model.device
         predictors = []
         from .. import shipped_models
+        report = getattr(self, "_report", None)
+
+        def load(path):
+            # a shipped model downloaded here the first time (`shipped_models`), its file thereafter
+            return Predictor(model_file(shipped_models.resolve(path, report)), device,
+                             threshold=settings.model.threshold, batch=settings.model.batch)
         for path in (settings.model.path, settings.model.path_2):
             if not path:
                 continue
             problem = tracking_model_problem(path)
             if problem:
                 raise ValueError(problem)
-            # a shipped model downloaded here the first time (`shipped_models`), its file thereafter
-            path = shipped_models.resolve(path, getattr(self, "_report", None))
-            predictors.append(Predictor(model_file(path), device, threshold=settings.model.threshold,
-                                        batch=settings.model.batch))
+            if path == AUTO:
+                tiers = tracking_tiers()
+                predictors.append(TierChooser(tiers, [load(shipped_models.token(e["name"])) for e in tiers]))
+            else:
+                predictors.append(load(path))
         if not predictors:
             raise ValueError("choose a trained model")
         return predictors
@@ -237,6 +278,8 @@ class FitTracksNet(FitTracks):
         if not locs.columns or not len(locs):
             return Finished(locs, changed=False, notes=["no localizations"], plots={}, history=[])
         two = "camera_channel" in locs and settings.channels.two
+        if engine is not None and engine.chosen:
+            notes += [(f"colour {c + 1}: " if two else "") + said for c, said in engine.chosen]
         if engine is not None and engine.said:
             notes.append("own frames: " + ("; ".join(f"colour {c + 1} {s}" for c, s in enumerate(engine.said))
                                            if two else engine.said[0]))
@@ -266,6 +309,9 @@ class FitTracksNet(FitTracks):
         locs, n_tracks = link_table(locs, own, settings.tracks.options(), float(np.sqrt(px * py)))
         if engine is not None and engine.own_frames:
             locs.metadata[RECORD] = engine.record()
+        if engine is not None and engine.chosen:
+            # which shipped model each half was fitted with on *auto*, and the levels it was chosen for
+            locs.metadata["network_tracks_models"] = [{"half": c, "said": said} for c, said in engine.chosen]
         t = settings.tracks
         notes.append(f"track_id: {n_tracks} tracks (offsets within {t.gate:g} sigmas, memory {t.memory} own "
                      f"frames" + (f"; still localizations apart, memory {t.still_memory}" if t.layers else "")
@@ -336,8 +382,9 @@ class FitTracksNet(FitTracks):
         from .. import shipped_models
         offered = shipped_models.choices("tracking")
         if offered:
-            state.choices["model.path"] = offered
-            state.choices["model.path_2"] = offered
+            auto = [(AUTO, "auto: the shipped model for each half's brightness and background")]
+            state.choices["model.path"] = auto + offered
+            state.choices["model.path_2"] = auto + offered
         if settings.model.path and state.notice is None:
             from . import Notice
             problem = tracking_model_problem(settings.model.path)

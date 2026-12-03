@@ -20,6 +20,19 @@ molecule or a pause is never chained into a walk and is not lost either -- then 
 diffusing localizations) and at turns while walking (`tracking.cut`).  Without layers (a diffusion project: the
 network calls half of a slow diffuser's localizations still, and the layers would cut it at every flip) every
 localization is linked in one, with the moving memory.
+
+**The tier** (`half_levels`, `choose_tier`; docs/tracking-network-plan.md §8): on *auto* each half gets one of
+the shipped models, which differ by the photons and background they were trained on (dim, mid, bright).
+Measured on the half's own frames before its network runs: the background a pixel -- the median frame over
+the lit area (`track_fit.lit_mask`), its 10th percentile and median -- and the spots' photons, the median of
+the bright local maxima of the frames less that median, summed over 5 x 5 pixels.  The models' scores
+crossed in §8 say which edge matters: a model on data above its top edges did as well as the one trained
+there (the mid model on GFP's walkers, up to 3 800 photons on 780, against its 3 000 and 600), and one on data
+under its bottom edges lost half to two thirds of the walkers (the mid model on far-red, 10 - 18.5 under its
+20).  So the lowest tier whose bottom edges lie under the data's (the background's 10th percentile, the
+photons' median) and whose top edges are not far below them (the background's and the photons' medians within
+`TOP_OVER` times its tops).  On the M5 movies: every far-red half dim; GFP mid on movies 1, 2, 6 and 7 and
+bright on 3 - 5 (background 740 - 960 a pixel), where the two had scored alike; MotorPAINT mid and dim.
 """
 from __future__ import annotations
 
@@ -34,6 +47,97 @@ from .track_fit import TrackEngine, TrackOptions
 CUE_COLUMNS = ("off_dx_px", "off_dy_px", "off_sx_px", "off_sy_px", "p_still", "p_walk", "p_diff")
 #: the frames a half's median is taken over, at most, for its lit area
 LIT_FRAMES = 200
+#: the tier choice (`half_levels`): frames sampled from a half's own; a spot is a local maximum of the frames
+#: less their median, smoothed by a Gaussian of 1 pixel, `SPOT_SIGMAS` robust standard deviations above zero;
+#: its photons the sum over a box of `SPOT_BOX` pixels (93 % of a spot 1.2 pixels wide) less the ring's median
+#: around it; fewer than `MIN_SPOTS` say nothing about the photons, at most `MAX_SPOTS` are measured
+LEVEL_FRAMES, SPOT_SIGMAS, SPOT_BOX, MIN_SPOTS, MAX_SPOTS = 100, 6.0, 5, 20, 20000
+#: a tier's tops may be crossed this far by the data's medians (`choose_tier`): above its tops a model did as well
+#: as the one trained there; a range's bottom counts this much lower (a percentile measured, not drawn)
+TOP_OVER, SLACK = 1.5, 1.1
+
+
+@dataclass
+class HalfLevels:
+    """What a half's own frames show (`half_levels`): its background a pixel (10th percentile and median over
+    the lit area), its spots' photons (median; None for too few spots) and how many spots were measured."""
+    background_p10: float
+    background: float
+    photons: Optional[float]
+    spots: int
+
+    def line(self) -> str:
+        return (f"background {self.background:,.0f} a pixel (10th percentile {self.background_p10:,.0f})"
+                + (f", spots {self.photons:,.0f} photons ({self.spots})" if self.photons is not None
+                   else f", {self.spots} spots, too few for their photons"))
+
+
+def half_levels(stack: np.ndarray, frames: int = LEVEL_FRAMES) -> HalfLevels:
+    """The background and the spots' photons of a half's own frames ``stack`` (n, h, w), in photons.
+
+    A spot's photons are its box's sum less the box's area times the median of the ring around it, in the
+    frames less their median: a bleaching movie's first frames lie above the median frame everywhere, and
+    without the ring that lift, summed over the box, was read as photons (GFP's walkers, 750 - 3 800 photons
+    by their fits, came to 7 000 - 9 800)."""
+    from scipy.ndimage import gaussian_filter, maximum_filter
+
+    from .dynamic_layer import pedestal_map
+    from .track_fit import lit_mask
+    stack = np.asarray(stack)
+    sample = stack[::max(1, len(stack) // frames)][:frames].astype(np.float32)
+    static = np.median(sample, axis=0)
+    lit = lit_mask(pedestal_map(static))
+    if not lit.any():
+        lit = np.ones(static.shape, bool)
+    p10, p50 = (float(v) for v in np.percentile(static[lit], [10.0, 50.0]))
+    moving = sample - static
+    smooth = gaussian_filter(moving, (0, 1, 1))
+    # each frame about its own level: a bleaching movie's frames lie above or below the median frame throughout
+    smooth -= np.median(smooth[:, lit], axis=1)[:, None, None]
+    noise = 1.4826 * float(np.median(np.abs(smooth[:, lit])))
+    r, ring = SPOT_BOX // 2, SPOT_BOX // 2 + 2
+    inside = np.zeros(lit.shape, bool)
+    inside[ring:-ring or None, ring:-ring or None] = True
+    peak = smooth == maximum_filter(smooth, (1, 5, 5))
+    peak &= (smooth > SPOT_SIGMAS * max(noise, 1e-6)) & (lit & inside)
+    f, y, x = np.nonzero(peak)
+    if len(f) > MAX_SPOTS:
+        keep = np.random.default_rng(0).choice(len(f), MAX_SPOTS, replace=False)
+        f, y, x = f[keep], y[keep], x[keep]
+    d = np.arange(-ring, ring + 1)
+    patch = moving[f[:, None, None], y[:, None, None] + d[None, :, None], x[:, None, None] + d[None, None, :]]
+    edge = np.ones((len(d), len(d)), bool)
+    edge[1:-1, 1:-1] = False
+    core = np.zeros_like(edge)
+    core[ring - r:ring + r + 1, ring - r:ring + r + 1] = True
+    local = np.median(patch[:, edge], axis=1)
+    photons = patch[:, core].sum(axis=1) - core.sum() * local
+    photons = photons[photons > 0]
+    return HalfLevels(p10, p50, float(np.median(photons)) if len(photons) >= MIN_SPOTS else None, int(len(photons)))
+
+
+def choose_tier(levels: HalfLevels, tiers: list) -> tuple:
+    """``(index, said)``: the tier of ``tiers`` (each a dict with ``photons`` and ``background`` (lo, hi), as the
+    registry's ``trained_for``) for a half's ``levels`` -- the lowest that holds them (the module's docstring),
+    else the nearest on a log scale, said so."""
+    def holds(t):
+        (plo, phi), (blo, bhi) = t["photons"], t["background"]
+        if not (blo <= levels.background_p10 * SLACK and levels.background <= bhi * TOP_OVER):
+            return False
+        return levels.photons is None or (plo <= levels.photons * SLACK and levels.photons <= phi * TOP_OVER)
+    order = sorted(range(len(tiers)), key=lambda k: (tiers[k]["background"][0], tiers[k]["photons"][0]))
+    for k in order:
+        if holds(tiers[k]):
+            return k, f"chosen for {levels.line()}"
+
+    def gap(t):
+        g = abs(np.log(max(levels.background, 1e-3)) - 0.5 * np.log(t["background"][0] * t["background"][1]))
+        if levels.photons is not None:
+            g += abs(np.log(max(levels.photons, 1e-3)) - 0.5 * np.log(t["photons"][0] * t["photons"][1]))
+        return g
+    k = min(order, key=lambda k: gap(tiers[k]))
+    return k, (f"no shipped model was trained for {levels.line()}: the nearest -- train one for these data "
+               f"(Train a model...)")
 
 
 @dataclass
@@ -158,6 +262,7 @@ class NetTrackEngine(TrackEngine):
         self.paths: List[int] = []
         self.lit_area_um2: List[Optional[float]] = []
         self.duplicates: List[int] = []
+        self.chosen: List[tuple] = []              # *auto*: (half, its tier and why)
         self.stats = {"frames": 0, "localizations": 0, "network_seconds": 0.0}
 
     @property
@@ -181,7 +286,7 @@ class NetTrackEngine(TrackEngine):
         if len(self.predictors) < len(halves):
             self.predictors = self.predictors + [self.predictors[-1]] * (len(halves) - len(self.predictors))
         parts = []
-        self.own_frames, self.lit_area_um2, self.duplicates = [], [], []
+        self.own_frames, self.lit_area_um2, self.duplicates, self.chosen = [], [], [], []
         for c, half in enumerate(halves):
             o = np.asarray(own[c])
             self.own_frames.append(first + o)
@@ -211,6 +316,11 @@ class NetTrackEngine(TrackEngine):
         from .locs import Localizations, to_nm
         from .track_fit import _at, lit_mask
         p = self.predictors[c]
+        if hasattr(p, "choose"):                     # *auto*: the half's tier, from its own frames
+            p, said = p.choose(stack)
+            self.predictors[c] = p
+            self.chosen.append((c, said))
+            self.report(said)
         (px, py), assumed = self.camera.pixelsize_nm_or_default
         step = max(1, len(stack) // LIT_FRAMES)
         lit = lit_mask(pedestal_map(stack[::step])) if len(stack) else None
