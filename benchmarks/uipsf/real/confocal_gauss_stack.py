@@ -263,7 +263,7 @@ def fit(args, stack, seed):
     keep = np.ones(stack.shape, bool)
     keep[..., :, 0] = False                         # the flyback's column
     keep[..., 0, :] = False                         # and the first line, dark in every plane
-    if args.line_background:                        # the turnarounds, both ends of every line
+    if args.line_background or args.edge_background:   # the turnarounds, both ends of every line
         keep[..., :, :2] = False
         keep[..., :, -2:] = False
     batch = Batch(data=torch.tensor(stack)[None, None], z_nm=z, mask=torch.tensor(keep)[None, None])
@@ -277,7 +277,7 @@ def fit(args, stack, seed):
     w = np.clip(stack.sum(0) - K * b0, 0, None)                 # the stack's centroid: a lobed beam's peak is a lobe
     yy, xx = np.mgrid[:Y, :X]
     xy0 = [((w * xx).sum() / w.sum() - (X - 1) / 2) * step[0], ((w * yy).sum() / w.sum() - (Y - 1) / 2) * step[1]]
-    if args.line_background:                     # each line's median off, the turnarounds out: the brightest point
+    if args.line_background or args.edge_background:  # each line's median off, the turnarounds out: the peak
         from scipy.ndimage import gaussian_filter
         flat = stack[:, :, 3:-3] - np.median(stack[:, :, 3:-3], axis=2, keepdims=True)
         sm = gaussian_filter(flat.astype(float), (1, 2, 2))
@@ -295,6 +295,15 @@ def fit(args, stack, seed):
         v["B"] = torch.tensor(np.median(stack, axis=2).astype(float))
         v["gx"] = torch.zeros(K)
         v["lnb"] = torch.tensor(np.log(1e-3))
+    edge = None
+    if args.edge_background:                     # held: each line's ends, away from the bead, a line between them
+        n = args.edge_background
+        left = np.median(stack[:, :, 3:3 + n], axis=2)
+        right = np.median(stack[:, :, -3 - n:-3], axis=2)
+        xl, xr = 3 + (n - 1) / 2, X - 4 - (n - 1) / 2
+        t = (np.arange(X) - xl) / (xr - xl)
+        edge = torch.tensor(left[:, :, None] * (1 - t) + right[:, :, None] * t)
+        v["lnb"] = torch.tensor(np.log(1.0))
     if args.fill == "gauss":
         v["lnfill"] = torch.tensor(np.log(1.0 if seed == 0 else rng.uniform(0.5, 2.0)))
         v["centre"] = torch.zeros(2)
@@ -370,6 +379,8 @@ def fit(args, stack, seed):
             out["mask.balance"] = v["m_lnbalance"].exp()
         if "B" in v:
             out["line.background"] = v["B"][:, :, None] + v["gx"][:, None, None] * xn
+        if edge is not None:
+            out["line.background"] = edge
         return out
 
     m = torch.tensor(keep)
@@ -509,7 +520,7 @@ def lit_disc(psf, p):
         _, phase = pupil.inner(p)       # the objective's phase: not the iris's Fresnel shadow, which is diffraction
     phase = phase.numpy()
     c = p["iris.centre"].numpy() * pupil.inner.na
-    na = float(p["iris.na"])
+    na = min(float(p["iris.na"]), pupil.inner.na)   # an iris held open: the objective's aperture is the disc
     ru, rv = (pupil.u.numpy() - c[0]) / na, (pupil.v.numpy() - c[1]) / na
     rho, phi = np.hypot(ru, rv), np.arctan2(rv, ru)
     lit = rho <= 1
@@ -747,7 +758,7 @@ def redraw_tilt(args, stack):
     fm = with_lines(fm)
     p = torch.load(os.path.join(args.figures, f"{args.tag}_params.pt"))
     step = [h * args.scale for h in STEP_NM]
-    if args.line_background:
+    if args.line_background or args.edge_background:
         keep[..., :, 0] = keep[..., 0, :] = False
         keep[..., :, :2] = keep[..., :, -2:] = False
     slopes, w_slopes, curves = tilts(fm, batch, p, stack, keep, modes(args.modes), step)
@@ -819,6 +830,9 @@ def main():
     ap.add_argument("--per-plane", action="store_true", help="a free photon count per plane (`PerObservation`)")
     ap.add_argument("--grid", type=int, default=64)
     ap.add_argument("--iters", type=int, default=300)
+    ap.add_argument("--edge-background", type=int, default=0,
+                    help="a background per plane and line held from N columns at each end, linear between them")
+    ap.add_argument("--z-max", type=float, default=0.0, help="only the planes within this of z_pos 0, µm")
     ap.add_argument("--line-background", action="store_true",
                     help="a background per plane and scan line and a slope along x per plane, the turnarounds masked")
     ap.add_argument("--rounds", type=int, default=2)
@@ -836,6 +850,9 @@ def main():
     global STEP_NM, Z_NM, FIG_DPI
     FIG_DPI = args.fig_dpi
     stack, STEP_NM, Z_NM, args.slm = read(args.stack)
+    if args.z_max:                                  # only the planes within z_max of the stack's zero
+        near = np.abs(Z_NM) <= args.z_max * 1000 + 1
+        stack, Z_NM = stack[near], Z_NM[near]
     best = None
     if args.redraw_tilt:
         redraw_tilt(args, stack)

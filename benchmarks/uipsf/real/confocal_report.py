@@ -42,6 +42,11 @@ def sigmoid_sd(value, lo, hi, sd_coord):
     return sd_coord * (hi - lo) * s * (1 - s)
 
 
+def overfilled(r) -> bool:
+    """The iris held open and centred: the objective's aperture cuts the beam, the fill's centre places it."""
+    return any(h.startswith("iris_centre") for h in r.get("hold", []))
+
+
 def key_numbers(r) -> list[tuple[str, str]]:
     """(what, value) rows for the first page: the essentials, in plain words."""
     sd = r.get("std", {})
@@ -55,7 +60,8 @@ def key_numbers(r) -> list[tuple[str, str]]:
     lit = r["lit"]
     big = sorted(lit["modes_waves"].items(), key=lambda kv: -abs(kv[1]))[:3]
     out = [("Fit quality: ½ deviance per scan position (1 = Poisson noise)", f"{r['half_deviance'] / r['pixels']:.2f}"),
-           ("Excitation NA (set by the iris)", pm(r["na"], na_sd, ".3f")),
+           (("Excitation NA: the objective's aperture (overfilled)", "1.45") if overfilled(r) else
+            ("Excitation NA (set by the iris)", pm(r["na"], na_sd, ".3f"))),
            ("Aberrations over the lit pupil", f"{lit['rms_waves']:.3f} waves RMS ({lit['rms_waves'] * 640:.0f} nm), "
             f"Strehl {lit['strehl']:.2f};  largest: " + ", ".join(f"{k} {v:+.3f}" for k, v in big))]
     out += alignment(r)
@@ -86,8 +92,9 @@ def offset(r, a, b=None):
     """(value, σ) per axis of centre ``a`` minus centre ``b`` (names of `correlations` rows, e.g. "iris_centre"),
     or of ``a`` alone: in objective pupil radii, σ from the fit's covariance with the two centres' correlation."""
     sd, cor = r.get("std", {}), r.get("correlations", {})
-    key = {"iris_centre": "iris_centre", "m_centre": "mask_centre"}
-    va = np.array(r[key[a]] if a == "iris_centre" else r["mask_params"]["centre"])
+    if a == "fill_centre":
+        return [(float(r["fill_centre"][i]), float(sd.get(f"centre[{i}]", 0.0))) for i in range(2)]
+    va = np.array(r["iris_centre"] if a == "iris_centre" else r["mask_params"]["centre"])
     vb = np.zeros(2) if b is None else np.array(r["mask_params"]["centre"] if b == "m_centre" else r["iris_centre"])
     out = []
     for i in range(2):
@@ -109,6 +116,10 @@ def alignment(r) -> list[tuple[str, str]]:
             um = PUPIL_MM * 1000 * scale
             lines.append(",  ".join(f"{v * um:+.0f} ± {max(s * um, 1):.0f}" for v, s in o) + f"  (at the {plane})")
         return "\n".join(lines)
+    if overfilled(r) and not r.get("fill_centre"):
+        return []                                # a flat beam filling the aperture: nothing places it
+    if overfilled(r):
+        return [("The Gaussian beam's centre vs the objective's axis (x, y; µm)", fmt(offset(r, "fill_centre")))]
     rows = [("Iris (the beam) vs the objective's axis (x, y; µm)", fmt(offset(r, "iris_centre")))]
     if r["mask"] != "none":
         rows.append(("SLM pattern vs the iris (x, y; µm)", fmt(offset(r, "m_centre", "iris_centre"))))
@@ -132,14 +143,19 @@ def page_pupil_map(pdf, r, title):
     for line in textwrap.wrap(cap, 150):
         fig.text(0.04, yy, line, fontsize=9.5, va="top")
         yy -= 0.024
-    ic = np.array(r["iris_centre"])
+    over = overfilled(r)
+    ic = np.array(r["fill_centre"] if over else r["iris_centre"])
     mc = np.array(r["mask_params"]["centre"]) if r["mask"] != "none" else None
 
     ax = fig.add_axes([0.05, 0.07, 0.42, 0.75])
     ax.add_patch(Circle((0, 0), 1.0, fill=False, ec="0.5", lw=2))
     ax.plot([-1.1, 1.1], [0, 0], c="0.8", lw=0.8)
     ax.plot([0, 0], [-1.1, 1.1], c="0.8", lw=0.8)
-    ax.add_patch(Circle(tuple(ic), r["na"] / 1.45, fill=True, fc=(1, 0.6, 0.2, 0.15), ec="C1", lw=2))
+    if over:                                     # the beam's 1/e field radius about its centre, the aperture cuts it
+        ax.add_patch(Circle((0, 0), 1.0, fill=True, fc=(1, 0.6, 0.2, 0.15), ec="none"))
+        ax.add_patch(Circle(tuple(ic), r["fill"], fill=False, ec="C1", lw=2, ls=":"))
+    else:
+        ax.add_patch(Circle(tuple(ic), r["na"] / 1.45, fill=True, fc=(1, 0.6, 0.2, 0.15), ec="C1", lw=2))
     if mc is not None:
         m = r["mask_params"]
         if r["mask"] == "top-hat":
@@ -158,7 +174,8 @@ def page_pupil_map(pdf, r, title):
     ax = fig.add_axes([0.55, 0.07, 0.40, 0.75])
     um = PUPIL_MM * 1000
     pts = [("objective axis", np.zeros(2), (0.0, 0.0), "0.4", "+")]
-    pts.append(("iris centre", ic * um, tuple(s * um for _, s in offset(r, "iris_centre")), "C1", "o"))
+    pts.append(("Gaussian beam's centre" if over else "iris centre", ic * um,
+                tuple(s * um for _, s in offset(r, "fill_centre" if over else "iris_centre")), "C1", "o"))
     if mc is not None:
         name = "SLM pattern centre" if r["mask"] == "top-hat" else "SLM step line (y only)"
         pts.append((name, mc * um, tuple(s * um for _, s in offset(r, "m_centre")), "C0", "s"))
@@ -299,7 +316,8 @@ def main():
         out = os.path.join(root, f"{tag}.pdf")
         with PdfPages(out) as pdf:
             page_text(pdf, info, r)
-            page_pupil_map(pdf, r, "Where the beam sits in the objective's pupil")
+            if not (overfilled(r) and not r.get("fill_centre")):
+                page_pupil_map(pdf, r, "Where the beam sits in the objective's pupil")
             for kind, title in FIGURES:
                 kinds = (kind,) if isinstance(kind, str) else kind
                 pngs = [os.path.join(root, "figures", f"{tag}_{k}.png") for k in kinds]

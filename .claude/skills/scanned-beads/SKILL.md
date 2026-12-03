@@ -91,6 +91,12 @@ Situational:
   planes** (look first: `--figures` of a plain fit, or the raw planes).  Without it such a stack fails
   silently-badly: the bead runs off (z of microns), photons per plane explode, ½ deviance per position is
   tens.  The 2026-12-03 Gaussian scan needed it (background ~1500 counts, line to line 35× Poisson).
+- `--edge-background N`: the background per line held from N columns at each end (past the turnarounds),
+  linear in x, instead of learnt -- for when a free line background absorbs the bead.  `--z-max UM` drops the
+  planes beyond ±UM.
+- **An overfilled objective** (no iris in the beam): `--iris --na-fixed 1.455 --hold iris_centre:0=0 --hold
+  iris_centre:1=0 --fill flat` (the objective's aperture cuts; a Gaussian fill went NaN here).  The report then
+  shows the excitation NA as the objective's and skips the pupil map.
 - `--apd-um`: what the detector is in the sample is `apd_um / pinhole_mag`.  90 at ×25 (3.6 µm) fitted
   the open-pinhole Gaussian best (profiled 30-180); why not the nominal 180 is open.  **With the 200 µm pinhole
   the pinhole (2.4 µm) is smaller**: model it as `--apd-um 200 --pinhole-mag 83.3`.  The 2026-11-27 scans
@@ -150,6 +156,12 @@ before sending.  Keep it concise: the essentials, not every parameter.
   the bypass Gaussian differs (coma y +12, coma x −7, astig 45 +6).  Coma y's difference fits a different
   spherical (+35-46 nm) about the objective's axis seen by the off-centre beam; astig 45 and part of coma x
   are the path's own.
+- The 2026-12-03 overfilled Gaussian (`..._gauss_open_004.tif`, pinhole 2 mm) did not fit: a field-wide glow
+  up to ~1600 counts rose and fell with the bead's focus (z ≈ 0) and again at z ≈ +1.7 µm, with the file's
+  `Confocal-PhotonRate` (100× over the stack) -- fluorescent layers scanned by the beam, not a background the
+  model has.  The fit bent the beam to explain it (spherical −4.65 rad, photons jumping).  **Check for this
+  first**: plot the line ends' light and the photon rate against z; if they follow the bead, ask for a cleaner
+  scan (488 off, a clean area, the 200 µm pinhole) rather than fitting.
 - Open: the APD's effective 3.6 µm; patx's NA 1.10; patx's x tilt; the halo at the field's edge; the 27 Nov
   scans' detector (200 µm pinhole).
 
