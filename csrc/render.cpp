@@ -218,6 +218,10 @@ py::tuple render_segments(const Array& xa, const Array& ya, const Array& xb,
 
 PYBIND11_MODULE(_render, m) {
     m.doc() = "Accumulate localizations into a superresolution image.";
+    // what n_threads = 0 means here, set by smappy.resources for every module
+    m.def("set_default_threads", [](int n) { smappy::default_threads() = n; },
+          py::arg("n"));
+    m.def("default_threads", []() { return smappy::default_threads().load(); });
     m.def("render", &render, py::arg("x"), py::arg("y"), py::arg("sigma_x"),
           py::arg("sigma_y"), py::arg("weight"), py::arg("color"), py::arg("x0"),
           py::arg("y0"), py::arg("pixelsize"), py::arg("nx"), py::arg("ny"),

@@ -6,14 +6,27 @@
 #pragma once
 
 #include <algorithm>
+#include <atomic>
 #include <functional>
 #include <thread>
 #include <vector>
 
 namespace smappy {
 
-// Resolve a thread count: 0 or negative means "one per core".
+// What "0 threads" means in this module: 0 is one per core, a positive number
+// is a cap the user set (`smappy.resources`: a computer shared with an
+// acquisition).  One per extension module -- each .so has its own copy of this
+// inline function's static -- so Python sets it in each (`set_default_threads`).
+// Atomic because the switch may be flipped while a fit's threads read it.
+inline std::atomic<int>& default_threads() {
+    static std::atomic<int> threads{0};
+    return threads;
+}
+
+// Resolve a thread count: 0 or negative means the module's default, which is
+// "one per core" unless `set_default_threads` capped it.
 inline int resolve_threads(int requested, long long items) {
+    if (requested <= 0) requested = default_threads().load(std::memory_order_relaxed);
     if (requested <= 0) {
         requested = static_cast<int>(std::thread::hardware_concurrency());
         if (requested <= 0) requested = 1;

@@ -84,11 +84,7 @@ Output run(const Model& model, const Array& rois, int iterations, int n_threads,
     float* logl = out.logl.mutable_data();
     int* iters = out.iterations.mutable_data();
 
-    if (n_threads <= 0) {
-        n_threads = static_cast<int>(std::thread::hardware_concurrency());
-        if (n_threads <= 0) n_threads = 1;
-    }
-    n_threads = std::min<py::ssize_t>(n_threads, std::max<py::ssize_t>(n, 1));
+    n_threads = smappy::resolve_threads(n_threads, std::max<py::ssize_t>(n, 1));
 
     auto worker = [&](py::ssize_t begin, py::ssize_t end) {
         // each fit is independent: no shared state, no synchronisation
@@ -918,6 +914,10 @@ Array channel_sum(const Array& channels,
 
 PYBIND11_MODULE(_fit3d, m) {
     m.doc() = "Maximum-likelihood single-molecule fitting (Poisson noise)";
+    // what n_threads = 0 means here, set by smappy.resources for every module
+    m.def("set_default_threads", [](int n) { smappy::default_threads() = n; },
+          py::arg("n"));
+    m.def("default_threads", []() { return smappy::default_threads().load(); });
 
     m.def("fit_gauss_free", &fit_gauss_free, py::arg("rois"),
           py::arg("sigma") = 1.0f, py::arg("iterations") = 50,

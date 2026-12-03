@@ -10,6 +10,8 @@
 #include <pybind11/numpy.h>
 #include <pybind11/pybind11.h>
 
+#include "parallel.hpp"
+
 #include <stdexcept>
 
 #include "drift.hpp"
@@ -155,6 +157,10 @@ void bind(py::module_& m) {
 
 PYBIND11_MODULE(_drift, m) {
     m.doc() = "COMET's drift cost function, compiled.";
+    // what n_threads = 0 means here, set by smappy.resources for every module
+    m.def("set_default_threads", [](int n) { smappy::default_threads() = n; },
+          py::arg("n"));
+    m.def("default_threads", []() { return smappy::default_threads().load(); });
     // the dtypes the optimizer actually produces come first
     bind<float, int32_t>(m);
     bind<float, int64_t>(m);
