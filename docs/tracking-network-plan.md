@@ -440,10 +440,8 @@ samples each.
 width range, 75 - 250 nm** -- the fitter takes one per half, nothing ties a model to a dye.  Not tied to a camera
 either: a model sees pixels, so another pixel size is another range in nm (`gaussian_psf.as_widths`), and a
 selection compares the data's spots in its own pixels (`widths_px`) with photons and background.  Shipped without
-the wheel, from u:cloud's read-only share (`shipped_models`, `scripts/publish_model.py`).  Still open: the
-brightness tiers and their overlaps; a selector (the prefit's coverage of each model's ranges, then a few hundred
-frames through the remaining ones, judged by the residual and the shuffled control); MotorPAINT (on a coverslip,
-NA 1.5: the narrow end matters there) did not separate the models.
+the wheel, from u:cloud's read-only share (`shipped_models`, `scripts/publish_model.py`).  The tiers and the selector are settled below; MotorPAINT (on a coverslip, NA 1.5: the narrow end
+matters there) did not separate the models.
 
 **The shipped tiers, trained 2026-12-03** (`benchmarks/decode/tracks/kinesin/make_kin.py`, TD / TM / TB; 75 - 250 nm,
 6 M samples; TM stopped itself at epoch 149, no better over 100):
@@ -463,3 +461,13 @@ NA 1.5: the narrow end matters there) did not separate the models.
   * MotorPAINT (`plugin_models.py`, TB / TD against TM on both colours): the dim colour 2 keeps 18 - 35 stuck motors
     per 100 um^2 with TD and 5 - 9 with TM; colour 1 is alike under TB and TM.
   * So a selector errs downward: the lowest tier whose bottom edges lie under the data's photons and background.
+
+**Shipped and chosen, 2026-12-03.**  The three are on u:cloud as *tracking dim*, *tracking mid* and *tracking bright*
+(`data/shipped_models.json`, kind tracking), and *Fit moving spots (network)* starts on *auto*: each half's own frames
+are measured before its network runs -- the median frame's background over the lit area (10th percentile, median),
+the spots' photons as 5 x 5 box sums less the ring's median in the frames less that median (`track_net.half_levels`;
+without the ring the GFP halves' bleaching read as 7 000 - 9 800 photons a spot) -- and the lowest tier whose bottom
+edges lie under them and whose tops are within 1.5 times of the medians is used (`choose_tier`), the nearest with a
+word to train one where none holds.  On the M5 movies: every far-red half dim; GFP mid on movies 1, 2, 6 and 7, bright
+on 3 - 5 (background 740 - 960), where the two scored alike; MotorPAINT mid and dim.  *Kinesin tracking (network)*
+runs on auto, so the workflow needs nothing trained: movie 6 end to end in 150 s on gpuvm (mid and dim).

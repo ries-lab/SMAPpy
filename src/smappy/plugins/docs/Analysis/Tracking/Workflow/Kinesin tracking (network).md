@@ -22,12 +22,17 @@ between data sets:
 * *read* -- the whole chip (one colour), or *two channels*, a split
   camera's halves;
 * *excitation* -- simultaneous, or alternating lasers;
-* *trained model* and *second colour's model* -- the network, trained with
-  moving molecules in the training window, one for both halves or one per
-  half.  *Train a model...*, below these settings, opens that window with
-  the movie, camera, halves and excitation filled in and *molecules move*
-  on; its *Use this model* puts the model back here, the other half's job
-  (`<folder>_other`) into *second colour's model*;
+* *trained model* and *second colour's model* -- the network.  On *auto*,
+  as it starts, each half gets the shipped tracking model that its own
+  frames call for -- *tracking dim* for far-red dyes, *tracking mid* for
+  fluorescent proteins, *tracking bright* for bright spots on a high
+  background -- downloaded the first time (see
+  [Fit moving spots (network)](plugin:Localize/Track fit network)), so the
+  chain runs on a movie with nothing trained.  For data none of them holds
+  (the run says so): *Train a model...*, below these settings, opens the
+  training window with the movie, camera, halves and excitation filled in
+  and *molecules move* on; its *Use this model* puts the model back here,
+  the other half's job (`<folder>_other`) into *second colour's model*;
 * *registration from*, *registration file* and *bead movies* -- how the two
   halves are put on top of each other;
 * *walker walks* -- how far a track must walk in one stretch to count as a
@@ -37,12 +42,12 @@ between data sets:
 On the kinesin simulations and movie 6 of the M5 data the network found 2.5
 (GFP) and 1.8 (far-red) times the walkers *Kinesin tracking* found, with no
 walkers at all on the movie's shuffled control (docs/tracking-network-plan.md).
-It needs a trained model, which the other chain does not.
 
 ## How it works
 
 **1. Fit.**  [Fit moving spots (network)](plugin:Localize/Track fit network)
-localizes each half in its own frames with the network, overlays the halves
+gives each half its model (on *auto* the shipped one its brightness and
+background call for), localizes each half in its own frames with it, overlays the halves
 by the beads, and links each colour by the network's offsets -- the
 localizations it calls still apart from the moving ones -- into tracks
 (`track_id`, `layer` 1 for the still ones).

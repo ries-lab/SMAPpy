@@ -7,8 +7,11 @@
 # walkers boxed in the raw frames and counted per area and minute (Tracking
 # summary); an ROI per walking molecule with its colours keyword (Segment
 # regions).  Kinesin tracking with the network fitter in place of Fit moving
-# spots; the plan behind it is docs/tracking-network-plan.md.  The movie
-# (`fit.source.path`) is the file the chain runs on, never kept in it.
+# spots; the plan behind it is docs/tracking-network-plan.md.  The models are
+# the fitter's default, auto: each half the shipped tracking model (dim, mid,
+# bright) its own frames call for, so the chain runs on a movie with nothing
+# trained.  The movie (`fit.source.path`) is the file the chain runs on,
+# never kept in it.
 schema: smappy-chain-v1
 path: Analysis/Tracking/Workflow/Kinesin tracking (network)
 description: >-
@@ -30,8 +33,8 @@ interface:                          # what differs between data sets, not tuning
 steps:
   - plugin: Localize/Track fit network
     label: fit
-    version: "2"
-    values: {}                     # the fitted table saved beside the movie, as the fitter does
+    version: "3"
+    values: {}                     # models on auto; the fitted table saved beside the movie, as the fitter does
   - plugin: Analysis/Process/Layers
     label: layers
     version: "2"
