@@ -1,6 +1,6 @@
 ---
 version: "3"
-covers: [smappy.plugins.fit_decode.field_warnings, smappy.plugins.fit_decode.DecodeFit.fourpi_model, smappy.netfit.fourpi.FourPiPredictor, smappy.plugins.fit_decode.fourpi_calibration, smappy.training.predictors.fourpi, smappy.netfit.field.FieldRecord, smappy.plugins.fit_decode.DecodeFit, smappy.netfit.fit_two.TwoChannelPredictor, smappy.plugins.fit_decode.DecodeFit.channel_move, smappy.channel_move.ChannelMove, smappy.plugins.fit._TwoChannelFit.measure_move, smappy.netfit.fit_two.moved_calibration, smappy.plugins.fit_decode.two_channel_calibration, smappy.training.predictors.load, smappy.netfit.predict.Predictor, smappy.netfit.predict.auto_batch, smappy.plugins.fit_decode.DecodeFit.condition_warnings, smappy.plugins.fit_decode.torch_here, smappy.calibration_list.differences, smappy.plugins.fit_decode.model_summary, decode_smlm.predict.auto_batch, smappy.plugins.fit_decode.range_warnings, smappy.plugins.fit_decode.DecodeFit.checks, smappy.plugins.fit_decode.read_model, smappy.plugins.fit_decode._mirrored, smappy.window_engine.WindowEngine, smappy.pipeline.drive, smappy.training.model_file.read_metadata, smappy.plugins.fit_decode.remote_predictor, smappy.decode_remote.RemotePredictor, decode_smlm.serve.serve, decode_smlm.neuralfitter.models.model_speced_impl.SigmaMUNet, decode_smlm.neuralfitter.loss.GaussianMMLoss, decode_smlm.neuralfitter.post_processing.SpatialIntegration, decode_smlm.utils.param_io.autoset_scaling]
+covers: [smappy.plugins.fit_decode.field_warnings, smappy.plugins.fit_decode.DecodeFit.fourpi_model, smappy.netfit.fourpi.FourPiPredictor, smappy.plugins.fit_decode.fourpi_calibration, smappy.training.predictors.fourpi, smappy.netfit.field.FieldRecord, smappy.plugins.fit_decode.DecodeFit, smappy.netfit.fit_two.TwoChannelPredictor, smappy.plugins.fit_decode.DecodeFit.channel_move, smappy.channel_move.ChannelMove, smappy.plugins.fit._TwoChannelFit.measure_move, smappy.netfit.fit_two.moved_calibration, smappy.plugins.fit_decode.two_channel_calibration, smappy.training.predictors.load, smappy.netfit.predict.Predictor, smappy.netfit.predict.auto_batch, smappy.plugins.fit_decode.DecodeFit.condition_warnings, smappy.plugins.fit_decode.torch_here, smappy.calibration_list.differences, smappy.plugins.fit_decode.model_summary, decode_smlm.predict.auto_batch, smappy.plugins.fit_decode.range_warnings, smappy.plugins.fit_decode.model_verdict, smappy.training.suited.check, smappy.training.suited.judge, smappy.training.suited.better_shipped, smappy.training.suited.suggestion, smappy.plugins.fit_decode.frame_background_line, smappy.plugins.fit_decode.last_verdict, smappy.plugins.fit_decode.DecodeFit.checks, smappy.plugins.fit_decode.read_model, smappy.plugins.fit_decode._mirrored, smappy.window_engine.WindowEngine, smappy.pipeline.drive, smappy.training.model_file.read_metadata, smappy.plugins.fit_decode.remote_predictor, smappy.decode_remote.RemotePredictor, decode_smlm.serve.serve, decode_smlm.neuralfitter.models.model_speced_impl.SigmaMUNet, decode_smlm.neuralfitter.loss.GaussianMMLoss, decode_smlm.neuralfitter.post_processing.SpatialIntegration, decode_smlm.utils.param_io.autoset_scaling]
 ---
 
 ## What it does
@@ -250,13 +250,43 @@ trained and how well it did on its test set, with the differences from the
 data first.  The check reads the model file's header only, without loading
 the network.
 
-**The check after a run.**  The fit's photons and background are compared
-with what the training drew.  More than 5 % of the localizations brighter
-than the training's mean plus three spreads, or with a background outside
-its range, is a warning in the run's text, and so in the session's history,
-and in the fitted file's `warnings`:
-the network has seen no molecule like those, and their numbers are
-extrapolated.
+**Is the model suited to the data?**  A network reports only what it learnt
+to: its photons stop at 1.2 times the top of the photons it was trained on,
+its background likewise, and a Gaussian model's width at 1.2 times its range's
+half beyond the middle.  So data brighter or wider than the training pile up
+there, and data dimmer than it are found less, their photons low.  After a run
+the fit's photons, background and, for a Gaussian model, widths in the data's
+pixels are compared with what the training drew:
+
+* more than 5 % of the localizations brighter than the top of the training's
+  photons (for DECODE's own models, its mean plus three spreads), or with a
+  background above its range, or a background whose median is above or
+  below it;
+* the photons' median below the bottom of the training's range: on data the
+  model was trained for the median is about 2.4 times the bottom (a blink's
+  first and last frames are partly lit, and 23 % of the molecules on are below
+  the bottom), so a median below it says the data are much dimmer and dim
+  molecules are missed;
+* more than 10 % of the spots narrower or wider than the widths it was trained
+  on, in pixels.
+
+Fewer than 20 localizations say nothing.  Each finding is a warning in the
+run's text, and so in the session's history and the fitted file's `warnings`,
+followed by what to do: a shipped model whose ranges hold the data (its
+photons' median and 90th percentile, its background's median and 95th
+percentile, its widths), the one whose photons' middle is nearest the data's
+median; or, when none does, the ranges a training for the data would draw --
+photons from half the 10th percentile to twice the 90th, the background from
+half the 5th to twice the 95th, the widths the data's and the model's.  Those
+come from a model that may be biased, so they are a first estimate: the
+training window's prefit measures them again from the movie.  The form then
+says the same under *trained model*, with a *Train a model...* button, until
+another model is chosen or the table is fitted again.
+
+**Before a run**, the Preview does the same on the frames it localized, and it
+compares the frame's median with the background the model was trained on: on
+frames of sparse molecules the median is the background, whatever the model
+finds, so a model trained for another background is said before any fit.
 
 **What the network ran on.**  The training's quantum efficiency and spurious
 charge are taken off the photons as DECODE's camera model did.  The
@@ -474,7 +504,7 @@ another pixel size it measures the width in the data's pixels, and
 with the pixel (a smaller pixel, narrower spots in nm).  The check before a
 run says nothing about another microscope, camera or colour for it; what
 matters is whether the spots' widths, photons and background are in what it
-was trained on, which the run checks afterwards.
+was trained on, which the Preview and the run check (above).
 
 No `logl` or `iterations` is written: nothing is fitted.  The file records
 the model, the device, the threshold, whether the frames were flipped and the

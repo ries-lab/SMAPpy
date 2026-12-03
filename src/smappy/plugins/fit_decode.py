@@ -31,8 +31,12 @@ numpy alone (`model_file.read_metadata`).
   with, so data taken with the EM register and beads without it (or the reverse) are flipped
   before the network sees them (`predict.frames_mirrored`), from the model's
   ``calibration_em_on`` and the data's camera -- never a setting;
-* after the run, the fitted photons and background against what the training drew
-  (`range_warnings`): a network has no answer for a molecule brighter than any it was shown.
+* whether the model suits the data (`training.suited`): after the run the fitted photons, background
+  and a Gaussian model's widths against what the training drew (`range_warnings`, `model_verdict`) -- a
+  network has no answer for a molecule brighter than any it was shown, and misses ones dimmer -- with a
+  better shipped model or the ranges to train one on; kept with the table, so the form says it with
+  *Train a model...* (`last_verdict`); before it, the Preview's frames and the frame's median against
+  the training's background (`preview_verdict`).
 """
 from __future__ import annotations
 
@@ -60,9 +64,9 @@ from .fit_4pi import FourPiRegistrationSettings
 MODEL_FILTER = ("DECODE models (*.safetensors *.ckpt *.pt);;SMAPpy's models (*.safetensors);;"
                 "DECODE-Plex runs (*.ckpt);;DECODE's own models (*.pt);;All files (*)")
 DEVICES = (("auto", "auto"), ("cpu", "CPU"), ("cuda", "CUDA"), ("mps", "Apple GPU"))
+#: where a fit keeps whether its model suited the data (`model_verdict`), in the table's metadata
+VERDICT_KEY = "model_check"
 METHOD = "decode-v0.10.2"           # the port's; `training.predictors.METHODS` are every one the fitter runs
-#: what fraction of the fit may lie outside what the training drew before the run says so
-OUTSIDE_WARN = 0.05
 
 
 @dataclass
@@ -418,30 +422,63 @@ def field_warnings(meta: dict, camera) -> list:
     return said
 
 
-def range_warnings(locs, meta: dict) -> list:
-    """The fit's photons and background against what the training drew, as sentences."""
-    drew = meta.get("trained_on") or {}
+def model_verdict(locs, meta: dict, pixel_nm=None, current: str = ""):
+    """Whether the model suits what it found (`training.suited.check`): its photons, background and, for a
+    Gaussian model, widths (in the data's pixels ``pixel_nm``) against what the training drew, with a better
+    shipped model (`SHIPPED_KIND`) or the ranges to train one on when it does not."""
+    from .. import shipped_models
+    from ..training.suited import check
+    col = lambda name: np.asarray(locs[name]) if name in locs else None
+    offered = shipped_models.entries(SHIPPED_KIND) if meta.get("psf") else []
+    return check(meta, col("photons"), col("background"), col("sigma_nm") if meta.get("psf") else None,
+                 pixel_nm, shipped=offered, current=current)
+
+
+def range_warnings(locs, meta: dict, pixel_nm=None, current: str = "") -> list:
+    """The fit's photons, background and widths against what the training drew, as sentences, with what to do
+    about it (`model_verdict`)."""
+    if not len(locs):
+        return []
+    return model_verdict(locs, meta, pixel_nm, current).lines()
+
+
+def frame_background_line(meta: dict, frame_photons) -> str:
+    """A sentence when the frame's median (photons a pixel) is outside the background the model was trained on
+    by more than the network's cap (1.2): on frames of sparse molecules the median is the background, so this
+    says before any fit, and whatever the model finds, that it was trained for another background."""
+    from ..training.suited import trained_for
+    bg = trained_for(meta).get("background")
+    if not bg or frame_photons is None or not np.size(frame_photons):
+        return ""
+    level = float(np.median(frame_photons))
+    if level > bg[1] * 1.2 or level < bg[0] / 1.2:
+        return (f"the model may not suit these data: the frame's background is about {level:,.1f} photons a pixel "
+                f"(its median), the model was trained on {bg[0]:g} to {bg[1]:g}")
+    return ""
+
+
+def preview_verdict(meta: dict, table, frame_photons, verdict, settings) -> list:
+    """The Preview's lines on the model: the frame's background (`frame_background_line`), then what its
+    localizations say (``verdict``, the fitter's `DecodeFit._verdict`, when there is a table)."""
     out = []
-    n = len(locs)
-    if not n:
-        return out
-    mu_sig, span = drew.get("photons_mu_sig"), drew.get("photons_range")
-    if (mu_sig or span) and "photons" in locs:
-        top = mu_sig[0] + 3 * mu_sig[1] if mu_sig else span[1]
-        how = "its mean and three spreads" if mu_sig else "the top of its range"
-        above = float(np.mean(np.asarray(locs["photons"]) > top))
-        if above > OUTSIDE_WARN:
-            out.append(f"{above:.0%} of the localizations have more photons than the training drew "
-                       f"({top:,.0f}, {how}): their photons and positions are "
-                       f"extrapolated; train on the data's range")
-    bg = drew.get("background")
-    if bg and "background" in locs:
-        b = np.asarray(locs["background"])
-        outside = float(np.mean((b < bg[0]) | (b > bg[1])))
-        if outside > OUTSIDE_WARN:
-            out.append(f"{outside:.0%} of the localizations have a background outside the training's "
-                       f"{bg[0]:g} to {bg[1]:g} photons per pixel")
+    line = frame_background_line(meta, frame_photons)
+    if line:
+        out.append(line)
+    if verdict is not None and meta:
+        v = verdict(settings, meta, table)
+        if v is not None:
+            out += v.lines()
     return out
+
+
+def last_verdict(ctx: Optional[Context], settings) -> list:
+    """What the fit that made the table on view said of its model (`VERDICT_KEY`), as lines, when that model is
+    the one chosen now; [] otherwise."""
+    locs = getattr(ctx, "locs", None) if ctx is not None else None
+    record = (getattr(locs, "metadata", None) or {}).get(VERDICT_KEY) if locs is not None else None
+    if not record or record.get("model") != str(settings.model.path):
+        return []
+    return list(record.get("lines") or [])
 
 
 @register("Localize/DECODE")
@@ -611,7 +648,28 @@ class DecodeFit(_FitPlugin):
         if two is not None and settings.two_channels.move.move == "measured":
             said.append(two.move.line())
         said += getattr(self, "_field_said", [])
-        return said + self.condition_warnings(settings, meta) + range_warnings(locs, meta)
+        verdict = self._verdict(settings, meta, locs)
+        if verdict is not None:
+            # kept with the table: the form says it under the model, with a button to train one, until the
+            # next fit (`describe`)
+            locs.metadata[VERDICT_KEY] = {"model": str(settings.model.path), **verdict.to_dict(),
+                                          "lines": verdict.lines()}
+        return said + self.condition_warnings(settings, meta) + (verdict.lines() if verdict is not None else [])
+
+    def _verdict(self, settings, meta: dict, locs):
+        """`model_verdict` on ``locs`` in the data's pixels, the shipped model in use named; None for no
+        localizations."""
+        if not len(locs):
+            return None
+        try:
+            camera = self._camera(settings)
+        except (OSError, ValueError, KeyError):     # a camera that cannot be read: the widths are not judged
+            camera = None
+        pixel = camera.pixelsize_nm_or_default[0] if camera is not None else None
+        from .. import shipped_models
+        path = str(settings.model.path)
+        current = path[len(shipped_models.TOKEN):] if shipped_models.is_shipped(path) else ""
+        return model_verdict(locs, meta, pixel, current)
 
     # ---------------------------------------------------------- the form
     def describe(self, ctx: Optional[Context], settings) -> FormState:
@@ -641,9 +699,14 @@ class DecodeFit(_FitPlugin):
             try:
                 meta = read_model(settings.model.path)
                 warnings = self.condition_warnings(settings, meta)
+                said = last_verdict(ctx, settings)
                 if warnings:
                     more = f" (and {len(warnings) - 1} more: Model info...)" if len(warnings) > 1 else ""
                     state.notice = Notice(warnings[0] + more)
+                elif said:
+                    # the last fit with this model found it unsuited: say so, and offer to train one
+                    state.notice = Notice("The last fit: " + "; ".join(said), action="Train a model...",
+                                          window="decode training")
                 elif state.notice is None:
                     state.notice = Notice(summary_line(meta))
             except Exception as error:      # a path still being typed, a file that is not a model
@@ -720,6 +783,13 @@ class DecodeFit(_FitPlugin):
 
         result = Result(text=f"frame {index}: {len(x)} localizations", settings=settings,
                         plot=Plot(draw=plot, size=(7, 6)), data={"frame": index, "localizations": int(len(x))})
+        # before the fit: is the model suited?  The frames' localizations against the training's ranges, and the
+        # frame's median -- on sparse frames its background, whatever the model finds -- against its background
+        said = preview_verdict(getattr(predictor, "metadata", None) or {}, table, photons,
+                               self._verdict if table is not None else None, settings)
+        if said:
+            result.text += "\n" + "\n".join(said)
+            result.data["model_check"] = said
         move = getattr(predictor, "move", None)
         if move is not None and settings.two_channels.move.move != "none":
             # the move the fit will use, and on *measured* how it was found: the preview before a long inference

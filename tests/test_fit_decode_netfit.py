@@ -103,7 +103,7 @@ def test_a_fit_brighter_than_a_netfit_training_drew_is_warned_about(files):
     bright = Localizations({"photons": np.r_[np.full(90, 3000.0), np.full(10, 9000.0)].astype(np.float32),
                             "background": np.full(100, 30.0, np.float32)})
     said = range_warnings(bright, meta)
-    assert len(said) == 1 and "10%" in said[0] and "the top of its range" in said[0]
+    assert len(said) == 2 and "10%" in said[0] and "the top of its range" in said[0] and "Train a model" in said[1]
 
 
 def test_the_one_channel_loader_refuses_a_two_channel_model_which_the_fitter_cuts_itself(files):

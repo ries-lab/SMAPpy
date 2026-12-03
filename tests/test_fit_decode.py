@@ -97,7 +97,8 @@ def test_a_fit_brighter_than_the_training_drew_is_warned_about(files):
     bright = Localizations({"photons": np.r_[np.full(80, 3000.0), np.full(20, 9000.0)].astype(np.float32),
                             "background": np.r_[np.full(90, 30.0), np.full(10, 200.0)].astype(np.float32)})
     said = range_warnings(bright, meta)
-    assert len(said) == 2 and "20%" in said[0] and "10%" in said[1]
+    # the two findings, then what to do: no shipped model holds a 3D model's data, so a training's ranges
+    assert len(said) == 3 and "20%" in said[0] and "10%" in said[1] and "Train a model" in said[2]
 
 
 def test_without_torch_the_form_and_a_run_here_say_what_to_install(files, monkeypatch):
