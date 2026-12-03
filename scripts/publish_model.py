@@ -11,6 +11,9 @@
    ``SMAPPY_UCLOUD_PASSWORD``.  A different file already there under that name is refused without ``--replace``:
    installs that listed its hash would refuse it from then on.
 2. **Check** it through the public link, as SMAPpy will download it: the bytes read back must have the hash.
+A model's record names the files it was trained from by their paths on the training host (its calibration,
+its test set): the published copy keeps their names alone (`without_paths`), so no host's folders go public.
+
 3. **List** it in ``src/smappy/data/shipped_models.json`` (an entry of the same name replaced), with what it was
    trained for read from the model's own record: photons, background, widths, pixel, motion, frames read.
 
@@ -60,6 +63,29 @@ def trained_for(path: Path) -> dict:
         px = float(np.sqrt(np.prod(np.broadcast_to(np.asarray(out["pixel_nm"], float), 2))))
         out["widths_px"] = [round(w / px, 3) for w in out["widths_nm"]]
     return {k: v for k, v in out.items() if v is not None}
+
+
+def _named(value):
+    """A record's value with every absolute path cut to its file's name (`without_paths`)."""
+    if isinstance(value, dict):
+        return {k: _named(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_named(v) for v in value]
+    if isinstance(value, str) and (value.startswith("/") or (len(value) > 2 and value[1:3] in (":\\", ":/"))):
+        return Path(value.replace("\\", "/")).name
+    return value
+
+
+def without_paths(model: Path, folder: Path) -> Path:
+    """A copy of ``model`` in ``folder`` whose record names its files by name, not by the training host's
+    paths (``calibration_source``, the settings' ``calibration`` and ``test_set``); the weights unchanged.
+    The model itself when its record holds no path."""
+    from smappy.training import model_file
+    tensors, meta = model_file.read(model)
+    named = _named(meta)
+    if named == meta:
+        return model
+    return model_file.write(folder / model.name, tensors, named)
 
 
 #: what each kind is (the fitter that offers it): checked against the model's own record before anything goes up
@@ -150,7 +176,8 @@ def main():
     p.add_argument("--keychain-service", default="smappy-usage-logs")
     p.add_argument("--dry-run", action="store_true")
     args = p.parse_args()
-    model = args.model.resolve()
+    import tempfile
+    model = without_paths(args.model.resolve(), Path(tempfile.mkdtemp(prefix="publish-")))
     file = args.file or args.name.lower().replace(" ", "_") + model.suffix
     rel = f"models/{args.kind}/{file}"
     sha = sm.sha256_of(model)

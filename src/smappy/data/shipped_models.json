@@ -1,5 +1,165 @@
 {
   "about": "Trained models SMAPpy downloads on first use (smappy/shipped_models.py): name, kind, file, sha256, bytes, urls (default: share, then mirrors), description, trained_for.",
   "share": "https://ucloud.univie.ac.at/index.php/s/Foim42DmcL4cZJA",
-  "models": []
+  "models": [
+    {
+      "name": "tracking dim",
+      "kind": "tracking",
+      "file": "models/tracking/tracking_dim.safetensors",
+      "sha256": "ba0ee9addcc12a85a06113b707b0b2a1bfe7d30731beff37a5974743ed87c499",
+      "bytes": 10058952,
+      "description": "dim dyes (far-red): 30 - 600 photons on a background of 3 - 60 a pixel",
+      "trained_for": {
+        "photons": [
+          30.0,
+          600.0
+        ],
+        "background": [
+          3.0,
+          60.0
+        ],
+        "widths_nm": [
+          75.0,
+          250.0
+        ],
+        "pixel_nm": [
+          105.6,
+          105.6
+        ],
+        "frames_read": 7,
+        "method": "netfit-v1",
+        "motion": {
+          "kinds": [
+            0.35,
+            0.35,
+            0.3
+          ],
+          "speed_px": [
+            0.15,
+            1.2
+          ],
+          "step_px": [
+            0.3,
+            1.5
+          ],
+          "exposure": 0.5
+        },
+        "track_outputs": [
+          "offsets",
+          "state"
+        ],
+        "channels": 1,
+        "widths_px": [
+          0.71,
+          2.367
+        ]
+      }
+    },
+    {
+      "name": "tracking mid",
+      "kind": "tracking",
+      "file": "models/tracking/tracking_mid.safetensors",
+      "sha256": "f8eb8c17f74792e37a99fd74c8828cfa6d31b217f0e7e246538be2927fa99191",
+      "bytes": 10058968,
+      "description": "fluorescent proteins (GFP): 150 - 3000 photons on a background of 20 - 600 a pixel",
+      "trained_for": {
+        "photons": [
+          150.0,
+          3000.0
+        ],
+        "background": [
+          20.0,
+          600.0
+        ],
+        "widths_nm": [
+          75.0,
+          250.0
+        ],
+        "pixel_nm": [
+          105.6,
+          105.6
+        ],
+        "frames_read": 7,
+        "method": "netfit-v1",
+        "motion": {
+          "kinds": [
+            0.35,
+            0.35,
+            0.3
+          ],
+          "speed_px": [
+            0.15,
+            1.2
+          ],
+          "step_px": [
+            0.3,
+            1.5
+          ],
+          "exposure": 0.5
+        },
+        "track_outputs": [
+          "offsets",
+          "state"
+        ],
+        "channels": 1,
+        "widths_px": [
+          0.71,
+          2.367
+        ]
+      }
+    },
+    {
+      "name": "tracking bright",
+      "kind": "tracking",
+      "file": "models/tracking/tracking_bright.safetensors",
+      "sha256": "d8683ce7597773402370baeb827a9fd884e06ce25738d0bfdc9a4d1ce8deee50",
+      "bytes": 10058968,
+      "description": "bright spots on a high background: 200 - 8000 photons on 100 - 3000 a pixel",
+      "trained_for": {
+        "photons": [
+          200.0,
+          8000.0
+        ],
+        "background": [
+          100.0,
+          3000.0
+        ],
+        "widths_nm": [
+          75.0,
+          250.0
+        ],
+        "pixel_nm": [
+          105.6,
+          105.6
+        ],
+        "frames_read": 7,
+        "method": "netfit-v1",
+        "motion": {
+          "kinds": [
+            0.35,
+            0.35,
+            0.3
+          ],
+          "speed_px": [
+            0.15,
+            1.2
+          ],
+          "step_px": [
+            0.3,
+            1.5
+          ],
+          "exposure": 0.5
+        },
+        "track_outputs": [
+          "offsets",
+          "state"
+        ],
+        "channels": 1,
+        "widths_px": [
+          0.71,
+          2.367
+        ]
+      }
+    }
+  ]
 }
