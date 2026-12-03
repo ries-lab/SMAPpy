@@ -164,10 +164,10 @@
     {
       "name": "2D dim PALM",
       "kind": "gaussian",
-      "file": "models/gaussian/gs1_emccd.safetensors",
-      "sha256": "0fdc548fee0ff8cafcca1c43134ee926de0c3e94efe16f5e708ce527b60486ca",
+      "file": "models/gaussian/gs1_scmos.safetensors",
+      "sha256": "39ab7ea262e849266d738eb72fad8b8aa8488c4b1c0261c62a9179eaea5f0c9e",
       "bytes": 9805916,
-      "description": "dim PALM, fast imaging: 60 - 500 photons a frame on a background of 1 - 80 a pixel",
+      "description": "dim PALM, fast imaging: 60 - 500 photons a frame on a background of 1 - 80 a pixel (twice both on an EMCCD)",
       "trained_for": {
         "photons": [
           60.0,
@@ -188,6 +188,7 @@
         "frames_read": 7,
         "method": "netfit-v1",
         "channels": 1,
+        "excess_noise": 1.0,
         "widths_px": [
           0.602,
           2.5
@@ -197,10 +198,10 @@
     {
       "name": "2D PALM",
       "kind": "gaussian",
-      "file": "models/gaussian/gs2_emccd.safetensors",
-      "sha256": "0cb7d753973b789262785d6a43e2e4e0d891882125d8b7e4652b3b83cabb997a",
+      "file": "models/gaussian/gs2_scmos.safetensors",
+      "sha256": "a87f4a1a7fb498f5870412731e54425fbe0598cce0e1b062ac6736fbe4f0d70c",
       "bytes": 9805924,
-      "description": "PALM (mEos): 150 - 1200 photons a frame on a background of 2 - 200 a pixel",
+      "description": "PALM (mEos): 150 - 1200 photons a frame on a background of 2 - 200 a pixel (twice both on an EMCCD)",
       "trained_for": {
         "photons": [
           150.0,
@@ -221,6 +222,7 @@
         "frames_read": 7,
         "method": "netfit-v1",
         "channels": 1,
+        "excess_noise": 1.0,
         "widths_px": [
           0.602,
           2.5
@@ -230,10 +232,10 @@
     {
       "name": "2D dim dSTORM",
       "kind": "gaussian",
-      "file": "models/gaussian/gs3_emccd.safetensors",
-      "sha256": "9cf2b8b80acc176c1f391bfdeab14048f66e0cb6d4c5236924da92b47c5402d4",
-      "bytes": 9805932,
-      "description": "dim dSTORM, photoactivatable dyes: 400 - 3200 photons a frame on a background of 5 - 400 a pixel",
+      "file": "models/gaussian/gs3_scmos.safetensors",
+      "sha256": "9f6c938559661ec52448ee65a1001ab7c5822a950f856071fc5f19989b2faec7",
+      "bytes": 9805924,
+      "description": "dim dSTORM, photoactivatable dyes: 400 - 3200 photons a frame on a background of 5 - 400 a pixel (twice both on an EMCCD)",
       "trained_for": {
         "photons": [
           400.0,
@@ -254,6 +256,7 @@
         "frames_read": 7,
         "method": "netfit-v1",
         "channels": 1,
+        "excess_noise": 1.0,
         "widths_px": [
           0.602,
           2.5
@@ -263,10 +266,10 @@
     {
       "name": "2D dSTORM",
       "kind": "gaussian",
-      "file": "models/gaussian/gs4_emccd.safetensors",
-      "sha256": "5c434cb27702a127ae6e10c1508efbedbfa298324a20d0fcbfeb9decb62d9f9f",
-      "bytes": 9805940,
-      "description": "dSTORM (AF647): 1000 - 8000 photons a frame on a background of 10 - 1000 a pixel",
+      "file": "models/gaussian/gs4_scmos.safetensors",
+      "sha256": "1ba4613f983e1c62e0d0817605dba375d6e45dbf6a664fd92cc08a00ca98c950",
+      "bytes": 9805932,
+      "description": "dSTORM (AF647): 1000 - 8000 photons a frame on a background of 10 - 1000 a pixel (twice both on an EMCCD)",
       "trained_for": {
         "photons": [
           1000.0,
@@ -287,6 +290,7 @@
         "frames_read": 7,
         "method": "netfit-v1",
         "channels": 1,
+        "excess_noise": 1.0,
         "widths_px": [
           0.602,
           2.5
@@ -296,10 +300,10 @@
     {
       "name": "2D DNA-PAINT",
       "kind": "gaussian",
-      "file": "models/gaussian/gs5_emccd.safetensors",
-      "sha256": "4b7ab09c9261564dba40b6b301eba0f5b2349e0c45495bfbc23f3f7cb64e0748",
+      "file": "models/gaussian/gs5_scmos.safetensors",
+      "sha256": "86cd613780c600e22a47bb6adfc04bba423b1579d21ee74688481565bab828cd",
       "bytes": 9805940,
-      "description": "DNA-PAINT at 100 ms: 2500 - 20000 photons a frame on a background of 20 - 2500 a pixel",
+      "description": "DNA-PAINT at 100 ms: 2500 - 20000 photons a frame on a background of 20 - 2500 a pixel (twice both on an EMCCD)",
       "trained_for": {
         "photons": [
           2500.0,
@@ -320,6 +324,41 @@
         "frames_read": 7,
         "method": "netfit-v1",
         "channels": 1,
+        "excess_noise": 1.0,
+        "widths_px": [
+          0.602,
+          2.5
+        ]
+      }
+    },
+    {
+      "name": "2D bright DNA-PAINT",
+      "kind": "gaussian",
+      "file": "models/gaussian/gs6_scmos.safetensors",
+      "sha256": "50ad19c9377cd8c9bbf5faf4b365163762cd4ab35dbc1aa39ff5965bcfa20760",
+      "bytes": 9805940,
+      "description": "DNA-PAINT at long exposures, bright dSTORM: 6000 - 50000 photons a frame on a background of 50 - 5000 a pixel (twice both on an EMCCD)",
+      "trained_for": {
+        "photons": [
+          6000.0,
+          50000.0
+        ],
+        "background": [
+          50.0,
+          5000.0
+        ],
+        "widths_nm": [
+          65.0,
+          270.0
+        ],
+        "pixel_nm": [
+          108.0,
+          108.0
+        ],
+        "frames_read": 7,
+        "method": "netfit-v1",
+        "channels": 1,
+        "excess_noise": 1.0,
         "widths_px": [
           0.602,
           2.5
