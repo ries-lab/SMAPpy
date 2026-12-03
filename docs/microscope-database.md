@@ -843,6 +843,74 @@ camera on M5 and M6 (model, pixel), which arm lands on which half and whether on
 mirrored on each, the splitting dichroics in use, an identifying property for M6, and the
 dates of M2's EMU configurations.
 
+## Optical paths (proposed 2026-12-03)
+
+For the scanned-PSF learning (`docs/uipsf/scanned-psfs.md` §8a), with Jonas: an entry may describe its
+optical paths, element by element at their real positions, **as an option and for information first**.  A
+parser turns a path into the effective numbers the models take, and puts them into the fields they would
+otherwise be typed into; the models never trace a path.  Without a path nothing changes.
+
+**What a path holds.**  A list per path -- an excitation path per laser, the detection path -- of elements
+along the axis, each with:
+
+* a kind: `laser`, `iris`, `slm`, `lens`, `mirror`, `scanner`, `dichroic`, `objective`, `pinhole`,
+  `detector`, `camera`;
+* its position in mm along the unfolded axis, from the path's start (a mirror folds the beam and adds
+  nothing);
+* its numbers: a lens's focal length, a clear aperture (diameter), an SLM's pixel pitch and size, a
+  detector's diameter, an objective's focal length and NA;
+* a note, and optionally a device it follows, as a parameter does: the bypass mirror choosing between the
+  Gaussian and the SLM branch, a pinhole slider its diameter.
+
+For the PhaseFLUX confocal, roughly:
+
+    "paths": {
+      "excitation 640": [
+        {"kind": "laser", "at": 0},
+        {"kind": "iris", "at": 155, "diameter": 1.1},
+        {"kind": "slm", "at": 200},
+        {"kind": "lens", "at": 450, "f": 250},
+        {"kind": "lens", "at": 1200, "f": 500},
+        {"kind": "scanner", "at": 1700},
+        {"kind": "lens", "at": 1800, "f": 100, "note": "scan lens"},
+        {"kind": "lens", "at": 2100, "f": 200, "note": "tube lens"},
+        {"kind": "objective", "at": 2300, "f": 1.8, "na": 1.45}],
+      "detection": [
+        {"kind": "objective", "at": 0, "f": 1.8, "na": 1.45},
+        {"kind": "lens", "at": 201.8, "f": 200, "note": "tube lens"},
+        {"kind": "lens", "at": 501.8, "f": 100, "note": "scan lens"},
+        {"kind": "dichroic", "at": 600},
+        {"kind": "lens", "at": 676.8, "f": 75},
+        {"kind": "pinhole", "at": 751.8, "diameter": 2.0},
+        {"kind": "lens", "at": 851.8, "f": 100},
+        {"kind": "lens", "at": 981.8, "f": 30},
+        {"kind": "detector", "at": 1011.8, "diameter": 0.18, "note": "APD"}]}
+
+(the positions here are the ideal 4f ones; the real ones are the point.)
+
+**What the parser derives** (`smappy/optical_path.py`, numpy, paraxial ray matrices with the real
+distances, microseconds):
+
+* the conjugate planes -- where each pupil and image plane falls -- and the magnification between any two
+  (SLM to back aperture ×4, sample to pinhole ×83.3, to the APD ×25);
+* each aperture in NA units and its distance from the nearest pupil plane (the iris's Fresnel shadow, 45 mm
+  before the SLM), and what clips where;
+* the beam's collimation at the back aperture from relays that are not exactly 4f, as defocus there, which
+  with the beam off the objective's axis is spherical turned partly into coma (scanned-psfs.md §8a);
+* the detector back-projected into the sample, its size and offset;
+* the mm per pupil radius at every plane, so alignment is reported in µm where it is adjusted (the SLM, the
+  scanner, the back aperture);
+* the drawing of the unfolded path (`benchmarks/uipsf/real/confocal_beam_path.py`, made general).
+
+**What it fills**: for a scanned model the iris's NA and distance, the SLM-to-back-aperture magnification,
+the detector's size and magnification; for a widefield entry the pixel from the camera's pixel and the
+magnification, where the entry gives none.  Each value carries its `Source` ("the optical path"), and a value
+typed in the entry wins over the parsed one.  A re-alignment that moves elements is a new version of the
+entry, so the paths over time are kept with their dates.
+
+Also the scanner's volts to nm (the PhaseFLUX's 1324 / 1907 nm per V) and the SLM's label device belong to
+the entry, beside the path.
+
 ## Next
 
 * Manual elements, when needed (above).
