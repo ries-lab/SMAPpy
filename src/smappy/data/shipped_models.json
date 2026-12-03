@@ -162,6 +162,39 @@
       }
     },
     {
+      "name": "2D dim PALM",
+      "kind": "gaussian",
+      "file": "models/gaussian/gs1_emccd.safetensors",
+      "sha256": "0fdc548fee0ff8cafcca1c43134ee926de0c3e94efe16f5e708ce527b60486ca",
+      "bytes": 9805916,
+      "description": "dim PALM, fast imaging: 60 - 500 photons a frame on a background of 1 - 80 a pixel",
+      "trained_for": {
+        "photons": [
+          60.0,
+          500.0
+        ],
+        "background": [
+          1.0,
+          80.0
+        ],
+        "widths_nm": [
+          65.0,
+          270.0
+        ],
+        "pixel_nm": [
+          108.0,
+          108.0
+        ],
+        "frames_read": 7,
+        "method": "netfit-v1",
+        "channels": 1,
+        "widths_px": [
+          0.602,
+          2.5
+        ]
+      }
+    },
+    {
       "name": "2D PALM",
       "kind": "gaussian",
       "file": "models/gaussian/gs2_emccd.safetensors",
@@ -242,6 +275,39 @@
         "background": [
           10.0,
           1000.0
+        ],
+        "widths_nm": [
+          65.0,
+          270.0
+        ],
+        "pixel_nm": [
+          108.0,
+          108.0
+        ],
+        "frames_read": 7,
+        "method": "netfit-v1",
+        "channels": 1,
+        "widths_px": [
+          0.602,
+          2.5
+        ]
+      }
+    },
+    {
+      "name": "2D DNA-PAINT",
+      "kind": "gaussian",
+      "file": "models/gaussian/gs5_emccd.safetensors",
+      "sha256": "4b7ab09c9261564dba40b6b301eba0f5b2349e0c45495bfbc23f3f7cb64e0748",
+      "bytes": 9805940,
+      "description": "DNA-PAINT at 100 ms: 2500 - 20000 photons a frame on a background of 20 - 2500 a pixel",
+      "trained_for": {
+        "photons": [
+          2500.0,
+          20000.0
+        ],
+        "background": [
+          20.0,
+          2500.0
         ],
         "widths_nm": [
           65.0,
