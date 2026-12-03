@@ -444,3 +444,22 @@ the wheel, from u:cloud's read-only share (`shipped_models`, `scripts/publish_mo
 brightness tiers and their overlaps; a selector (the prefit's coverage of each model's ranges, then a few hundred
 frames through the remaining ones, judged by the residual and the shuffled control); MotorPAINT (on a coverslip,
 NA 1.5: the narrow end matters there) did not separate the models.
+
+**The shipped tiers, trained 2026-12-03** (`benchmarks/decode/tracks/kinesin/make_kin.py`, TD / TM / TB; 75 - 250 nm,
+6 M samples; TM stopped itself at epoch 149, no better over 100):
+
+| tier | photons | background | on | x1 | x2 | x4 | movies 1 - 7, walkers per 100 um^2 (controls) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| TD, dim | 30 - 600 | 3 - 60 | far-red | 0.42 / 0.69 | 0.28 / 0.63 | 0.19 / 0.60 | 4.0, 1.6, 10.5, 3.8, 6.5, 28.3, 16.7 (0) |
+| TM, mid | 150 - 3000 | 20 - 600 | far-red | 0.24 / 0.66 | 0.18 / 0.65 | 0.12 / 0.59 | 2.2, 0.6, 5.4, 1.8, 5.0, 10.7, 7.7 (0 - 0.2) |
+| TM, mid | 150 - 3000 | 20 - 600 | GFP | 0.53 / 0.79 | 0.42 / 0.74 | 0.25 / 0.70 | 13.9, 8.5, 39.1, 23.3, 22.4, 90.1, 46.5 (0 - 0.6) |
+| TB, bright | 200 - 8000 | 100 - 3000 | GFP | 0.54 / 0.76 | 0.39 / 0.70 | 0.23 / 0.65 | 16.4, 9.7, 42.3, 23.2, 23.0, 91.7, 46.8 (0.2 - 2.0) |
+
+  * TD is KN1 again (x1 0.42 / 0.72, movies 3.8 - 29.9), TB is KW0 again (x1 0.53 / 0.78, movies 15.6 - 81.3).
+  * **TM is the best GFP model there is**: TB's walkers on the movies with a third of its controls, and 3 - 5 points
+    more precision on the simulations -- though GFP's walkers (750 - 3800 photons on 390 - 780) reach past both of
+    its ceilings.  A tier's top edge is cheap to cross, its bottom edge is not: on far-red (100 - 330 photons on 10 -
+    18.5, under TM's 150 and 20) it loses half to two thirds of TD's walkers -- KM's lesson again.
+  * MotorPAINT (`plugin_models.py`, TB / TD against TM on both colours): the dim colour 2 keeps 18 - 35 stuck motors
+    per 100 um^2 with TD and 5 - 9 with TM; colour 1 is alike under TB and TM.
+  * So a selector errs downward: the lowest tier whose bottom edges lie under the data's photons and background.
