@@ -97,3 +97,43 @@ def test_after_a_fit_the_form_says_what_the_fit_said_of_its_model():
     # another model chosen since: the fit said nothing of it
     assert last_verdict(ctx, SimpleNamespace(model=SimpleNamespace(path="shipped: GS2"))) == []
     assert last_verdict(None, SimpleNamespace(model=SimpleNamespace(path="shipped: GS4"))) == []
+
+
+def _scatter(rng, frames, per_frame, size=64.0):
+    f = np.repeat(np.arange(frames), per_frame)
+    return f, rng.uniform(0, size, len(f)), rng.uniform(0, size, len(f))
+
+
+def test_spots_brighter_than_the_training_are_split_and_the_next_tier_up_is_offered():
+    """A model on spots brighter than its training reports photons below its top but localizes each spot
+    several times: the split, not the photons, says so."""
+    rng = np.random.default_rng(6)
+    f, x, y = _scatter(rng, 200, 30)
+    # each spot found twice more, its wings 0.5 - 1 px away
+    a = rng.uniform(0, 2 * np.pi, (2, len(f)))
+    r = rng.uniform(0.5, 1.0, (2, len(f)))
+    F = np.r_[f, f, f]
+    X, Y = np.r_[x, x + r[0] * np.cos(a[0]), x + r[1] * np.cos(a[1])], np.r_[y, y + r[0] * np.sin(a[0]), y + r[1] * np.sin(a[1])]
+    n = len(F)
+    cols = {"photons": rng.uniform(2000, 7500, n), "background": rng.uniform(200, 300, n),
+            "sigma_nm": rng.uniform(110, 160, n)}
+    v = suited.check(META, cols["photons"], cols["background"], cols["sigma_nm"], PIXEL, SHIPPED, "GS4",
+                     positions=(F, X, Y))
+    assert any("splits them" in s for s in v.said)
+    assert v.better == "GS5"
+    # the same photons at the same positions found once each: suited
+    one = suited.check(META, cols["photons"][:len(f)], cols["background"][:len(f)], cols["sigma_nm"][:len(f)],
+                       PIXEL, SHIPPED, "GS4", positions=(f, x, y))
+    assert one.suited
+
+
+def test_molecules_along_a_line_are_not_taken_for_split_spots():
+    """Filaments put neighbours close by, but nearly as many 2 - 3 pixels away as within one: four filaments
+    across the frame, 8 molecules lit on each a frame (a dense dSTORM movie), counted at their true places --
+    more close pairs than a model resolves."""
+    rng = np.random.default_rng(7)
+    f = np.repeat(np.arange(300), 32)
+    x = rng.uniform(0, 64, len(f))
+    y = 8 + 16 * rng.integers(0, 4, len(f)) + rng.normal(0, 0.3, len(f))
+    share, ratio = suited.close_pairs(f, x, y)
+    assert share > 0.1 and ratio < suited.SPLIT_RATIO

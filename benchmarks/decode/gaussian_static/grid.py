@@ -56,7 +56,8 @@ def draw(a):
 
 
 KEEP = ("jaccard", "recall", "precision", "rmse_lat_nm", "rmse_ax_nm", "crlb_width_lat", "pixel_ks_excess",
-        "pixel_mod", "molecules", "threshold", "suited", "said", "found_photons", "found_background")
+        "pixel_mod", "molecules", "threshold", "suited", "said", "found_photons", "found_background",
+        "close_share", "close_ratio")
 
 
 #: a molecule counts (missed or found) from this share of its level's lower edge in the frame: the 100-photon rule
@@ -93,8 +94,10 @@ def evaluate(model_path, path, device, level):
     from smappy.training.suited import check
     meta = read_metadata(model_path)
     sigma = width_of(to(e["z_nm"]), meta["psf"]) if meta.get("psf") else None
-    v = check(meta, to(e["photons"]), to(e["background"]), sigma, pixel_nm)
-    out.update(suited=v.suited, said=v.said, found_photons=v.data.photons, found_background=v.data.background)
+    v = check(meta, to(e["photons"]), to(e["background"]), sigma, pixel_nm,
+              positions=(found["frame"], found["xyz"][:, 0], found["xyz"][:, 1]))
+    out.update(suited=v.suited, said=v.said, found_photons=v.data.photons, found_background=v.data.background,
+               close_share=v.data.shares.get("close_share"), close_ratio=v.data.shares.get("close_ratio"))
     return out
 
 

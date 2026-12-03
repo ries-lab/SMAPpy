@@ -430,8 +430,12 @@ def model_verdict(locs, meta: dict, pixel_nm=None, current: str = ""):
     from ..training.suited import check
     col = lambda name: np.asarray(locs[name]) if name in locs else None
     offered = shipped_models.entries(SHIPPED_KIND) if meta.get("psf") else []
+    positions = None
+    if pixel_nm is not None and all(c in locs for c in ("frame", "x_nm", "y_nm")):
+        px, py = (float(v) for v in np.broadcast_to(np.asarray(pixel_nm, float), 2))
+        positions = (col("frame"), col("x_nm") / px, col("y_nm") / py)
     return check(meta, col("photons"), col("background"), col("sigma_nm") if meta.get("psf") else None,
-                 pixel_nm, shipped=offered, current=current)
+                 pixel_nm, shipped=offered, current=current, positions=positions)
 
 
 def range_warnings(locs, meta: dict, pixel_nm=None, current: str = "") -> list:

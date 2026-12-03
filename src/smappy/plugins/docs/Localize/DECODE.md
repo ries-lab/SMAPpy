@@ -1,6 +1,6 @@
 ---
 version: "3"
-covers: [smappy.plugins.fit_decode.field_warnings, smappy.plugins.fit_decode.DecodeFit.fourpi_model, smappy.netfit.fourpi.FourPiPredictor, smappy.plugins.fit_decode.fourpi_calibration, smappy.training.predictors.fourpi, smappy.netfit.field.FieldRecord, smappy.plugins.fit_decode.DecodeFit, smappy.netfit.fit_two.TwoChannelPredictor, smappy.plugins.fit_decode.DecodeFit.channel_move, smappy.channel_move.ChannelMove, smappy.plugins.fit._TwoChannelFit.measure_move, smappy.netfit.fit_two.moved_calibration, smappy.plugins.fit_decode.two_channel_calibration, smappy.training.predictors.load, smappy.netfit.predict.Predictor, smappy.netfit.predict.auto_batch, smappy.plugins.fit_decode.DecodeFit.condition_warnings, smappy.plugins.fit_decode.torch_here, smappy.calibration_list.differences, smappy.plugins.fit_decode.model_summary, decode_smlm.predict.auto_batch, smappy.plugins.fit_decode.range_warnings, smappy.plugins.fit_decode.model_verdict, smappy.training.suited.check, smappy.training.suited.judge, smappy.training.suited.better_shipped, smappy.training.suited.suggestion, smappy.plugins.fit_decode.frame_background_line, smappy.plugins.fit_decode.last_verdict, smappy.plugins.fit_decode.DecodeFit.checks, smappy.plugins.fit_decode.read_model, smappy.plugins.fit_decode._mirrored, smappy.window_engine.WindowEngine, smappy.pipeline.drive, smappy.training.model_file.read_metadata, smappy.plugins.fit_decode.remote_predictor, smappy.decode_remote.RemotePredictor, decode_smlm.serve.serve, decode_smlm.neuralfitter.models.model_speced_impl.SigmaMUNet, decode_smlm.neuralfitter.loss.GaussianMMLoss, decode_smlm.neuralfitter.post_processing.SpatialIntegration, decode_smlm.utils.param_io.autoset_scaling]
+covers: [smappy.plugins.fit_decode.field_warnings, smappy.plugins.fit_decode.DecodeFit.fourpi_model, smappy.netfit.fourpi.FourPiPredictor, smappy.plugins.fit_decode.fourpi_calibration, smappy.training.predictors.fourpi, smappy.netfit.field.FieldRecord, smappy.plugins.fit_decode.DecodeFit, smappy.netfit.fit_two.TwoChannelPredictor, smappy.plugins.fit_decode.DecodeFit.channel_move, smappy.channel_move.ChannelMove, smappy.plugins.fit._TwoChannelFit.measure_move, smappy.netfit.fit_two.moved_calibration, smappy.plugins.fit_decode.two_channel_calibration, smappy.training.predictors.load, smappy.netfit.predict.Predictor, smappy.netfit.predict.auto_batch, smappy.plugins.fit_decode.DecodeFit.condition_warnings, smappy.plugins.fit_decode.torch_here, smappy.calibration_list.differences, smappy.plugins.fit_decode.model_summary, decode_smlm.predict.auto_batch, smappy.plugins.fit_decode.range_warnings, smappy.plugins.fit_decode.model_verdict, smappy.training.suited.check, smappy.training.suited.judge, smappy.training.suited.better_shipped, smappy.training.suited.suggestion, smappy.training.suited.close_pairs, smappy.plugins.fit_decode.frame_background_line, smappy.plugins.fit_decode.last_verdict, smappy.plugins.fit_decode.DecodeFit.checks, smappy.plugins.fit_decode.read_model, smappy.plugins.fit_decode._mirrored, smappy.window_engine.WindowEngine, smappy.pipeline.drive, smappy.training.model_file.read_metadata, smappy.plugins.fit_decode.remote_predictor, smappy.decode_remote.RemotePredictor, decode_smlm.serve.serve, decode_smlm.neuralfitter.models.model_speced_impl.SigmaMUNet, decode_smlm.neuralfitter.loss.GaussianMMLoss, decode_smlm.neuralfitter.post_processing.SpatialIntegration, decode_smlm.utils.param_io.autoset_scaling]
 ---
 
 ## What it does
@@ -268,7 +268,18 @@ pixels are compared with what the training drew:
   the bottom), so a median below it says the data are much dimmer and dim
   molecules are missed;
 * more than 10 % of the spots narrower or wider than the widths it was trained
-  on, in pixels.
+  on, in pixels;
+* spots split: a model on spots brighter than its training does not report
+  more photons -- one trained on 1 000 to 8 000 reported about 6 500 for spots
+  of 14 000 and of 40 000 -- but takes a bright spot's wings for neighbours and
+  localizes it several times (its precision fell from 0.99 to 0.65 and 0.30).
+  So the nearest neighbours in the same frame are counted, in a few hundred
+  frames: more than 15 % of the localizations with another within a pixel,
+  and more than twice as many within a pixel as 2 to 3 pixels away, says the
+  spots are split.  On its own data a model finds 1 to 4 % within a pixel
+  (fewer than chance: it resolves no pair that close), on spots too bright 36
+  to 44 %.  The second condition keeps molecules on filaments from looking
+  alike, up to about one lit molecule in 5 pixels of a filament.
 
 Fewer than 20 localizations say nothing.  Each finding is a warning in the
 run's text, and so in the session's history and the fitted file's `warnings`,

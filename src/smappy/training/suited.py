@@ -4,8 +4,15 @@ pixels -- with a better shipped model, or the ranges to train one on, when it is
 
 A network reports only what it learnt to: its photons stop at 1.2 times the training's top, its background
 likewise and its width at 1.2 times the range's half beyond the middle (`netfit.network.Scaling`).  So data
-brighter, wider or on more background than the training pile up at those caps (a share beyond the range),
-and data dimmer than it are found less and their photons fall low (a low median).  On data the model was
+wider or on more background than the training pile up at those caps (a share beyond the range), and data
+dimmer than it are found less and their photons fall low (a low median).  Data brighter than the training do
+not show in the photons -- a model of 1 000 - 8 000 photons reported 6 500 at the median for spots of 14 000
+and of 40 000 -- but in the positions: it takes a bright spot's wings for neighbours and localizes it several
+times, so its precision fell from 0.99 to 0.65 and 0.30 while its recall stayed 1.  So the nearest
+neighbours in the same frame are counted (`close_pairs`): on data a model was trained for it finds fewer
+within a pixel than chance (it resolves no pair that close), 1 - 4 %; on spots brighter than its training
+36 - 44 %.  A share within a pixel against the share 2 - 3 pixels away keeps lines and clusters of molecules
+from looking alike (docs/decode/static-gaussian-models.md).  On data the model was
 trained for, the in-frame photons of the molecules on have their median at about 2.4 times the range's
 bottom (a blink's first and last frames are partly lit) and 23 % of them below it: so the bottom is said to be
 missed only when the median is below it (docs/decode/static-gaussian-models.md).
@@ -34,6 +41,39 @@ MIN_LOCS = 20
 #: 90th, background from half the 5th to twice the 95th (rather broader than too narrow, Jonas 2026-12-02)
 PHOTONS_WIDEN, BACKGROUND_WIDEN = 2.0, 2.0
 PHOTONS_FLOOR = 30.0
+#: bright spots split (`close_pairs`): more than this share of the localizations with another within a pixel in
+#: the same frame, and more than this many times as many within a pixel as 2 - 3 pixels away.  A uniform scatter
+#: gives 0.2, molecules on a line 1 at low density and 1.7 at 8 lit at once on 64 pixels of one filament (their
+#: true positions; a model resolves fewer of the close ones); a model on its own data 0.06 - 0.15, on spots 2 - 5
+#: times too bright 2.5 - 7.  Filaments lit denser than one molecule in 5 pixels can be taken for split spots
+SPLIT_SHARE, SPLIT_RATIO = 0.15, 2.0
+#: frames sampled for the nearest neighbours: enough for a share to a percent, fast on any table
+SPLIT_FRAMES = 300
+
+
+def close_pairs(frame, x_px, y_px, frames: int = SPLIT_FRAMES, seed: int = 0) -> tuple:
+    """``(share, ratio)`` of the localizations' nearest neighbours in the same frame (positions in pixels): the
+    share within one pixel, and how many are within one pixel against 2 - 3 pixels away; over ``frames``
+    frames drawn at random.  ``(0, 0)`` for too few."""
+    from scipy.spatial import cKDTree
+    frame = np.asarray(frame)
+    x, y = np.asarray(x_px, float), np.asarray(y_px, float)
+    order = np.argsort(frame, kind="stable")
+    _, starts, counts = np.unique(frame[order], return_index=True, return_counts=True)
+    rng = np.random.default_rng(seed)
+    pick = np.flatnonzero(counts > 1)
+    if len(pick) > frames:
+        pick = rng.choice(pick, frames, replace=False)
+    near = []
+    for k in pick:
+        i = order[starts[k]:starts[k] + counts[k]]
+        d, _ = cKDTree(np.c_[x[i], y[i]]).query(np.c_[x[i], y[i]], k=2)
+        near.append(d[:, 1])
+    if not near:
+        return 0.0, 0.0
+    d = np.concatenate(near)
+    within, far = int(np.sum(d < 1.0)), int(np.sum((d >= 2.0) & (d < 3.0)))
+    return float(within / len(d)), float(within / max(far, 1))
 
 
 def _pair(v):
@@ -90,10 +130,13 @@ def data_ranges(photons=None, background=None, sigma_nm=None, pixel_nm=None) -> 
                       background=None if background is None else pct(background, (5, 50, 95)), widths_px=widths)
 
 
-def shares(model: dict, photons=None, background=None, sigma_nm=None, pixel_nm=None) -> dict:
+def shares(model: dict, photons=None, background=None, sigma_nm=None, pixel_nm=None, positions=None) -> dict:
     """The share of the localizations beyond each of the model's ranges: ``photons_above``,
-    ``background_above``, ``background_below``, ``widths_outside``."""
+    ``background_above``, ``background_below``, ``widths_outside``; with ``positions`` (frame, x, y in
+    pixels) ``close_share`` and ``close_ratio`` (`close_pairs`)."""
     out = {}
+    if positions is not None:
+        out["close_share"], out["close_ratio"] = close_pairs(*positions)
     if photons is not None and model.get("photons"):
         out["photons_above"] = float(np.mean(np.asarray(photons, float) > model["photons"][1] * SLACK))
     if background is not None and model.get("background"):
@@ -114,8 +157,15 @@ def judge(model: dict, data: DataRanges) -> list:
         return []
     said, s = [], data.shares
     ph, bg = model.get("photons"), model.get("background")
+    split = s.get("close_share", 0.0) > SPLIT_SHARE and s.get("close_ratio", 0.0) > SPLIT_RATIO
+    if split:
+        said.append(f"the spots are brighter than the model was trained for{f' (up to {ph[1]:,.0f} photons a frame)' if ph else ''}: "
+                    f"it splits them, {s['close_share']:.0%} of the localizations have another within a pixel in the "
+                    f"same frame -- most of those are false")
     if ph and data.photons:
-        if s.get("photons_above", 0.0) > BEYOND:
+        if split:
+            pass
+        elif s.get("photons_above", 0.0) > BEYOND:
             said.append(f"{s['photons_above']:.0%} of the localizations have more photons than the training drew "
                         f"({ph[1]:,.0f}, {model.get('photons_top', 'the top of its range')}): their photons and "
                         f"positions are extrapolated")
@@ -167,6 +217,14 @@ def better_shipped(entries: list, data: DataRanges, current: str = "") -> dict |
     return None if best is None or best.get("name") == current else best
 
 
+def _brighter(data: DataRanges, model: dict) -> DataRanges:
+    """The data as a split model's caps leave them: brighter than its top by at least its cap, the rest as found;
+    for `better_shipped` to offer a model that reaches past them."""
+    hi = model.get("photons", (0, 0))[1]
+    # the next tier up, as a start: a model that splits those too is said to again
+    return DataRanges(data.n, (hi, 1.5 * hi, 2.5 * hi), data.background, data.widths_px, data.shares)
+
+
 @dataclass
 class Suggestion:
     """The ranges a training for the data would draw: photons a frame, background a pixel, widths in pixels."""
@@ -191,8 +249,10 @@ def suggestion(data: DataRanges, model: dict | None = None) -> Suggestion | None
         return None
     hi_cap = model.get("photons", (0, 0))[1] * 1.2 if model and model.get("photons") else np.inf
     top = data.photons[2] * PHOTONS_WIDEN
-    if data.photons[2] >= hi_cap / SLACK:
-        top = max(top, 2 * hi_cap)
+    split = (data.shares.get("close_share", 0.0) > SPLIT_SHARE and data.shares.get("close_ratio", 0.0) > SPLIT_RATIO)
+    if data.photons[2] >= hi_cap / SLACK or split:
+        # at the cap, or split: the data's own top is not known -- beyond the model's, how far the prefit says
+        top = max(top, 2 * hi_cap if np.isfinite(hi_cap) else top)
     photons = (max(PHOTONS_FLOOR, data.photons[0] / PHOTONS_WIDEN), top)
     background = None
     if data.background:
@@ -235,15 +295,19 @@ class Verdict:
 
 
 def check(meta: dict, photons=None, background=None, sigma_nm=None, pixel_nm=None, shipped: list | None = None,
-          current: str = "") -> Verdict:
+          current: str = "", positions=None) -> Verdict:
     """The verdict on a model (its file's record ``meta``) for what it found: the columns of its table, the
-    data's pixel; ``shipped``: the registry's entries to offer one of (`shipped_models.entries`), ``current``
-    the shipped name in use, if any."""
+    data's pixel, ``positions`` (frame, x, y in pixels) for split spots; ``shipped``: the registry's entries to
+    offer one of (`shipped_models.entries`), ``current`` the shipped name in use, if any."""
     model = trained_for(meta)
     data = data_ranges(photons, background, sigma_nm, pixel_nm)
-    data.shares = shares(model, photons, background, sigma_nm, pixel_nm)
+    data.shares = shares(model, photons, background, sigma_nm, pixel_nm, positions)
     said = judge(model, data)
     if not said:
         return Verdict([], data)
-    best = better_shipped(shipped or [], data, current)
+    split = data.shares.get("close_share", 0.0) > SPLIT_SHARE and data.shares.get("close_ratio", 0.0) > SPLIT_RATIO
+    # a split model's photons are not the data's: no shipped model is judged from them, only brighter ones
+    best = better_shipped([e for e in (shipped or []) if not split or
+                           (_pair((e.get("trained_for") or {}).get("photons")) or (0, 0))[1] > model.get("photons", (0, np.inf))[1]],
+                          data if not split else _brighter(data, model), current)
     return Verdict(said, data, better=best["name"] if best else "", suggest=suggestion(data, model))
