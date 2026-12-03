@@ -54,9 +54,10 @@ often (55–72 % of their localizations against 30–34 %), and far fewer stuck
 or diffusing molecules are called walkers.
 
 **What it needs**: nothing but the movie, the camera and, for two colours,
-the beads that register the halves.  *trained model* starts on *auto*: SMAPpy
-ships three tracking models that differ by how bright the spots are and how
-much background they sit on, and each half of the movie gets the one its own
+the beads that register the halves.  *trained model* and *second colour's*
+start empty, which is *auto* -- said in grey inside each field: SMAPpy ships
+three tracking models that differ by how bright the spots are and how much
+background they sit on, and each half of the movie gets the one its own
 frames call for (see *The model on auto* below):
 
 | model | photons a frame | background a pixel | for |
@@ -82,7 +83,8 @@ moving molecules is refused, and so is a model of the tracks pilot with
 outputs no longer read.
 
 **Shipped models by name**: the menu beside *trained model* and *second
-colour's* lists *auto* and each shipped model with what it was trained for.
+colour's* lists *auto* (the field emptied) and each shipped model with what
+it was trained for.
 A chosen one reads `shipped: NAME`, which a saved workflow or batch keeps,
 so it runs the same model on another computer.  A model trained on
 Gaussians is not tied to a camera: it sees spots a range of pixels wide, so
@@ -267,16 +269,17 @@ first and last 3 of each half are not localized.
 
 ## Parameters
 ### model.path
-*auto* unless the data fall outside every shipped model (the run says so):
-then a job folder's `model.safetensors` from the training window with
-*molecules move* on.  A model's header says whether it predicts offsets; a
+Empty (*auto*) unless the data fall outside every shipped model (the run
+says so): then a job folder's `model.safetensors` from the training window
+with *molecules move* on.  A model's header says whether it predicts offsets; a
 model without them is refused before the movie is read.
 
 ### model.path_2
 For a split camera whose dyes differ in brightness and background (GFP and
 a far-red dye), a model trained for each half: the training window's
-`_other` job.  Empty, the first model serves both halves -- on *auto* each
-half still gets its own shipped model.
+`_other` job.  Empty, the second half gets its own shipped model (*auto*),
+whatever the first field holds; for one model on both halves, choose it in
+both.
 
 ### model.threshold
 Lower finds more dim molecules and more false ones; the linking and the

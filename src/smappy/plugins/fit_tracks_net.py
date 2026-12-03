@@ -53,8 +53,15 @@ from .fit_tracks import (
 LABEL = "Fit moving spots (network)"
 MODEL_FILTER = "SMAPpy's tracking models (*.safetensors);;All files (*)"
 assert LABEL != FMS_LABEL
-#: a model field's value for each half's own shipped tier (`TierChooser`, `track_net.choose_tier`)
+#: a model field left empty is *auto*: the half's own shipped tier (`TierChooser`, `track_net.choose_tier`), shown
+#: in grey inside the field and offered at the top of its menu as every path field on auto is (`gui.params`);
+#: the word itself, as the field held it on 2026-12-03, is read the same
 AUTO = "auto"
+AUTO_HINT = "auto: the shipped model for this half's brightness and background"
+
+
+def is_auto(path) -> bool:
+    return not path or path == AUTO
 
 
 class TierChooser:
@@ -87,13 +94,13 @@ def tracking_tiers() -> list:
 @dataclass
 class NetModelSettings:
     """The trained networks: one, or one per colour."""
-    path: str = param(AUTO, label="trained model", kind="open_file", file_filter=MODEL_FILTER,
-                      help="auto: the shipped model for each half's brightness and background; or a model "
-                           "trained with moving molecules (Train a model..., molecules move), or a shipped one "
-                           "from the menu, downloaded at the first run")
+    path: str = param("", label="trained model", kind="open_file", file_filter=MODEL_FILTER,
+                      help="empty: auto, the shipped model for the (first) half's brightness and background; or "
+                           "a model trained with moving molecules (Train a model..., molecules move), or a "
+                           "shipped one from the menu, downloaded at the first run")
     path_2: str = param("", label="second colour's", kind="open_file", file_filter=MODEL_FILTER,
-                        help="the model for the split camera's second half, trained for its dye; empty: as the "
-                             "first (on auto, its own tier)")
+                        help="the model for the split camera's second half, trained for its dye; empty: auto, "
+                             "the shipped model for that half's own brightness and background")
     threshold: float = param(0.5, label="threshold", min=0.01, max=0.99, advanced=True,
                              help="the detection probability a localization must reach")
     device: str = param("auto", label="device", choices=DEVICES, advanced=True,
@@ -155,9 +162,7 @@ class NetTrackFitSettings:
 
 def tracking_model_problem(path) -> Optional[str]:
     """Why a model file is no tracking model (None: it is one), read from its header without torch."""
-    if not path:
-        return "choose a trained model"
-    if path == AUTO:
+    if is_auto(path):
         return None if tracking_tiers() else ("this SMAPpy lists no shipped tracking models: choose a trained "
                                               "model")
     from .. import shipped_models
@@ -221,19 +226,19 @@ class FitTracksNet(FitTracks):
             # a shipped model downloaded here the first time (`shipped_models`), its file thereafter
             return Predictor(model_file(shipped_models.resolve(path, report)), device,
                              threshold=settings.model.threshold, batch=settings.model.batch)
-        for path in (settings.model.path, settings.model.path_2):
-            if not path:
-                continue
+        chooser = None
+        # one field per half -- the second only on two channels -- each empty for its own shipped tier
+        for path in (settings.model.path, settings.model.path_2)[:2 if settings.channels.two else 1]:
             problem = tracking_model_problem(path)
             if problem:
                 raise ValueError(problem)
-            if path == AUTO:
-                tiers = tracking_tiers()
-                predictors.append(TierChooser(tiers, [load(shipped_models.token(e["name"])) for e in tiers]))
+            if is_auto(path):
+                if chooser is None:
+                    tiers = tracking_tiers()
+                    chooser = TierChooser(tiers, [load(shipped_models.token(e["name"])) for e in tiers])
+                predictors.append(chooser)
             else:
                 predictors.append(load(path))
-        if not predictors:
-            raise ValueError("choose a trained model")
         return predictors
 
     def engine(self, settings, camera, finder, model, source=None):
@@ -254,7 +259,7 @@ class FitTracksNet(FitTracks):
         from ..pipeline import _version
         from . import settings_values
         return {"source": str(source) if source is not None else None, "camera": camera.to_dict(),
-                "network_tracks": {"models": [str(settings.model.path), str(settings.model.path_2)],
+                "network_tracks": {"models": [str(settings.model.path or AUTO), str(settings.model.path_2 or AUTO)],
                                    "device": model[0].device, "threshold": model[0].threshold,
                                    "window": model[0].window,
                                    "calibration": model[0].metadata.get("calibration_source")},
@@ -382,10 +387,12 @@ class FitTracksNet(FitTracks):
         from .. import shipped_models
         offered = shipped_models.choices("tracking")
         if offered:
-            auto = [(AUTO, "auto: the shipped model for each half's brightness and background")]
-            state.choices["model.path"] = auto + offered
-            state.choices["model.path_2"] = auto + offered
-        if settings.model.path and state.notice is None:
+            # the menu puts auto, the empty field, above them, worded as the grey text inside it
+            state.choices["model.path"] = offered
+            state.choices["model.path_2"] = offered
+        state.hints["model.path"] = AUTO_HINT if two else "auto: the shipped model for the data's brightness and background"
+        state.hints["model.path_2"] = AUTO_HINT
+        if not is_auto(settings.model.path) and state.notice is None:
             from . import Notice
             problem = tracking_model_problem(settings.model.path)
             if problem:

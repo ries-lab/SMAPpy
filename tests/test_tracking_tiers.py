@@ -78,22 +78,57 @@ def tiers_listed(tmp_path, monkeypatch):
     return path
 
 
-def test_the_fitter_starts_on_auto_and_offers_it_first_beside_the_shipped_tiers(tiers_listed, tmp_path, monkeypatch):
+def test_an_empty_model_field_is_auto_for_its_half_said_in_grey_and_the_menu_lists_the_tiers(tiers_listed, tmp_path,
+                                                                                               monkeypatch):
+    # both fields alike on two channels: nothing typed, "auto: ..." inside each (Jonas, 2026-12-03)
+    from smappy.plugins import settings_from
     from smappy.plugins.fit_tracks_net import (
         AUTO,
         FitTracksNet,
         NetTrackFitSettings,
         tracking_model_problem,
     )
-    settings = NetTrackFitSettings()
-    assert settings.model.path == AUTO and tracking_model_problem(AUTO) is None
+    settings = settings_from(NetTrackFitSettings, {"channels.split": "two channels"})
+    assert settings.model.path == "" and settings.model.path_2 == ""
+    assert tracking_model_problem("") is None and tracking_model_problem(AUTO) is None    # the word read the same
     state = FitTracksNet().describe(None, settings)
-    offered = [value for value, _ in state.choices["model.path"]]
-    assert offered == [AUTO, "shipped: tracking dim", "shipped: tracking mid", "shipped: tracking bright"]
+    for name in ("model.path", "model.path_2"):
+        assert state.hints[name].startswith("auto: ")           # the widget's menu puts auto first, so worded
+        assert [v for v, _ in state.choices[name]] == ["shipped: tracking dim", "shipped: tracking mid",
+                                                        "shipped: tracking bright"]
     empty = tmp_path / "none.json"
     empty.write_text(json.dumps({"models": []}), encoding="utf-8")
     monkeypatch.setenv("SMAPPY_SHIPPED_MODELS", str(empty))
-    assert "no shipped tracking models" in tracking_model_problem(AUTO)
+    assert "no shipped tracking models" in tracking_model_problem("")
+
+
+@pytest.mark.parametrize("split, path, path_2, expected", [
+    ("whole chip", "", "/mine_other.safetensors", ["auto"]),              # one half: the second field unread
+    ("two channels", "", "", ["auto", "auto"]),                             # each half its own tier
+    ("two channels", "/mine.safetensors", "", ["/mine.safetensors", "auto"]),
+    ("two channels", "", "/mine_other.safetensors", ["auto", "/mine_other.safetensors"])])
+def test_each_half_gets_its_fields_model_or_on_an_empty_one_the_tier_chooser(tiers_listed, monkeypatch, split, path,
+                                                                            path_2, expected):
+    from smappy import shipped_models
+    from smappy.netfit import predict
+    from smappy.plugins import fit_decode, fit_tracks_net, settings_from
+
+    class Loaded:
+        window, device, threshold, metadata = 3, "cpu", 0.5, {}
+
+        def __init__(self, path, *a, **k):
+            self.path = path
+    monkeypatch.setattr(fit_decode, "torch_here", lambda: True)
+    monkeypatch.setattr(fit_decode, "model_file", lambda p: p)
+    monkeypatch.setattr(predict, "Predictor", Loaded)
+    monkeypatch.setattr(shipped_models, "resolve", lambda p, report=None: p)
+    monkeypatch.setattr(fit_tracks_net, "tracking_model_problem", lambda p: None)
+    s = settings_from(fit_tracks_net.NetTrackFitSettings, {"channels.split": split, "model.path": path,
+                                                           "model.path_2": path_2})
+    got = fit_tracks_net.FitTracksNet().model(s, None)
+    assert ["auto" if isinstance(m, fit_tracks_net.TierChooser) else m.path for m in got] == expected
+    choosers = {id(m) for m in got if isinstance(m, fit_tracks_net.TierChooser)}
+    assert len(choosers) <= 1                       # the tiers loaded once, each half choosing for itself
 
 
 class _Stub:

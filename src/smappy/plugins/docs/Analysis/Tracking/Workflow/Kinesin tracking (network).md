@@ -22,8 +22,8 @@ between data sets:
 * *read* -- the whole chip (one colour), or *two channels*, a split
   camera's halves;
 * *excitation* -- simultaneous, or alternating lasers;
-* *trained model* and *second colour's model* -- the network.  On *auto*,
-  as it starts, each half gets the shipped tracking model that its own
+* *trained model* and *second colour's model* -- the network.  Left empty
+  (*auto*, said in grey inside each field), as they start, each half gets the shipped tracking model that its own
   frames call for -- *tracking dim* for far-red dyes, *tracking mid* for
   fluorescent proteins, *tracking bright* for bright spots on a high
   background -- downloaded the first time (see

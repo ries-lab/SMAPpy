@@ -53,7 +53,9 @@ def _settings(files, **more):
     from smappy.gui.live_session import fit_settings
     values = {"source.path": str(files["tif"]), "camera.conversion": 1.0, "camera.offset": 0.0,
               "camera.pixelsize_um": 0.1, "camera.em_on": False, "camera.frame_time_ms": 50.0,
-              "model.path": str(files["model"]), "model.device": "cpu", "model.threshold": 0.0,
+              # both halves the test's model: an empty field is auto, the shipped models (downloaded)
+              "model.path": str(files["model"]), "model.path_2": str(files["model"]),
+              "model.device": "cpu", "model.threshold": 0.0,
               "model.batch": 4, "output.path": "", "output.raw_frames": 0,
               "channels.split": "two channels", "channels.layout": "right-left", "channels.main_channel": "left",
               "excitation.mode": "auto"}

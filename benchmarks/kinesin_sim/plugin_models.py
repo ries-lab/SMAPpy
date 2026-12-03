@@ -3,6 +3,7 @@ movie with a given pair of models, beside the same on its shuffled control: for 
 movies' lit discs, such as the purified kinesin of motorPAINT (docs/tracking-network-plan.md §8).
 
     python benchmarks/kinesin_sim/plugin_models.py TAG MODEL0 MODEL1 MOVIE ...    MODEL1 "-": MODEL0 for both
+                                                                                 MODEL0 "": auto, each half its tier
 
 The control: each laser's frames (even, odd) in a random order among themselves (`density_compare.shuffled_movie`'s
 way), written beside the movie once.  The camera is the M5's (Fusion BT, as the live movies), typed, since the
@@ -48,7 +49,7 @@ def run(movie: Path, model0: str, model1: str, ms: float) -> dict:
     from smappy.plugins import Context
     s = fit_settings("Localize/Track fit network", {
         "source.path": str(movie), **CAMERA, "camera.frame_time_ms": ms,
-        "model.path": model0, "model.path_2": "" if model1 == "-" else model1, "model.device": "cuda",
+        "model.path": model0, "model.path_2": model0 if model1 == "-" else model1, "model.device": "cuda",
         "output.path": "", "output.raw_frames": 0, "channels.split": "two channels",
         "channels.layout": "right-left mirrored", "channels.main_channel": "left",
         "excitation.mode": "auto", "beads.source": "none"})
