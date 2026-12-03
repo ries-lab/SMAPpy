@@ -42,11 +42,12 @@ MIN_LOCS = 20
 PHOTONS_WIDEN, BACKGROUND_WIDEN = 2.0, 2.0
 PHOTONS_FLOOR = 30.0
 #: bright spots split (`close_pairs`): more than this share of the localizations with another within a pixel in
-#: the same frame, and more than this many times as many within a pixel as 2 - 3 pixels away.  A uniform scatter
-#: gives 0.2, molecules on a line 1 at low density and 1.7 at 8 lit at once on 64 pixels of one filament (their
-#: true positions; a model resolves fewer of the close ones); a model on its own data 0.06 - 0.15, on spots 2 - 5
-#: times too bright 2.5 - 7.  Filaments lit denser than one molecule in 5 pixels can be taken for split spots
-SPLIT_SHARE, SPLIT_RATIO = 0.15, 2.0
+#: the same frame, and more than this many times as many within a pixel as 2 - 3 pixels away.  Measured on the
+#: static grid (docs/decode/static-gaussian-models.md): a model on data within its range at most 0.07 and 0.25
+#: (it merges most true pairs nearer than a pixel: at 50 molecules a 40 x 40 pixels the truth has 0.094, the fit
+#: 0.04); on spots 1.4 - 60 times brighter than its top 0.12 - 0.45 and 0.39 - 7.  Molecules on filaments, 12 lit
+#: at once on each 64 pixels of four, give 0.08 and 0.4 once pairs nearer than 0.8 pixels are merged as a fit does
+SPLIT_SHARE, SPLIT_RATIO = 0.10, 0.35
 #: frames sampled for the nearest neighbours: enough for a share to a percent, fast on any table
 SPLIT_FRAMES = 300
 
@@ -151,13 +152,26 @@ def shares(model: dict, photons=None, background=None, sigma_nm=None, pixel_nm=N
     return out
 
 
+def _split(data: DataRanges) -> bool:
+    """Whether the model split the data's spots: too many close pairs (`SPLIT_SHARE`, `SPLIT_RATIO`)."""
+    return data.shares.get("close_share", 0.0) > SPLIT_SHARE and data.shares.get("close_ratio", 0.0) > SPLIT_RATIO
+
+
+def _background_capped(data: DataRanges, model: dict) -> bool:
+    """Whether the data's background piles at the model's cap (1.2 times its top): spots far too bright for a
+    model read as a background it cannot report, and their split pieces as fewer close pairs than `_split`
+    wants (a dim model on spots 10 times its top, docs/decode/static-gaussian-models.md)."""
+    bg = model.get("background")
+    return bool(bg and data.background and data.background[2] >= 1.2 * bg[1] / SLACK)
+
+
 def judge(model: dict, data: DataRanges) -> list:
     """What is wrong, as sentences ([] for a model suited to the data, or too few localizations to say)."""
     if data.n < MIN_LOCS:
         return []
     said, s = [], data.shares
     ph, bg = model.get("photons"), model.get("background")
-    split = s.get("close_share", 0.0) > SPLIT_SHARE and s.get("close_ratio", 0.0) > SPLIT_RATIO
+    split = _split(data)
     if split:
         said.append(f"the spots are brighter than the model was trained for{f' (up to {ph[1]:,.0f} photons a frame)' if ph else ''}: "
                     f"it splits them, {s['close_share']:.0%} of the localizations have another within a pixel in the "
@@ -176,7 +190,9 @@ def judge(model: dict, data: DataRanges) -> list:
     if bg and data.background:
         if s.get("background_above", 0.0) > BEYOND or data.background[1] > bg[1]:
             said.append(f"{s.get('background_above', 1.0):.0%} of the localizations have a background above the "
-                        f"training's {bg[0]:g} to {bg[1]:g} photons a pixel (up to {data.background[2]:,.0f})")
+                        f"training's {bg[0]:g} to {bg[1]:g} photons a pixel (up to {data.background[2]:,.0f})"
+                        + (" -- at the model's cap: the spots are likely brighter than it was trained for too"
+                           if not split and _background_capped(data, model) else ""))
         elif data.background[1] < bg[0]:
             said.append(f"the background is lower than the model was trained for: {data.background[1]:,.1f} photons "
                         f"a pixel (median), the training drew {bg[0]:g} to {bg[1]:g}")
@@ -249,14 +265,17 @@ def suggestion(data: DataRanges, model: dict | None = None) -> Suggestion | None
         return None
     hi_cap = model.get("photons", (0, 0))[1] * 1.2 if model and model.get("photons") else np.inf
     top = data.photons[2] * PHOTONS_WIDEN
-    split = (data.shares.get("close_share", 0.0) > SPLIT_SHARE and data.shares.get("close_ratio", 0.0) > SPLIT_RATIO)
-    if data.photons[2] >= hi_cap / SLACK or split:
+    beyond = _split(data) or (model is not None and _background_capped(data, model))
+    if data.photons[2] >= hi_cap / SLACK or beyond:
         # at the cap, or split: the data's own top is not known -- beyond the model's, how far the prefit says
         top = max(top, 2 * hi_cap if np.isfinite(hi_cap) else top)
     photons = (max(PHOTONS_FLOOR, data.photons[0] / PHOTONS_WIDEN), top)
     background = None
     if data.background:
         background = (max(data.background[0] / BACKGROUND_WIDEN, 0.5), data.background[2] * BACKGROUND_WIDEN)
+        if model is not None and _background_capped(data, model):
+            # the data's background is not known either: beyond the model's cap, as far as the photons'
+            background = (background[0], max(background[1], 2 * 1.2 * model["background"][1]))
     widths = None
     if data.widths_px:
         widths = (data.widths_px[0], data.widths_px[2])
@@ -305,9 +324,10 @@ def check(meta: dict, photons=None, background=None, sigma_nm=None, pixel_nm=Non
     said = judge(model, data)
     if not said:
         return Verdict([], data)
-    split = data.shares.get("close_share", 0.0) > SPLIT_SHARE and data.shares.get("close_ratio", 0.0) > SPLIT_RATIO
-    # a split model's photons are not the data's: no shipped model is judged from them, only brighter ones
-    best = better_shipped([e for e in (shipped or []) if not split or
+    # a split model's photons are not the data's, nor a capped background: no shipped model is judged from
+    # them, only brighter ones
+    beyond = _split(data) or _background_capped(data, model)
+    best = better_shipped([e for e in (shipped or []) if not beyond or
                            (_pair((e.get("trained_for") or {}).get("photons")) or (0, 0))[1] > model.get("photons", (0, np.inf))[1]],
-                          data if not split else _brighter(data, model), current)
+                          data if not beyond else _brighter(data, model), current)
     return Verdict(said, data, better=best["name"] if best else "", suggest=suggestion(data, model))

@@ -274,12 +274,20 @@ pixels are compared with what the training drew:
   of 14 000 and of 40 000 -- but takes a bright spot's wings for neighbours and
   localizes it several times (its precision fell from 0.99 to 0.65 and 0.30).
   So the nearest neighbours in the same frame are counted, in a few hundred
-  frames: more than 15 % of the localizations with another within a pixel,
-  and more than twice as many within a pixel as 2 to 3 pixels away, says the
-  spots are split.  On its own data a model finds 1 to 4 % within a pixel
-  (fewer than chance: it resolves no pair that close), on spots too bright 36
-  to 44 %.  The second condition keeps molecules on filaments from looking
-  alike, up to about one lit molecule in 5 pixels of a filament.
+  frames: more than 10 % of the localizations with another within a pixel,
+  and more than 0.35 times as many within a pixel as 2 to 3 pixels away, says
+  the spots are split.  On simulated data within its range a model finds at
+  most 7 % within a pixel and a ratio of at most 0.25 (fewer than chance: it
+  resolves no pair that close), on spots 1.4 to 60 times brighter than its top
+  12 to 45 % and a ratio of 0.4 to 7.  Molecules on filaments stay below the
+  share up to about 12 lit at once on 7 micrometres of each;
+* a background piled at the model's cap: spots ten times brighter than a dim
+  model's top are read as a background it cannot report, and their pieces lie
+  too far apart for the split test.  So a background at the cap is said to
+  mean brighter spots too.
+
+Where spots are split or the background is capped, the photons found are not
+the data's, so only brighter shipped models are offered.
 
 Fewer than 20 localizations say nothing.  Each finding is a warning in the
 run's text, and so in the session's history and the fitted file's `warnings`,

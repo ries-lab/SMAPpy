@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import numpy as np
 
 from smappy.locs import Localizations
-from smappy.plugins.fit_decode import frame_background_line, last_verdict, VERDICT_KEY
+from smappy.plugins.fit_decode import VERDICT_KEY, frame_background_line, last_verdict
 from smappy.training import suited
 
 # a model file's record as netfit writes it for a Gaussian model (`netfit.train`): GS4's ranges
@@ -57,6 +57,20 @@ def test_data_brighter_than_the_training_pile_at_its_cap_and_are_warned_about():
     # no shipped model holds them: train one, the top past the cap since the data's own top is not known
     assert v.better == "" and v.suggest.photons[1] >= 2 * 1.2 * 8000
     assert "Train a model" in v.lines()[-1]
+
+
+def test_a_background_piled_at_the_cap_offers_a_brighter_tier():
+    """Spots ten times brighter than a dim model's top: it reads them as background it cannot report, piling at
+    its cap, with photons inside its range -- only a brighter tier is offered, and a training past both caps."""
+    rng = np.random.default_rng(4)
+    meta = {**META, "settings": {"simulation": {"photons_range": [150.0, 1200.0], "background": [2.0, 200.0]}}}
+    cols = _found(rng, 3000, (400, 1100), (150, 240), (100, 200))
+    cols["background"][:1500] = 1.2 * 200
+    v = suited.check(meta, cols["photons"], cols["background"], cols["sigma_nm"], PIXEL, SHIPPED, "GS2")
+    assert any("at the model's cap" in s for s in v.said)
+    # the data taken as 1 - 2.5 times GS2's top: GS4's middle (2,800) is nearest their median (1,800)
+    assert v.better == "GS4"
+    assert v.suggest.photons[1] >= 2 * 1.2 * 1200 and v.suggest.background[1] >= 2 * 1.2 * 200
 
 
 def test_spots_narrower_in_pixels_than_the_training_are_warned_about():
@@ -128,12 +142,19 @@ def test_spots_brighter_than_the_training_are_split_and_the_next_tier_up_is_offe
 
 
 def test_molecules_along_a_line_are_not_taken_for_split_spots():
-    """Filaments put neighbours close by, but nearly as many 2 - 3 pixels away as within one: four filaments
-    across the frame, 8 molecules lit on each a frame (a dense dSTORM movie), counted at their true places --
-    more close pairs than a model resolves."""
+    """Filaments put neighbours close by: four across the frame, 12 molecules lit on each a frame (a dense dSTORM
+    movie), with pairs nearer than 0.8 pixels merged as a fit merges them (a model on such data keeps about 40 %
+    of the true pairs within a pixel) -- many close pairs, yet not taken for split spots."""
+    from scipy.spatial import cKDTree
     rng = np.random.default_rng(7)
-    f = np.repeat(np.arange(300), 32)
+    f = np.repeat(np.arange(300), 48)
     x = rng.uniform(0, 64, len(f))
     y = 8 + 16 * rng.integers(0, 4, len(f)) + rng.normal(0, 0.3, len(f))
-    share, ratio = suited.close_pairs(f, x, y)
-    assert share > 0.1 and ratio < suited.SPLIT_RATIO
+    keep = np.ones(len(f), bool)
+    for k in range(300):
+        rows = np.flatnonzero(f == k)
+        for a, b in cKDTree(np.c_[x[rows], y[rows]]).query_pairs(0.8):
+            if keep[rows[a]] and keep[rows[b]]:
+                keep[rows[b]] = False
+    share, ratio = suited.close_pairs(f[keep], x[keep], y[keep])
+    assert ratio > suited.SPLIT_RATIO and share < suited.SPLIT_SHARE
