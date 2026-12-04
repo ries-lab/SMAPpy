@@ -258,12 +258,22 @@ def test_overlays_are_checked_and_kept_with_a_regions_results(tmp_path):
     from smappy.roi_manager.core import overlay_shapes, region_entry
     shapes = [{"kind": "line", "points": [[0, 0], [10, 5]], "label": "axis"},
               {"kind": "circle", "points": [[1, 2]], "radius": 50},
-              {"kind": "points", "points": [[3, 4], [5, 6]]}]
+              {"kind": "points", "points": [[3, 4], [5, 6]]},
+              {"kind": "polygon", "points": [[0, 0], [10, 0], [10, 10], [0, 0]],
+               "label": "blur"}]
     entry = region_entry(Result(values={"n": 3}, overlays=shapes))
     assert entry["overlays"] == overlay_shapes(shapes)
+    # closed by the drawing: the repeated first corner is dropped
+    assert entry["overlays"][3] == {"kind": "polygon", "label": "blur",
+                                    "points": [[0, 0], [10, 0], [10, 10]]}
     for wrong, why in (([{"kind": "arrow", "points": [[0, 0]]}], "one of"),
                        ([{"kind": "line", "points": [[0, float("nan")]]}], "finite"),
-                       ([{"kind": "circle", "points": [[0, 0]], "radius": 0}], "radius")):
+                       ([{"kind": "circle", "points": [[0, 0]], "radius": 0}], "radius"),
+                       ([{"kind": "polygon", "points": [[0, 0], [1, 0]]}], "3 corners"),
+                       ([{"kind": "polygon", "points": [[0, 0], [1, 0], [0, 0]]}],
+                        "3 corners"),
+                       ([{"kind": "polygon", "points": [[0, 0], [1, 0], [0, float("inf")]]}],
+                        "finite")):
         with pytest.raises(ValueError, match=why):
             overlay_shapes(wrong)
     table = RegionTable()
