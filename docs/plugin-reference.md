@@ -148,13 +148,17 @@ defaults.  Return the settings
 that were actually used -- that is what the history records.
 
 A run in a region may hand back `overlays`, shapes to draw over it in the
-file's nm: `{"kind": "line" | "points" | "circle", "points": [[x, y], ...],
-"radius": r, "label": text}` each (`circle_fit.py`'s fitted circle, the
-*Trace inspector*'s axis).  They are kept with the region's results
-(`RegionTable.overlays`) and drawn, dotted, over the ROI manager's ROI image
--- a picture only: nothing is measured from them and the ROI does not
-change.  A wrong one (an unknown kind, a point that is not finite, more
-than `MAX_OVERLAY_POINTS` in all) is refused (`overlay_shapes`).  To make
+file's nm: `{"kind": "line" | "points" | "circle" | "polygon", "points":
+[[x, y], ...], "radius": r, "label": text}` each (`circle_fit.py`'s fitted
+circle, the *Trace inspector*'s axis).  They are kept with the region's
+results (`RegionTable.overlays`) and drawn over the ROI manager's ROI image,
+lines dotted and a polygon -- a region, such as the band a fitted blur
+covers -- closed and shaded under them; a picture only: nothing is measured
+from them and the ROI does not change.  A wrong one (an unknown kind, a
+point that is not finite, a polygon of fewer than three corners, more than
+`MAX_OVERLAY_POINTS` in all) is refused (`overlay_shapes`).  A plugin that
+must also run on an older SMAPpy asks `"polygon" in OVERLAY_KINDS`
+(`roi_manager.core`) first: an older one refuses the kind.  To make
 one the ROI's own line, *Write results* (to the ROIs).
 
 A run in a region may also hand back `proposals`: what its ROI could be,

@@ -771,6 +771,48 @@ def test_the_roi_image_draws_what_a_step_drew_over_the_roi(tmp_path):
     window.close()
 
 
+def test_a_polygon_a_step_drew_is_shaded_under_the_lines_and_turns_with_the_picture(tmp_path):
+    from smappy.gui.roi_window import OVERLAY_COLOUR
+    from smappy.plugins import Plugin, Result
+    from smappy.roi_manager.pipeline import Step
+
+    class Bands(Plugin):
+        """Two overlapping bands and an outline, as LocMoFit draws them."""
+        changes_locs = False
+        per_region = True
+
+        def run(self, ctx, settings=None):
+            x, y = ctx.region.center if ctx.region is not None else (0.0, 0.0)
+            square = np.array([[-50, -50], [50, -50], [50, 50], [-50, 50]], float)
+            return Result(values={"n": float(len(ctx.locs))}, overlays=[
+                {"kind": "polygon", "points": (square + [x, y]).tolist()},
+                {"kind": "polygon", "points": (square + [x + 30, y]).tolist()},
+                {"kind": "line", "points": [[x - 50, y], [x + 50, y]]}])
+
+    session, window, roi = _shown(tmp_path)
+    project = session.rois
+    project.evaluate(steps=[Step(label="Bands", path="Test/Bands", plugin=Bands(),
+                                 settings=None)])
+    window.redraw()
+    pane = window.roi_pane
+    assert len(pane.fills) == 2                       # an item each, so overlaps show
+    first = pane.fills[0]
+    assert first.brush().color().name() == OVERLAY_COLOUR
+    assert 0 < first.brush().color().alphaF() < 0.5
+    corners = np.array([(p.x(), p.y()) for p in first.polygon()])
+    assert np.allclose(corners.mean(axis=0), roi.center)
+    # children of the turned group, over the picture and under every line
+    order = pane.content.childItems()
+    assert all(f.parentItem() is pane.content for f in pane.fills)
+    assert order.index(pane.image) < order.index(first) < order.index(pane.shapes["roi"])
+    assert order.index(pane.fills[1]) < order.index(pane.shapes["overlay"])
+    xs, _ = pane.shapes["overlay"].getData()
+    assert np.isfinite(xs).sum() == 2                 # the line alone; no polygon edges
+    window._draw_overlays(None)                       # a draft: nothing shaded
+    assert pane.fills == [] and first.scene() is None
+    window.close()
+
+
 def test_dragging_inside_a_polygon_moves_it_and_a_click_inside_only_centres(tmp_path):
     session, window, roi = _shown(tmp_path)
     project = session.rois
