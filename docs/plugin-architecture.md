@@ -82,8 +82,29 @@ imported (`discovery.load_module`), and the Plugins menu and the chooser scan
 again each time they open, so a plugin being written is tried without a
 restart.
 
-Third-party *packages* (a `smappy.plugins` entry point) are not scanned.  If
-that is ever wanted it is one more root, not a new mechanism.
+**A package installs a root.**  An analysis maintained in a package of its
+own, with dependencies SMAPpy should not carry (LocMoFit: JAX), declares
+its folder of plugin files in the entry point group `smappy.plugin_roots`
+-- `locmofit = "locmofitpy.smappy_plugin"`, a dotted path to a folder
+inside the package, no `__init__.py` needed -- and `plugins.package_roots`
+makes it one more root, not a new mechanism.  The group names folders, as
+`config.plugin_roots` does, never plugin objects: discovery still parses
+the files.  The folder is found by `find_spec` of the package's top-level
+name, which locates it without running it, so a package that imports JAX
+costs nothing until its plugin is opened; an entry point whose package is
+gone is a diagnostic.  The package roots come after `builtin` and before
+the user's folder and the preferences' folders, so a user's file or a
+developer's checkout named in the preferences shadows a package's plugin;
+a folder listed twice -- a package's that its own setup script also wrote
+into the preferences -- is kept at its first place only.
+
+A few such packages are offered before they are installed
+(`smappy/optional_plugins.py`): the Plugins menu shows each at its
+plugin's place, *(not installed)*, and a window installs it with this
+Python's pip (`gui/optional_install.py`), as the PSF window installs
+PyTorch.  The list is curated -- installing a package runs its code -- and
+each entry is also an extra of SMAPpy, so the command line can ask for it
+and an update keeps it (`updater.extras_present`).
 
 ### Discovery reads the files; import waits until first use
 
