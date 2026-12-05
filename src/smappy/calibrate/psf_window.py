@@ -34,7 +34,7 @@ from dataclasses import fields, replace
 from pathlib import Path
 from typing import List, Optional
 
-from PySide6.QtCore import QObject, QProcess, Qt, QThread, Signal
+from PySide6.QtCore import QObject, Qt, QThread, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QLabel,
                                QListWidget, QMainWindow, QMessageBox, QProgressBar, QPushButton, QScrollArea,
@@ -402,7 +402,10 @@ class PSFCalibrationWindow(QMainWindow):
                                        "below, and pressing again stops it")
         self.install_button.clicked.connect(self.install_torch)
         layout.addWidget(self.install_button)
-        self._installer = None
+        from ..gui.installer import Installer
+        self._installer = Installer(self)
+        self._installer.line.connect(lambda text: self.status_bar.showMessage(text))
+        self._installer.done.connect(self._installer_finished)
         self._device = None                 # where the pupil model learns, found once (`learning_device`)
 
         self.detect_button = QPushButton("Detect beads")
@@ -508,7 +511,7 @@ class PSFCalibrationWindow(QMainWindow):
         self.notice.setText(note or "")
         self.notice.setVisible(pupil and note is not None)
         # shown only while torch is missing, too old or the CPU's beside a card: nothing to press once it is right
-        self.install_button.setVisible(pupil and (note is not None or self._installer is not None))
+        self.install_button.setVisible(pupil and (note is not None or self._installer.running))
         self.stop_button.setVisible(pupil)
         self.browse_button.setVisible(self.method.has_stack)
         self.toggle_button.setVisible(getattr(self.method, "marks", True))
@@ -1651,35 +1654,18 @@ class PSFCalibrationWindow(QMainWindow):
     # ------------------------------------------------------- installing torch
     def install_torch(self) -> None:
         """pip, in a process of its own: the window stays usable, its output is the progress, and a second
-        press stops it.  torch was never imported here, so what pip installs is used without a restart."""
-        if self._installer is not None:
-            self._installer.kill()
+        press stops it (`gui.installer`).  torch was never imported here, so what pip installs is used without a
+        restart."""
+        if self._installer.running:
+            self._installer.stop()
             return
         from .. import torch_install
         self._replacing = torch_install.cpu_build_on_nvidia()
-        program, *arguments = torch_install.command(replace=self._replacing)
-        process = QProcess(self)
-        process.setProcessChannelMode(QProcess.MergedChannels)
-        process.readyReadStandardOutput.connect(self._installer_output)
-        process.finished.connect(self._installer_finished)
-        self._installer = process
-        from ..gui.activity import activity
-        activity().begin(("install", id(process)), "installing PyTorch")
-        process.finished.connect(lambda *_a, key=("install", id(process)): activity().end(key))
         self.install_button.setText("Stop installing")
         self.status_bar.showMessage("installing " + torch_install.described() + "...")
-        process.start(program, arguments)
+        self._installer.start(torch_install.command(replace=self._replacing), "installing PyTorch")
 
-    def _installer_output(self) -> None:
-        lines = bytes(self._installer.readAllStandardOutput()).decode(errors="replace").strip().splitlines()
-        if lines:
-            self.status_bar.showMessage(lines[-1][:200])
-
-    def _installer_finished(self, code, _status=None) -> None:
-        import importlib
-        importlib.invalidate_caches()
-        self._installer.deleteLater()
-        self._installer = None
+    def _installer_finished(self, code) -> None:
         self.install_button.setText("Install PyTorch")
         missing = torch_missing()
         if missing is not None:

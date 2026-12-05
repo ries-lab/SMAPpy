@@ -24,6 +24,13 @@ tool, or run it without installing:
     uv tool install smappy-smlm
     uvx --from smappy-smlm smappy-gui
 
+Some plugins are maintained in packages of their own, with dependencies a
+plain SMAPpy does not carry: LocMoFit (*Analysis → Measure*) brings JAX. The
+Plugins menu shows each at its place, *(not installed)*, and installs it
+with a click; from a terminal, ask for its extra:
+
+    pip install "smappy-smlm[locmofit]"
+
 To install from a checkout, which builds the C++ extensions (pip 21.3 or newer):
 
     git clone https://github.com/ries-lab/SMAPpy.git
@@ -41,8 +48,8 @@ running SMAPpy. Then, in the same environment you installed it into:
 `pip show smappy-smlm` tells you which version you have; the newest is on
 [PyPI](https://pypi.org/project/smappy-smlm/). If you installed it as a uv
 tool, update from SMAPpy (below) or run the command its *Copy command* gives:
-`uv tool upgrade smappy-smlm` removes a PyTorch added afterwards and replaces
-a CUDA build with PyPI's. In a [pixi](https://pixi.sh)
+`uv tool upgrade smappy-smlm` removes a PyTorch or a plugin's package added
+afterwards and replaces a CUDA build with PyPI's. In a [pixi](https://pixi.sh)
 project, `pixi upgrade smappy-smlm`. In a checkout, run `git pull`, then
 `.venv/bin/python -m pip install -e .` again, which rebuilds the C++
 extensions (in a pixi environment, `pixi reinstall smappy-smlm`).
