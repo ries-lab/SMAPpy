@@ -161,6 +161,10 @@ class LinkOptions:
     segments_more: dict = None             # further `tracking.stitch.SegmentOptions` fields, for the benchmarks
     fill: bool = False                     # a moving track's missing frames filled by still localizations on its line
     fill_gap: int = 2                      # the longest gap filled, own frames
+    states: bool = False                   # one layer, each track's state carried (`tracking.states.link_states`)
+    states_more: dict = None               # further `tracking.states.StateOptions` fields, for the benchmarks
+    pauses: bool = False                   # a track's runs of still localizations split off (`tracking.stitch.split_pauses`)
+    pause_run: int = 5                     # the shortest run split off, localizations
 
 
 def has_cues(locs) -> bool:
@@ -177,7 +181,11 @@ def link_cues(frame, x, y, cue: dict, options: LinkOptions, photons=None, loc_er
     f = np.asarray(frame, np.int64)
     args = (f, x, y, cue["off_dx_px"], cue["off_dy_px"], cue["off_sx_px"], cue["off_sy_px"])
     p_still = np.nan_to_num(np.asarray(cue["p_still"], float))
-    if options.layers and options.fill:
+    if options.states:
+        from .tracking.states import StateOptions, link_states
+        t = link_states(f, x, y, cue, loc_err=loc_err, options=StateOptions(**(options.states_more or {})))
+        layer = (p_still > options.max_still).astype(np.int8)
+    elif options.layers and options.fill:
         from .tracking.offsets import link_by_offsets
         from .tracking.stitch import fill_gaps
         still = p_still > options.max_still
@@ -207,7 +215,7 @@ def link_cues(frame, x, y, cue: dict, options: LinkOptions, photons=None, loc_er
         t = stitch_segments(t, f, x, y, cue, loc_err=loc_err, options=SegmentOptions(**(options.segments_more or {})))
     if options.lines:
         from .tracking.stitch import LineOptions, stitch_lines
-        t = stitch_lines(t, f, x, y, loc_err=loc_err, options=LineOptions(**(options.lines_more or {})))
+        t = stitch_lines(t, f, x, y, loc_err=loc_err, p_walk=cue["p_walk"], options=LineOptions(**(options.lines_more or {})))
     if options.join:
         from .tracking.stitch import StitchOptions, stitch
         t = stitch(t, f, x, y, cue, photons=photons, loc_err=loc_err,
@@ -217,6 +225,9 @@ def link_cues(frame, x, y, cue: dict, options: LinkOptions, photons=None, loc_er
         walking = np.nan_to_num(np.asarray(cue["p_walk"], float)) > 0.5
         diffusing = np.nan_to_num(np.asarray(cue["p_diff"], float)) > 0.5
         t = cut_tracks(t, f, x, y, walking=walking, diffusing=diffusing)
+    if options.pauses:
+        from .tracking.stitch import split_pauses
+        t = split_pauses(t, f, p_still, min_run=int(options.pause_run))
     _, inv, cnt = np.unique(t, return_inverse=True, return_counts=True)
     return np.where((t >= 0) & (cnt[inv] >= 2), t, -1), layer
 

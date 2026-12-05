@@ -303,9 +303,11 @@ class LineOptions:
     max_chi_dof: float = 4.0     # the joint line's chi^2 per degree of freedom, at most (diffusers fail it)
     loc_sigma: float = 0.25      # px, where the table gives no error
     floor: float = 0.1           # px, no error below this (the motion within a frame, the model's)
+    min_walk: float = 0.0        # both pieces' mean p_walk at least this (0: any piece; a still one onto a walker is
+                                 # a pause join, which the two-cell overlay found the riskiest)
 
 
-def stitch_lines(tid, frame, x, y, *, loc_err=None, options: LineOptions = None):
+def stitch_lines(tid, frame, x, y, *, loc_err=None, p_walk=None, options: LineOptions = None):
     """Track ids with pieces joined where x(t) and y(t) of both, near their junction, lie on one straight line:
     no jump, no turn, residuals as small as each piece's own (Jonas, 2026-12-05).  The pieces may overlap in time
     -- the network's flicker leaves a walker as two interleaved tracks -- so long as, in a frame both have, they
@@ -330,15 +332,21 @@ def stitch_lines(tid, frame, x, y, *, loc_err=None, options: LineOptions = None)
     members = [order[s:s + c] for s, c in zip(starts, counts)]
     tree = cKDTree(np.c_[x[order], y[order]])
     piece_of = np.repeat(np.arange(len(ids)), counts)
+    walks = np.ones(len(ids), bool)
+    if p_walk is not None and o.min_walk > 0:
+        pw = np.nan_to_num(np.asarray(p_walk, float))
+        walks = np.array([pw[m].mean() >= o.min_walk for m in members])
     ia, ib, cost = [], [], []
     for i in range(len(ids)):
+        if not walks[i]:
+            continue
         mi = members[i]
         # pieces with a localization near i's last k, starting after i starts and ending after i ends
         near = set()
         for r in mi[-o.k:]:
             near.update(piece_of[tree.query_ball_point([x[r], y[r]], o.reach)].tolist())
         for j in near:
-            if j == i or f0[j] <= f0[i] or f1[j] <= f1[i]:
+            if j == i or f0[j] <= f0[i] or f1[j] <= f1[i] or not walks[j]:
                 continue
             if f0[j] > f1[i] + o.max_gap + 1 or f0[j] < f1[i] - o.max_overlap:
                 continue
@@ -593,3 +601,38 @@ def _one_per_frame(tid, frame, x, y, order):
             drop = r2
         tid[drop] = -1
     return tid
+
+
+def split_pauses(tid, frame, p_still, *, still: float = 0.5, min_run: int = 5, smooth: int = 3) -> np.ndarray:
+    """Each track's pauses as tracks of their own: a run of at least ``min_run`` localizations the network calls
+    still (``p_still`` above ``still``, a running median over ``smooth`` of them, so a frame or two called still
+    inside a walk is no pause) gets a new id, and the rest of the track keeps its id across it.
+
+    Linking the still and the moving localizations together mends the walkers that a still call for a frame
+    or two had broken (docs/tracking-network-plan.md §9), but takes the walker's pauses -- and a stuck molecule
+    it passes -- into it, and *Classify tracks* then calls the whole a stopped track.  A walker is what is wanted
+    whole; a pause apart costs nothing."""
+    from scipy.ndimage import median_filter
+    t = np.asarray(tid, np.int64).copy()
+    f = np.asarray(frame, np.int64)
+    ps = np.nan_to_num(np.asarray(p_still, float), nan=1.0)
+    ok = np.flatnonzero(t >= 0)
+    if not len(ok):
+        return t
+    o = ok[np.lexsort((f[ok], t[ok]))]
+    ids = t[o]
+    starts = np.r_[0, np.flatnonzero(np.diff(ids)) + 1, len(o)]
+    nxt = int(t.max()) + 1
+    for a, b in zip(starts[:-1], starts[1:]):
+        if b - a < min_run:
+            continue
+        rows = o[a:b]
+        s = median_filter(ps[rows], size=smooth, mode="nearest") > still if smooth > 1 else ps[rows] > still
+        if s.all() or not s.any():
+            continue
+        edges = np.flatnonzero(np.diff(np.r_[0, s.astype(np.int8), 0]))
+        for r0, r1 in zip(edges[::2], edges[1::2]):
+            if r1 - r0 >= min_run:
+                t[rows[r0:r1]] = nxt
+                nxt += 1
+    return t

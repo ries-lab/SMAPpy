@@ -88,6 +88,9 @@ class NetworkStateSettings:
     promote: float = param(0.6, label="promoted from", min=0.0, max=1.0,
                            help="a moving track whose mean walking probability reaches this: a walker, if "
                                 "long enough and it moves far enough")
+    moving_only: bool = param(False, label="gate on moving rows", advanced=True,
+                              help="the walkers' mean walking probability over the rows the network does not "
+                                   "call still, so that pauses do not pull a walker under the gate")
     promote_min_locs: int = param(8, label="promoted with", unit="localizations", min=2, advanced=True,
                                   help="a promoted track's fewest localizations")
     promote_min_nm: float = param(400.0, label="promoted moving", unit="nm", min=0.0, advanced=True,
@@ -154,6 +157,7 @@ def options_of(settings: ClassifyTracksSettings):
                          min_pause=int(c.min_pause), stuck_s=c.stuck_s,
                          state_gate=settings.network.gate if settings.network.on else None,
                          state_promote=settings.network.promote if settings.network.on else None,
+                         state_moving=0.5 if settings.network.on and settings.network.moving_only else None,
                          promote_min_locs=int(settings.network.promote_min_locs),
                          promote_min_nm=float(settings.network.promote_min_nm)),
             PairOptions(max_dt_s=p.max_dt_ms / 1000.0, max_distance_nm=p.max_distance_nm,
@@ -276,7 +280,10 @@ class ClassifyTracks(Plugin):
         ctx.report("classifying")
         p_walk = (np.asarray(locs["p_walk"], np.float64) if settings.network.on and "p_walk" in locs
                   else None)
-        table = TC.classify(tid, own, x, y, err, own_s, exposure_s, copts, static, static_step, p_walk)
+        p_still = (np.asarray(locs["p_still"], np.float64) if p_walk is not None and "p_still" in locs
+                   else None)
+        table = TC.classify(tid, own, x, y, err, own_s, exposure_s, copts, static, static_step, p_walk,
+                            p_still)
         ids, cls = table["id"], table["class"]
 
         # per track: its colour, whether it is lit, static

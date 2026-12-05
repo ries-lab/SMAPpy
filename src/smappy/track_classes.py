@@ -81,6 +81,11 @@ class ClassOptions:
     # to end.  None: not used
     state_gate: Optional[float] = None
     state_promote: Optional[float] = None
+    # the gate's mean over the rows the network calls moving (``p_still`` below this) alone, so that the pauses
+    # a looser linking takes into a walker do not pull it under the gate; a track with fewer than
+    # ``moving_min_locs`` such rows keeps its mean over all.  None: over all rows
+    state_moving: Optional[float] = None
+    moving_min_locs: int = 3
     promote_min_locs: int = 8
     promote_min_nm: float = 400.0
 
@@ -140,7 +145,7 @@ def track_sigma(tid, own, x, y, floor) -> np.ndarray:
 
 def classify(tid, own, x, y, err, own_frame_s: float, exposure_s: float,
              options: Optional[ClassOptions] = None, static=None,
-             static_step: int = 1, p_walk=None) -> Dict[str, np.ndarray]:
+             static_step: int = 1, p_walk=None, p_still=None) -> Dict[str, np.ndarray]:
     """One row per track (``tid`` >= 0): ``id``, ``class`` (a `CLASSES` code), ``n_locs``,
     ``span_s``, ``sigma_nm``, ``walking_score``, ``longest_walk_nm``, ``walk_speed_nm_s``
     and the shares ``walking_share``, ``paused_share``, ``diffusing_share``.
@@ -216,8 +221,15 @@ def classify(tid, own, x, y, err, own_frame_s: float, exposure_s: float,
         pw = np.nan_to_num(np.asarray(p_walk, np.float64))
         mean = r.sums(pw[r.order]) / np.maximum(r.n, 1)
         out["p_walk_mean"] = mean
+        gate_mean = mean
+        if o.state_moving is not None and p_still is not None:
+            moving = (np.nan_to_num(np.asarray(p_still, np.float64), nan=1.0) < o.state_moving)[r.order]
+            nm = r.sums(moving.astype(np.float64))
+            gate_mean = np.where(nm >= o.moving_min_locs, r.sums(np.where(moving, pw[r.order], 0.0))
+                                 / np.maximum(nm, 1), mean)
+            out["p_walk_moving_mean"] = gate_mean
         if o.state_gate is not None:
-            cls[(cls == WALKER) & (mean < o.state_gate)] = UNCLEAR
+            cls[(cls == WALKER) & (gate_mean < o.state_gate)] = UNCLEAR
         if o.state_promote is not None:
             xs, ys = x[r.order], y[r.order]
             disp = np.hypot(r.last(xs) - r.first(xs), r.last(ys) - r.first(ys))

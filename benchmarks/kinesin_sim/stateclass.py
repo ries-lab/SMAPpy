@@ -49,23 +49,31 @@ def cut_ids(locs):
     return tid
 
 
-def mean_walk(tid, p_walk):
-    """Each track id's mean walking probability."""
+def mean_walk(tid, p_walk, p_still=None, still=0.5, min_locs=3):
+    """Each track id's mean walking probability; with ``p_still`` over the rows below ``still`` alone where a
+    track has ``min_locs`` of them (`track_classes.ClassOptions.state_moving`)."""
     ok = (tid >= 0) & np.isfinite(p_walk)
     ids, inv = np.unique(tid[ok], return_inverse=True)
     s = np.bincount(inv, weights=p_walk[ok])
     n = np.bincount(inv)
-    return dict(zip(ids.tolist(), (s / n).tolist()))
+    m = s / n
+    if p_still is not None:
+        mv = (np.nan_to_num(p_still[ok], nan=1.0) < still).astype(float)
+        nm = np.bincount(inv, weights=mv)
+        sm = np.bincount(inv, weights=p_walk[ok] * mv)
+        m = np.where(nm >= min_locs, sm / np.maximum(nm, 1), m)
+    return dict(zip(ids.tolist(), m.tolist()))
 
 
-def with_state(pw, gate, promote):
+def with_state(pw, gate, promote, pw_gate=None):
     """`score_baseline.classified_walkers` with the gate and the promotion of the module's docstring."""
     def walkers(tid, x, y, k, err):
         from smappy import traces as T
         r, walk = _classified(tid, x, y, k, err)
         ids = np.asarray(r.ids)
         if gate is not None:
-            walk = [j for j in walk if pw.get(int(ids[j]), 0.0) >= gate]
+            pg = pw if pw_gate is None else pw_gate
+            walk = [j for j in walk if pg.get(int(ids[j]), 0.0) >= gate]
         if promote is not None:
             xs, ys, fs = x[r.order], y[r.order], k[r.order].astype(float)
             st = T.statistics(r, xs, ys, fs)

@@ -73,7 +73,27 @@ ARMS = {
     "G3 segments nopause": dict(segments=True, segments_more=dict(switch_chi=0.0)),
     "G4 segments strict": dict(segments=True, segments_more=dict(walk_extra=9.5, jump_chi=6.0, still_chi=6.0)),
     "G5 fill+segments nodiff": dict(fill=True, segments=True, segments_more=dict(jump_chi=0.0)),
+    "C1 join walk+lines": dict(join=True, join_cost=5.0, join_more=dict(max_diff=0.2, min_walk=0.7), lines=True),
+    "C2 join walk+lines walk": dict(join=True, join_cost=5.0, join_more=dict(max_diff=0.2, min_walk=0.7), lines=True,
+                                    lines_more=dict(min_walk=0.5)),
+    "C3 g5 join walk+lines walk": dict(gate=5.0, join=True, join_cost=5.0, join_more=dict(max_diff=0.2, min_walk=0.7),
+                                       lines=True, lines_more=dict(min_walk=0.5)),
+    "C4 lines walk": dict(lines=True, lines_more=dict(min_walk=0.5)),
+    "C5 together g5+join walk+lines walk": dict(layers=False, gate=5.0, join=True, join_cost=5.0,
+                                                join_more=dict(max_diff=0.2, min_walk=0.7), lines=True,
+                                                lines_more=dict(min_walk=0.5)),
+    "P1 together g5 pauses": dict(layers=False, gate=5.0, pauses=True),
+    "P2 together g5+join walk+lines walk pauses": dict(layers=False, gate=5.0, join=True, join_cost=5.0,
+                                                       join_more=dict(max_diff=0.2, min_walk=0.7), lines=True,
+                                                       lines_more=dict(min_walk=0.5), pauses=True),
+    "P3 together g5 pauses3": dict(layers=False, gate=5.0, pauses=True, pause_run=3),
+    "I1 states": dict(states=True),
+    "I2 states stay0.98": dict(states=True, states_more=dict(stay=0.98)),
+    "I3 states c4": dict(states=True, states_more=dict(max_cost=4.0)),
+    "I4 states c8": dict(states=True, states_more=dict(max_cost=8.0)),
+    "I5 states jit0.2": dict(states=True, states_more=dict(walk_jitter=0.2)),
 }
+MOVING = bool(os.environ.get("GRID_MOVING"))     # the gate on each track's moving rows alone
 ONLY = os.environ.get("GRID_ARMS")
 if ONLY:
     ARMS = {k: v for k, v in ARMS.items() if any(k.startswith(a) for a in ONLY.split(","))}
@@ -141,8 +161,10 @@ def run(name):
             if (base, lab) not in cache:
                 cache[(base, lab)] = link(locs, kw)
             tid = cache[(base, lab)]
-            SB.classified_walkers = SC.with_state(SC.mean_walk(tid, np.asarray(locs["p_walk"], float)), gate,
-                                                  max(0.6, gate + 0.1))
+            pw = np.asarray(locs["p_walk"], float)
+            SB.classified_walkers = SC.with_state(SC.mean_walk(tid, pw), gate, max(0.6, gate + 0.1),
+                                                  SC.mean_walk(tid, pw, np.asarray(locs["p_still"], float))
+                                                  if MOVING else None)
             table = SC.CG.table_with(locs, tid)
             if lab == "sim":
                 s = SB.score(DC.recipe_of(name), table, track_ids=tid, filt=DC.NO_FILTER)

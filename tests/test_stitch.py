@@ -118,3 +118,38 @@ def test_segments_join_a_walker_and_the_still_pause_on_its_line_but_not_a_still_
     kept = stitch_segments(tid, f, x, y2, cues, loc_err=np.full(20, 0.05))
     assert len(np.unique(joined)) == 1
     assert len(np.unique(kept)) == 2
+
+
+def test_a_pause_inside_a_walk_is_split_off_and_a_frame_called_still_is_not():
+    from smappy.tracking.stitch import split_pauses
+    f = np.arange(30)
+    p = np.full(30, 0.1)
+    p[10:18] = 0.9                                # an eight-frame pause
+    p[24] = 0.9                                   # one frame called still inside the walk
+    out = split_pauses(np.zeros(30, np.int64), f, p)
+    assert len(np.unique(out[10:18])) == 1 and out[10] != out[0]
+    assert (out[:10] == 0).all() and (out[18:] == 0).all()
+
+
+def _state_cues(n, still, walk, diff, v=0.0):
+    return {"off_dx_px": np.full(n, -v), "off_dy_px": np.zeros(n), "off_sx_px": np.full(n, 0.15),
+            "off_sy_px": np.full(n, 0.15), "p_still": np.full(n, still), "p_walk": np.full(n, walk),
+            "p_diff": np.full(n, diff)}
+
+
+def test_states_keep_a_walker_whole_through_frames_called_still_and_leave_a_stuck_neighbour_apart():
+    from smappy.tracking.states import link_states
+    rng = np.random.default_rng(3)
+    f = np.arange(40)
+    x, y = 0.5 * f + rng.normal(0, 0.05, 40), rng.normal(0, 0.05, 40)
+    cw = _state_cues(40, 0.1, 0.85, 0.05, v=0.5)
+    for k in (8, 9, 20, 27, 28, 29):                       # the walker called still, its offset lost
+        cw["p_still"][k], cw["p_walk"][k], cw["off_dx_px"][k] = 0.7, 0.25, 0.0
+    # a stuck molecule beside the walk's middle, 0.4 px off the line
+    fs = np.arange(40)
+    xs, ys = 10.0 + rng.normal(0, 0.05, 40), 0.4 + rng.normal(0, 0.05, 40)
+    cs = _state_cues(40, 0.9, 0.05, 0.05)
+    cue = {k: np.r_[cw[k], cs[k]] for k in cw}
+    out = link_states(np.r_[f, fs], np.r_[x, xs], np.r_[y, ys], cue, loc_err=np.full(80, 0.05))
+    assert len(np.unique(out[:40])) == 1
+    assert len(np.unique(out[40:])) == 1 and out[40] != out[0]
