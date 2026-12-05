@@ -150,6 +150,12 @@ class LinkOptions:
     gate: float = 3.0                      # no link beyond this many offset sigmas
     still_gate: float = 5.0                # the still layer's (docs/tracking-network-plan.md: stuck molecules less broken)
     cut: bool = True                       # cut at jumps and walking turns
+    join: bool = False                     # the tracklets joined by one global assignment (`tracking.stitch`)
+    join_gap: int = 5                      # own frames an end may wait for a start
+    join_cost: float = 8.0                 # an end stays an end above this cost
+    join_more: dict = None                 # further `tracking.stitch.StitchOptions` fields, for the benchmarks
+    fill: bool = False                     # a moving track's missing frames filled by still localizations on its line
+    fill_gap: int = 2                      # the longest gap filled, own frames
 
 
 def has_cues(locs) -> bool:
@@ -157,7 +163,7 @@ def has_cues(locs) -> bool:
     return all(c in locs for c in CUE_COLUMNS[:4]) and "p_still" in locs
 
 
-def link_cues(frame, x, y, cue: dict, options: LinkOptions):
+def link_cues(frame, x, y, cue: dict, options: LinkOptions, photons=None, loc_err=None):
     """Track ids (-1: no track; a single localization is none) and the layer (1 still) of one colour's
     localizations: ``frame`` its own frames, ``x``, ``y`` and the cues' offsets and sigmas in pixels, ``cue`` the
     columns of `CUE_COLUMNS` by name."""
@@ -166,13 +172,33 @@ def link_cues(frame, x, y, cue: dict, options: LinkOptions):
     f = np.asarray(frame, np.int64)
     args = (f, x, y, cue["off_dx_px"], cue["off_dy_px"], cue["off_sx_px"], cue["off_sy_px"])
     p_still = np.nan_to_num(np.asarray(cue["p_still"], float))
-    if options.layers:
+    if options.layers and options.fill:
+        from .tracking.offsets import link_by_offsets
+        from .tracking.stitch import fill_gaps
+        still = p_still > options.max_still
+        moving = link_by_offsets(*args, memory=max(int(options.memory), int(options.fill_gap)), gate=options.gate,
+                                 use=~still)
+        sig = np.hypot(np.maximum(np.nan_to_num(np.asarray(cue["off_sx_px"], float), nan=0.3), 0.05),
+                       np.maximum(np.nan_to_num(np.asarray(cue["off_sy_px"], float), nan=0.3), 0.05))
+        e = sig if loc_err is None else np.hypot(np.nan_to_num(np.asarray(loc_err, float), nan=0.3), sig)
+        moving = fill_gaps(moving, f, x, y, still, e, gate=options.gate, max_gap=int(options.fill_gap))
+        rest = link_by_offsets(*args, memory=int(options.still_memory), gate=options.still_gate,
+                               use=still & (moving < 0))
+        off = int(moving.max()) + 1 if (moving >= 0).any() else 0
+        t = np.where(moving >= 0, moving, np.where(rest >= 0, rest + off, -1))
+        layer = (still & (moving < 0)).astype(np.int8)
+    elif options.layers:
         t, layer = link_layers(*args, p_still, max_still=options.max_still, memory=int(options.memory),
                                still_memory=int(options.still_memory), gate=options.gate,
                                still_gate=options.still_gate)
     else:
         t = link_by_offsets(*args, memory=int(options.memory), gate=options.gate)
         layer = (p_still > options.max_still).astype(np.int8)
+    if options.join:
+        from .tracking.stitch import StitchOptions, stitch
+        t = stitch(t, f, x, y, cue, photons=photons, loc_err=loc_err,
+                   options=StitchOptions(max_gap=int(options.join_gap), max_cost=float(options.join_cost),
+                                         **(options.join_more or {})))
     if options.cut:
         walking = np.nan_to_num(np.asarray(cue["p_walk"], float)) > 0.5
         diffusing = np.nan_to_num(np.asarray(cue["p_diff"], float)) > 0.5
@@ -197,12 +223,16 @@ def link_table(locs, own_frame, options: LinkOptions, pixel_nm: float):
     own = np.asarray(own_frame, np.int64)
     x, y = np.asarray(locs["x_nm"], float) / pixel_nm, np.asarray(locs["y_nm"], float) / pixel_nm
     cues = {c: np.asarray(locs[c], float) for c in CUE_COLUMNS}
+    photons = np.asarray(locs["photons"], float) if "photons" in locs else None
+    err = np.asarray(locs["xy_err_nm"], float) / pixel_nm if "xy_err_nm" in locs else None
     track = np.full(n, -1, np.int64)
     layer = np.zeros(n, np.int8)
     nxt = 0
     for c in np.unique(colour):
         r = np.flatnonzero(colour == c)
-        t, lay = link_cues(own[r], x[r], y[r], {k: v[r] for k, v in cues.items()}, options)
+        t, lay = link_cues(own[r], x[r], y[r], {k: v[r] for k, v in cues.items()}, options,
+                           photons=photons[r] if photons is not None else None,
+                           loc_err=err[r] if err is not None else None)
         track[r] = np.where(t >= 0, t + nxt, -1)
         layer[r] = lay
         nxt = int(track.max()) + 1 if (track >= 0).any() else nxt
