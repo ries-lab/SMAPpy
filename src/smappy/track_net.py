@@ -154,6 +154,11 @@ class LinkOptions:
     join_gap: int = 5                      # own frames an end may wait for a start
     join_cost: float = 8.0                 # an end stays an end above this cost
     join_more: dict = None                 # further `tracking.stitch.StitchOptions` fields, for the benchmarks
+    lines: bool = False                    # pieces joined where both lie on one line (`tracking.stitch.stitch_lines`)
+    lines_more: dict = None                # further `tracking.stitch.LineOptions` fields, for the benchmarks
+    segments: bool = False                 # cut first, then every connection scored by its states' model
+                                           # (`tracking.stitch.stitch_segments`); no cut after
+    segments_more: dict = None             # further `tracking.stitch.SegmentOptions` fields, for the benchmarks
     fill: bool = False                     # a moving track's missing frames filled by still localizations on its line
     fill_gap: int = 2                      # the longest gap filled, own frames
 
@@ -194,12 +199,21 @@ def link_cues(frame, x, y, cue: dict, options: LinkOptions, photons=None, loc_er
     else:
         t = link_by_offsets(*args, memory=int(options.memory), gate=options.gate)
         layer = (p_still > options.max_still).astype(np.int8)
+    if options.segments:
+        from .tracking.stitch import SegmentOptions, stitch_segments
+        if options.cut:
+            t = cut_tracks(t, f, x, y, walking=np.nan_to_num(np.asarray(cue["p_walk"], float)) > 0.5,
+                           diffusing=np.nan_to_num(np.asarray(cue["p_diff"], float)) > 0.5)
+        t = stitch_segments(t, f, x, y, cue, loc_err=loc_err, options=SegmentOptions(**(options.segments_more or {})))
+    if options.lines:
+        from .tracking.stitch import LineOptions, stitch_lines
+        t = stitch_lines(t, f, x, y, loc_err=loc_err, options=LineOptions(**(options.lines_more or {})))
     if options.join:
         from .tracking.stitch import StitchOptions, stitch
         t = stitch(t, f, x, y, cue, photons=photons, loc_err=loc_err,
                    options=StitchOptions(max_gap=int(options.join_gap), max_cost=float(options.join_cost),
                                          **(options.join_more or {})))
-    if options.cut:
+    if options.cut and not options.segments:
         walking = np.nan_to_num(np.asarray(cue["p_walk"], float)) > 0.5
         diffusing = np.nan_to_num(np.asarray(cue["p_diff"], float)) > 0.5
         t = cut_tracks(t, f, x, y, walking=walking, diffusing=diffusing)

@@ -276,3 +276,320 @@ def fill_gaps(tid, frame, x, y, candidate, err, *, gate: float = 3.0, max_gap: i
         used_q.add(qi); used_c.add(cj)
         tid[cj] = req_t[qi]
     return tid
+
+
+def _line(t, x, y, w):
+    """Weighted straight-line fit of x(t), y(t): chi^2 and the number of points (w = 1 / sigma^2)."""
+    sw = w.sum()
+    tm = (w * t).sum() / sw
+    dt = t - tm
+    stt = (w * dt * dt).sum()
+    chi = 0.0
+    for v in (x, y):
+        vm = (w * v).sum() / sw
+        b = (w * dt * (v - vm)).sum() / stt if stt > 0 else 0.0
+        r = v - vm - b * dt
+        chi += (w * r * r).sum()
+    return chi
+
+
+@dataclass
+class LineOptions:
+    k: int = 8                   # localizations of each piece next to the junction
+    max_gap: int = 5             # own frames between the pieces, at most
+    max_overlap: int = 10        # own frames the pieces may overlap, at most
+    reach: float = 4.0           # px: the pieces' nearest localizations at most this far apart
+    max_extra: float = 13.3      # chi^2 one line costs over two (4 parameters fewer; p = 0.01)
+    max_chi_dof: float = 4.0     # the joint line's chi^2 per degree of freedom, at most (diffusers fail it)
+    loc_sigma: float = 0.25      # px, where the table gives no error
+    floor: float = 0.1           # px, no error below this (the motion within a frame, the model's)
+
+
+def stitch_lines(tid, frame, x, y, *, loc_err=None, options: LineOptions = None):
+    """Track ids with pieces joined where x(t) and y(t) of both, near their junction, lie on one straight line:
+    no jump, no turn, residuals as small as each piece's own (Jonas, 2026-12-05).  The pieces may overlap in time
+    -- the network's flicker leaves a walker as two interleaved tracks -- so long as, in a frame both have, they
+    agree; the merged track keeps one localization per frame, the nearer the line (the other leaves the track).
+    One global assignment on the chi^2 the joint line costs over two separate ones."""
+    from scipy.spatial import cKDTree
+    o = options or LineOptions()
+    tid = np.asarray(tid, np.int64).copy()
+    frame = np.asarray(frame, np.int64)
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    err = np.full(len(x), o.loc_sigma) if loc_err is None else np.nan_to_num(np.asarray(loc_err, float),
+                                                                             nan=o.loc_sigma)
+    w_all = 1.0 / np.maximum(err, o.floor) ** 2
+    rows = np.flatnonzero(tid >= 0)
+    if not len(rows):
+        return tid
+    order = rows[np.lexsort((frame[rows], tid[rows]))]
+    ids, starts, counts = np.unique(tid[order], return_index=True, return_counts=True)
+    first = order[starts]
+    last = order[starts + counts - 1]
+    f0, f1 = frame[first], frame[last]
+    members = [order[s:s + c] for s, c in zip(starts, counts)]
+    tree = cKDTree(np.c_[x[order], y[order]])
+    piece_of = np.repeat(np.arange(len(ids)), counts)
+    ia, ib, cost = [], [], []
+    for i in range(len(ids)):
+        mi = members[i]
+        # pieces with a localization near i's last k, starting after i starts and ending after i ends
+        near = set()
+        for r in mi[-o.k:]:
+            near.update(piece_of[tree.query_ball_point([x[r], y[r]], o.reach)].tolist())
+        for j in near:
+            if j == i or f0[j] <= f0[i] or f1[j] <= f1[i]:
+                continue
+            if f0[j] > f1[i] + o.max_gap + 1 or f0[j] < f1[i] - o.max_overlap:
+                continue
+            mj = members[j]
+            a = mi[frame[mi] < f0[j]][-o.k:]                 # i before j starts
+            a_ov = mi[frame[mi] >= f0[j]]                    # i while j runs
+            b = mj[frame[mj] <= f1[i]]                       # j while i runs
+            b_after = mj[frame[mj] > f1[i]][:o.k]
+            pa = np.r_[a, a_ov]
+            pb = np.r_[b, b_after][:max(o.k, len(b))]
+            if len(pa) < 3 or len(pb) < 3:
+                continue
+            # frames both have: the same molecule only if they agree
+            common = np.intersect1d(frame[a_ov], frame[b])
+            if len(common):
+                ra = a_ov[np.isin(frame[a_ov], common)]
+                rb = b[np.isin(frame[b], common)]
+                ra, rb = ra[np.argsort(frame[ra])], rb[np.argsort(frame[rb])]
+                d = np.hypot(x[ra] - x[rb], y[ra] - y[rb]) / np.hypot(err[ra], err[rb]).clip(o.floor)
+                if (d > 3).any():
+                    continue
+            u = np.r_[pa, pb]
+            t = frame[u].astype(float)
+            chi_j = _line(t, x[u], y[u], w_all[u])
+            chi_a = _line(frame[pa].astype(float), x[pa], y[pa], w_all[pa])
+            chi_b = _line(frame[pb].astype(float), x[pb], y[pb], w_all[pb])
+            extra = chi_j - chi_a - chi_b
+            dof = 2 * len(u) - 4
+            if extra < o.max_extra and chi_j / max(dof, 1) < o.max_chi_dof:
+                ia.append(i)
+                ib.append(j)
+                cost.append(extra)
+    if not ia:
+        return tid
+    pairs = _assign_saving(len(ids), np.asarray(ia), np.asarray(ib), np.asarray(cost) - o.max_extra)
+    parent = np.arange(len(ids))
+    for a_, b_ in pairs:
+        parent[b_] = a_
+
+    def root(t_):
+        while parent[t_] != t_:
+            parent[t_] = parent[parent[t_]]
+            t_ = parent[t_]
+        return t_
+    roots = np.array([root(t_) for t_ in range(len(ids))])
+    tid[order] = np.repeat(ids[roots], counts)
+    return _one_per_frame(tid, frame, x, y, order)
+
+
+@dataclass
+class SegmentOptions:
+    k: int = 8                   # localizations of each segment next to the junction
+    max_gap: int = 5             # own frames between moving segments, at most
+    still_gap: int = 10          # own frames between still segments, at most
+    max_overlap: int = 10        # own frames two walking segments may overlap, at most
+    reach: float = 6.0           # px: the candidates' search radius around a segment's end
+    walk_extra: float = 13.3     # walking: chi^2 one line costs over two, at most (4 parameters fewer; p = 0.01)
+    walk_chi_dof: float = 4.0    # walking: the joint line's chi^2 per degree of freedom, at most
+    jump_chi: float = 9.2        # diffusing: the joining jump's chi^2 (2 dof; p = 0.01), at most
+    ratio: float = 4.0           # diffusing: the two segments' jump variances at most this far apart
+    still_chi: float = 9.2       # still: the two places' chi^2 (2 dof), at most
+    switch_chi: float = 9.2      # walking <-> still (a pause): the still place's chi^2 off the walker's line
+    switch_cost: float = 3.0     # walking <-> still: the prior against a change of state, in chi^2
+    gap_cost: float = 1.0        # per own frame missing beyond the first, in chi^2
+    loc_sigma: float = 0.25      # px, where the table gives no error
+    floor: float = 0.1           # px, no error below this
+
+
+STILL, WALK, DIFF = 0, 1, 2
+
+
+def _segment_model(t, x, y, err, o):
+    """A segment's own numbers: line residual variance (per axis), jump variance per frame (per axis, the
+    localization error's 2 sigma^2 included), scatter about its mean (per axis), its error^2."""
+    s2 = float(np.mean(np.maximum(err, o.floor) ** 2))
+    n = len(t)
+    out = {"n": n, "err2": s2, "mean": (x.mean(), y.mean())}
+    if n >= 3:
+        w = np.full(n, 1.0 / s2)
+        out["line_var"] = max(_line(t.astype(float), x, y, w) * s2 / max(2 * n - 4, 1), s2)
+    if n >= 2:
+        dt = np.maximum(np.diff(t), 1)
+        out["jump_var"] = float(np.mean((np.diff(x) ** 2 + np.diff(y) ** 2) / (2 * dt)))
+        out["scatter"] = max(float((x.var() + y.var()) / 2), s2)
+    return out
+
+
+def stitch_segments(tid, frame, x, y, cues: dict, *, loc_err=None, options: SegmentOptions = None):
+    """Track ids with over-segmented tracks joined, every possible connection scored by the model the two
+    segments' states call for (Jonas, 2026-12-05): start from short pieces one is sure of, look at all the ways
+    they could connect, and keep the connections the priors and the data make likely.
+
+    * **walking - walking**: one straight line through both near the junction, no jump, no turn -- the extra chi^2
+      of one line over two (`stitch_lines`'s test); the pieces may overlap in time if they agree where they do.
+    * **diffusing - diffusing**: the jump across the gap must be one the segments' own jumps make likely -- its
+      variance ``2 D dt + 2 sigma^2`` with ``2 D`` from both segments' jumps -- and those jump sizes alike (within
+      ``ratio``); end to start only.
+    * **still - still**: the same place (the two means within their scatter), across a longer gap.
+    * **walking - still** (a pause, or a start): the still place on the walker's line where the walker would be,
+      with a prior cost for the change of state.  Diffusing is never joined to another state.
+
+    The state is the network's, each segment's mean ``p_still`` / ``p_walk`` / ``p_diff``.  Each candidate costs its
+    chi^2 less its threshold, plus the gap and the switch; one global assignment keeps the cheapest set."""
+    from scipy.spatial import cKDTree
+    o = options or SegmentOptions()
+    tid = np.asarray(tid, np.int64).copy()
+    frame = np.asarray(frame, np.int64)
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    err = np.full(len(x), o.loc_sigma) if loc_err is None else np.nan_to_num(np.asarray(loc_err, float),
+                                                                             nan=o.loc_sigma)
+    err = np.maximum(err, o.floor)
+    w_all = 1.0 / err ** 2
+    rows = np.flatnonzero(tid >= 0)
+    if not len(rows):
+        return tid
+    order = rows[np.lexsort((frame[rows], tid[rows]))]
+    ids, starts, counts = np.unique(tid[order], return_index=True, return_counts=True)
+    members = [order[s:s + c] for s, c in zip(starts, counts)]
+    f0 = frame[order[starts]]
+    f1 = frame[order[starts + counts - 1]]
+    p = np.c_[[np.nan_to_num(np.asarray(cues[c], float)) for c in ("p_still", "p_walk", "p_diff")]].T
+    state = np.array([int(np.argmax(p[m].mean(0))) for m in members])
+    model = [_segment_model(frame[m], x[m], y[m], err[m], o) for m in members]
+    # priors for segments too short to say: the medians of the others of their state
+    prior = {}
+    for key in ("jump_var", "line_var", "scatter"):
+        for s in (STILL, WALK, DIFF):
+            v = [m[key] for m, st in zip(model, state) if st == s and key in m and m["n"] >= 4]
+            prior[(key, s)] = float(np.median(v)) if v else None
+
+    def get(i, key):
+        v = model[i].get(key) if model[i]["n"] >= 4 else None
+        return v if v is not None else (prior[(key, state[i])] or model[i]["err2"])
+
+    tree = cKDTree(np.c_[x[order], y[order]])
+    piece_of = np.repeat(np.arange(len(ids)), counts)
+    ia, ib, cost = [], [], []
+    for i in range(len(ids)):
+        mi = members[i]
+        near = set()
+        for r in mi[-o.k:]:
+            near.update(piece_of[tree.query_ball_point([x[r], y[r]], o.reach)].tolist())
+        for j in near:
+            if j == i or f0[j] <= f0[i] or f1[j] <= f1[i]:
+                continue
+            si, sj = state[i], state[j]
+            gap = int(f0[j] - f1[i])                     # 1: the next frame; <= 0: overlap
+            mj = members[j]
+            c = None
+            if si == WALK and sj == WALK:
+                if gap > o.max_gap + 1 or gap < -o.max_overlap:
+                    continue
+                a = mi[frame[mi] < f0[j]][-o.k:]
+                a_ov = mi[frame[mi] >= f0[j]]
+                b = mj[frame[mj] <= f1[i]]
+                pa = np.r_[a, a_ov]
+                pb = np.r_[b, mj[frame[mj] > f1[i]][:o.k]][:max(o.k, len(b))]
+                if len(pa) < 3 or len(pb) < 3:
+                    continue
+                common = np.intersect1d(frame[a_ov], frame[b])
+                if len(common):
+                    ra = a_ov[np.isin(frame[a_ov], common)]
+                    rb = b[np.isin(frame[b], common)]
+                    ra, rb = ra[np.argsort(frame[ra])], rb[np.argsort(frame[rb])]
+                    if (np.hypot(x[ra] - x[rb], y[ra] - y[rb]) / np.hypot(err[ra], err[rb]) > 3).any():
+                        continue
+                u = np.r_[pa, pb]
+                chi_j = _line(frame[u].astype(float), x[u], y[u], w_all[u])
+                extra = chi_j - _line(frame[pa].astype(float), x[pa], y[pa], w_all[pa]) \
+                    - _line(frame[pb].astype(float), x[pb], y[pb], w_all[pb])
+                if extra < o.walk_extra and chi_j / max(2 * len(u) - 4, 1) < o.walk_chi_dof:
+                    c = extra - o.walk_extra
+            elif gap < 1:
+                continue
+            elif si == DIFF and sj == DIFF:
+                if gap > o.max_gap + 1:
+                    continue
+                vi, vj = get(i, "jump_var"), get(j, "jump_var")
+                if max(vi, vj) > o.ratio * min(vi, vj):
+                    continue
+                s2 = (err[mi[-1]] ** 2 + err[mj[0]] ** 2) / 2
+                two_d = max((vi + vj) / 2 - s2, 0.0)
+                var = two_d * gap + s2 * 2
+                d2 = (x[mj[0]] - x[mi[-1]]) ** 2 + (y[mj[0]] - y[mi[-1]]) ** 2
+                chi = d2 / var
+                if chi < o.jump_chi:
+                    c = chi - o.jump_chi
+            elif si == STILL and sj == STILL:
+                if gap > o.still_gap + 1:
+                    continue
+                a, b = mi[-o.k:], mj[:o.k]
+                var = get(i, "scatter") / len(a) + get(j, "scatter") / len(b) + o.floor ** 2
+                d2 = (x[a].mean() - x[b].mean()) ** 2 + (y[a].mean() - y[b].mean()) ** 2
+                chi = d2 / var
+                if chi < o.still_chi:
+                    c = chi - o.still_chi
+            elif {si, sj} == {WALK, STILL}:
+                if gap > o.max_gap + 1:
+                    continue
+                walker, still = (mi[-o.k:], mj[:o.k]) if si == WALK else (mj[:o.k], mi[-o.k:])
+                if len(walker) < 3:
+                    continue
+                t = frame[walker].astype(float)
+                tw = t.mean()
+                at = frame[still[0]] if si == WALK else frame[still[-1]]
+                pred = []
+                for v in (x[walker], y[walker]):
+                    bfit = np.polyfit(t - tw, v, 1)
+                    pred.append(np.polyval(bfit, at - tw))
+                var = get(i if si == WALK else j, "line_var") + get(j if si == WALK else i, "scatter") / len(still)
+                d2 = (x[still].mean() - pred[0]) ** 2 + (y[still].mean() - pred[1]) ** 2
+                chi = d2 / var
+                if chi < o.switch_chi:
+                    c = chi - o.switch_chi + o.switch_cost
+            if c is None:
+                continue
+            c += o.gap_cost * max(gap - 1, 0)
+            if c < 0:
+                ia.append(i)
+                ib.append(j)
+                cost.append(c)
+    if not ia:
+        return tid
+    pairs = _assign_saving(len(ids), np.asarray(ia), np.asarray(ib), np.asarray(cost))
+    parent = np.arange(len(ids))
+    for a_, b_ in pairs:
+        parent[b_] = a_
+
+    def root(t_):
+        while parent[t_] != t_:
+            parent[t_] = parent[parent[t_]]
+            t_ = parent[t_]
+        return t_
+    roots = np.array([root(t_) for t_ in range(len(ids))])
+    tid[order] = np.repeat(ids[roots], counts)
+    return _one_per_frame(tid, frame, x, y, order)
+
+
+def _one_per_frame(tid, frame, x, y, order):
+    """One localization per frame and track: where two, the one nearer the track's local median stays."""
+    o2 = order[np.lexsort((frame[order], tid[order]))]
+    dup = np.flatnonzero((tid[o2][1:] == tid[o2][:-1]) & (frame[o2][1:] == frame[o2][:-1]))
+    for k in dup:
+        r1, r2 = o2[k], o2[k + 1]
+        if tid[r1] < 0 or tid[r2] < 0:
+            continue
+        same = np.flatnonzero((tid == tid[r1]) & (np.abs(frame - frame[r1]) <= 3) & (frame != frame[r1]))
+        if len(same) >= 2:
+            mx, my = np.median(x[same]), np.median(y[same])
+            drop = r1 if np.hypot(x[r1] - mx, y[r1] - my) > np.hypot(x[r2] - mx, y[r2] - my) else r2
+        else:
+            drop = r2
+        tid[drop] = -1
+    return tid

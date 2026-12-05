@@ -62,6 +62,17 @@ ARMS = {
     "F3 fill g5": dict(fill=True, gate=5.0),
     "F4 fill+join": dict(fill=True, join=True),
     "F5 fill+join nodiff": dict(fill=True, join=True, join_more=dict(max_diff=0.3)),
+    "L1 lines": dict(lines=True),
+    "L2 fill+lines": dict(fill=True, lines=True),
+    "L3 fill+lines strict": dict(fill=True, lines=True, lines_more=dict(max_extra=9.5, max_chi_dof=3.0)),
+    "L4 fill+lines loose": dict(fill=True, lines=True, lines_more=dict(max_extra=20.0, max_chi_dof=6.0)),
+    "L5 fill+lines+join walk": dict(fill=True, lines=True, join=True, join_cost=5.0,
+                                    join_more=dict(max_diff=0.2, min_walk=0.7)),
+    "G1 segments": dict(segments=True),
+    "G2 fill+segments": dict(fill=True, segments=True),
+    "G3 segments nopause": dict(segments=True, segments_more=dict(switch_chi=0.0)),
+    "G4 segments strict": dict(segments=True, segments_more=dict(walk_extra=9.5, jump_chi=6.0, still_chi=6.0)),
+    "G5 fill+segments nodiff": dict(fill=True, segments=True, segments_more=dict(jump_chi=0.0)),
 }
 ONLY = os.environ.get("GRID_ARMS")
 if ONLY:
@@ -120,12 +131,18 @@ def run(name):
                   for lab in ("movie", "shuffled")}
     else:
         tables = {"sim": shipped(DC.OUT / f"{name}.netfit_FINM.hdf5", DC.OUT / f"{name}.netfit_FIN.hdf5")}
-    for arm, kw in ARMS.items():
+    cache = {}
+    gates = [float(g) for g in os.environ.get("GRID_GATES", "0.3").split(",")]
+    for (arm, kw), gate in [(a, g) for a in ARMS.items() for g in gates]:
+        base, arm = arm, (arm if gate == 0.3 else f"{arm} gate{gate}")
         t0 = time.time()
         r = {}
         for lab, locs in tables.items():
-            tid = link(locs, kw)
-            SB.classified_walkers = SC.with_state(SC.mean_walk(tid, np.asarray(locs["p_walk"], float)), 0.3, 0.6)
+            if (base, lab) not in cache:
+                cache[(base, lab)] = link(locs, kw)
+            tid = cache[(base, lab)]
+            SB.classified_walkers = SC.with_state(SC.mean_walk(tid, np.asarray(locs["p_walk"], float)), gate,
+                                                  max(0.6, gate + 0.1))
             table = SC.CG.table_with(locs, tid)
             if lab == "sim":
                 s = SB.score(DC.recipe_of(name), table, track_ids=tid, filt=DC.NO_FILTER)

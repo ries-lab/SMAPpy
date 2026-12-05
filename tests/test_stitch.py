@@ -63,3 +63,58 @@ def test_a_still_localization_on_a_walkers_line_fills_its_gap_and_a_stuck_neighb
     out = fill_gaps(T, F, X, Y, still, np.full(20, 0.2), gate=3.0, max_gap=2)
     assert out[4] == 0
     assert (out[10:] == -1).all()
+
+
+def test_two_interleaved_pieces_of_one_walker_are_joined_and_a_neighbour_beside_it_is_not():
+    from smappy.tracking.stitch import stitch_lines
+    rng = np.random.default_rng(0)
+    f = np.arange(30)
+    x, y = 0.4 * f + rng.normal(0, 0.1, 30), rng.normal(0, 0.1, 30)
+    tid = np.zeros(30, np.int64)
+    tid[12:] = 1
+    tid[[14, 17, 19]] = 0                         # piece 0 keeps a few frames inside piece 1's run: interleaved
+    # a neighbour 1.5 px off, walking the other way, frames 10 - 25
+    fn = np.arange(10, 26)
+    xn, yn = 12 - 0.4 * (fn - 10) + rng.normal(0, 0.1, 16), 1.5 + rng.normal(0, 0.1, 16)
+    out = stitch_lines(np.r_[tid, np.full(16, 2)], np.r_[f, fn], np.r_[x, xn], np.r_[y, yn],
+                       loc_err=np.full(46, 0.1))
+    assert len(np.unique(out[:30])) == 1
+    assert out[30] != out[0]
+
+
+def _segment_cues(state, n):
+    p = np.zeros((n, 3))
+    p[:, state] = 1.0
+    return {"p_still": p[:, 0], "p_walk": p[:, 1], "p_diff": p[:, 2]}
+
+
+def test_segments_join_a_diffuser_across_a_jump_its_own_jumps_make_likely_and_not_a_far_one():
+    from smappy.tracking.stitch import stitch_segments
+    rng = np.random.default_rng(1)
+    steps = rng.normal(0, 0.5, (40, 2))
+    steps[20] = [0.6, 0.0]                        # an ordinary jump at the break
+    pos = np.cumsum(steps, 0)
+    f = np.r_[0:20, 21:41]                        # one frame missing between the two segments
+    tid = np.r_[[0] * 20, [1] * 20]
+    near = stitch_segments(tid, f, pos[:, 0], pos[:, 1], _segment_cues(2, 40), loc_err=np.full(40, 0.05))
+    far = pos.copy()
+    far[20:] += [4.5, 0.0]                        # nine of its own step sizes away
+    apart = stitch_segments(tid, f, far[:, 0], far[:, 1], _segment_cues(2, 40), loc_err=np.full(40, 0.05))
+    assert len(np.unique(near)) == 1
+    assert len(np.unique(apart)) == 2
+
+
+def test_segments_join_a_walker_and_the_still_pause_on_its_line_but_not_a_still_spot_beside_it():
+    from smappy.tracking.stitch import stitch_segments
+    rng = np.random.default_rng(2)
+    f = np.arange(20)
+    x = np.where(f < 12, 0.4 * f, 0.4 * 11.5) + rng.normal(0, 0.05, 20)
+    y = rng.normal(0, 0.05, 20)
+    tid = np.r_[[0] * 12, [1] * 8]
+    cues = {k: np.r_[_segment_cues(1, 12)[k], _segment_cues(0, 8)[k]] for k in ("p_still", "p_walk", "p_diff")}
+    joined = stitch_segments(tid, f, x, y, cues, loc_err=np.full(20, 0.05))
+    y2 = y.copy()
+    y2[12:] += 2.0
+    kept = stitch_segments(tid, f, x, y2, cues, loc_err=np.full(20, 0.05))
+    assert len(np.unique(joined)) == 1
+    assert len(np.unique(kept)) == 2
