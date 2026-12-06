@@ -51,6 +51,20 @@ QUALITY = {"high": 18, "medium": 23, "low": 28}
 # 0.063).  Mostly black, so far below a photograph's; a dense picture is
 # larger, which is why the form says "about"
 MP4_BYTES_PER_PIXEL = {18: 0.015, 23: 0.010, 28: 0.006}
+# *high* enlarges each pixel to a 2 x 2 block before encoding.  H.264 as
+# every player plays it (4:2:0) keeps colour at half the resolution each
+# way, so a lone pixel shares its colour with three dark neighbours: on a
+# z-coded picture of one-pixel spots the saturation fell from 0.93 to 0.33
+# and the brightness from 240 to 165; enlarged, 0.86 and 221 (on spots
+# blurred by 1.5 pixels 0.85 against 0.89 -- the finer the picture, the
+# more it loses).  4:4:4 would keep it at the size drawn, but QuickTime,
+# PowerPoint and the browsers do not play it.  The file is about 1.8 times
+# larger per pixel drawn (0.015 -> 0.028)
+MP4_ENLARGE = {"high": 2}
+MP4_BYTES_PER_PIXEL_ENLARGED = 0.028
+# H.264 level 5.1, what hardware decoders play: an enlargement past it is
+# not made
+MP4_MAX_SIDES = (2304, 4096)
 GIF_BYTES_PER_PIXEL = 0.05
 
 
@@ -248,20 +262,34 @@ def estimate_size(kind: str, height: int, width: int, n: int,
         return 3 * pixels
     if kind == "gif":
         return GIF_BYTES_PER_PIXEL * pixels
+    if mp4_enlargement(height, width, quality) > 1:
+        return MP4_BYTES_PER_PIXEL_ENLARGED * pixels
     return MP4_BYTES_PER_PIXEL[QUALITY[quality]] * pixels
+
+
+def mp4_enlargement(height: int, width: int, quality: str = "medium",
+                    enlarge: Optional[int] = None) -> int:
+    """How many times an MP4's pixels are repeated each way: ``enlarge``, or
+    on None `MP4_ENLARGE` by quality -- 1 where the enlarged frame would be
+    larger than `MP4_MAX_SIDES`, in either orientation."""
+    k = max(int(MP4_ENLARGE.get(quality, 1) if enlarge is None else enlarge), 1)
+    sides = sorted((height * k, width * k))
+    return k if sides[0] <= MP4_MAX_SIDES[0] and sides[1] <= MP4_MAX_SIDES[1] else 1
 
 
 def write_stack(path, frames: Iterable[np.ndarray], n: int, fps: float = 10.0,
                 quality: str = "medium", pixel_nm: Optional[float] = None,
                 interval: Optional[float] = None, along: str = "frames",
-                description: str = "") -> Path:
+                description: str = "", enlarge: Optional[int] = None) -> Path:
     """Write ``n`` frames to ``path``, the format by its extension.
 
     A TIFF is an ImageJ hyperstack -- frames along T, or slices along Z
     with their spacing ``interval`` (nm) -- with the pixel size and, along
     frames, ``interval`` seconds between frames when it is known; the
     description goes into ImageJ's *Info*.  An MP4 is H.264 at a
-    ``quality`` of `QUALITY`, its sides made even; a GIF loops.
+    ``quality`` of `QUALITY`, at *high* each pixel a 2 x 2 block so its
+    colour is kept (`MP4_ENLARGE`; ``enlarge`` says otherwise, 1 for frames
+    already enlarged), its sides made even; a GIF loops.
     """
     path = Path(path)
     kind = kind_of(path)
@@ -291,7 +319,13 @@ def write_stack(path, frames: Iterable[np.ndarray], n: int, fps: float = 10.0,
                          dtype=np.uint8, imagej=True, photometric="rgb",
                          metadata=meta, **extra)
     elif kind == "mp4":
-        _write_mp4(path, all_frames(), first.shape, fps, quality, description)
+        k = mp4_enlargement(first.shape[0], first.shape[1], quality, enlarge)
+        if k > 1:
+            frames_k = (np.repeat(np.repeat(f, k, axis=0), k, axis=1) for f in all_frames())
+            shape = (first.shape[0] * k, first.shape[1] * k) + first.shape[2:]
+        else:
+            frames_k, shape = all_frames(), first.shape
+        _write_mp4(path, frames_k, shape, fps, quality, description)
     else:
         from PIL import Image
         images = [Image.fromarray(f).convert("P", palette=Image.Palette.ADAPTIVE)

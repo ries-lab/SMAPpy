@@ -357,7 +357,8 @@ class Movie:
         return write_stack(path, (self.frame(k) for k in range(self.n)), self.n,
                            fps=fps or self.fps, quality=quality,
                            pixel_nm=self.pixel_nm / max(int(self.zoom), 1),
-                           interval=self.frame_s, along="frames", description=description)
+                           interval=self.frame_s, along="frames", description=description,
+                           enlarge=1)             # enlarged already, by ``zoom``
 
 
 def auto_zoom(width_px: int, target: int = 900, most: int = 6) -> int:

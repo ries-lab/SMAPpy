@@ -1,6 +1,6 @@
 ---
 version: "2"
-covers: [smappy.scan.scanned, smappy.scan.scan_steps, smappy.scan.coordinate_range, smappy.plugins.file.stack_layers, smappy.plugins.file.scan_for_stack, smappy.plugins.file.stack_settings_for_scan, smappy.movie.frame_steps, smappy.movie.z_steps, smappy.movie.restrict, smappy.movie.stack_frames, smappy.movie.raw_plane, smappy.movie.raw_panel, smappy.movie.write_stack, smappy.movie.estimate_size, smappy.plugins.file.stack_plan, smappy.picture.render_picture]
+covers: [smappy.scan.scanned, smappy.scan.scan_steps, smappy.scan.coordinate_range, smappy.plugins.file.stack_layers, smappy.plugins.file.scan_for_stack, smappy.plugins.file.stack_settings_for_scan, smappy.movie.frame_steps, smappy.movie.z_steps, smappy.movie.restrict, smappy.movie.stack_frames, smappy.movie.raw_plane, smappy.movie.raw_panel, smappy.movie.write_stack, smappy.movie.estimate_size, smappy.movie.mp4_enlargement, smappy.plugins.file.stack_plan, smappy.picture.render_picture]
 ---
 
 ## What it does
@@ -151,7 +151,14 @@ an ImageJ hyperstack (frames along T, slices along Z), with the pixel size
 in µm and how it was made in its *Info* (Fiji: *Image > Show Info*).  An
 MP4 is H.264 at a constant quality -- *high*, *medium* and *small file*
 are x264's rate factors 18, 23 and 28 -- with both sides made even, as the
-format needs; it is written by the `imageio-ffmpeg` package, installed
+format needs.  MP4 as every player plays it keeps colour at half the
+resolution each way, so a spot one pixel wide shares its colour with three
+dark neighbours and comes out pale: on a z colour-coded picture of sharp
+spots the saturation fell by two thirds.  *High* therefore writes each
+pixel as a 2 x 2 block, which keeps the colours as drawn at about 1.8 times
+the file size; the form says when it does.  A frame that enlarged would be
+larger than 4096 x 2304 pixels, what hardware players decode, is written at
+its own size.  The MP4 is written by the `imageio-ffmpeg` package, installed
 with smappy, and the form says so if it is missing.  A GIF has 256 colours per frame, which is fine for a
 picture on black and coarse for smooth colour scales.  The sizes the form
 shows for MP4 and GIF are rates measured on simulated movies; a dense
@@ -196,7 +203,9 @@ frame.
 
 ### output.quality
 *medium* is close to what the eye can tell from the TIFF on a picture of
-localizations; *high* for a movie that will be zoomed into.
+blurred localizations; *high* for a movie that will be zoomed into, and for
+a fine picture in colour -- z colour-coded, or several layers -- whose
+colours *medium* and *small file* pale (see *The formats*).
 
 ## Output
 

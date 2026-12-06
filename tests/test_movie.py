@@ -243,3 +243,44 @@ def test_a_stack_along_any_attribute_moves_only_the_layers_named(simulated):
     with pytest.raises(ValueError, match="camera frames"):
         stack_plan(session.context(), stack_settings(path="a.tif", along="attribute",
                                                      layout="raw"))
+
+
+def _saturation(rgb):
+    a = rgb.astype(float)
+    top, low = a.max(-1), a.min(-1)
+    lit = top > 60
+    return ((top - low)[lit] / top[lit]).mean()
+
+
+def test_a_high_quality_mp4_keeps_the_colours_of_one_pixel_spots(tmp_path):
+    if not has_encoder():
+        pytest.skip("imageio-ffmpeg is not installed")
+    import imageio_ffmpeg
+    from matplotlib import colormaps
+    from smappy.movie import mp4_enlargement, write_stack
+    rng = np.random.default_rng(0)
+    frames = []
+    for _ in range(4):                   # z colour-coded spots, a pixel each, on black
+        rgb = np.zeros((120, 160, 3), np.uint8)
+        y, x = rng.integers(0, 120, 400), rng.integers(0, 160, 400)
+        rgb[y, x] = (colormaps["jet"](rng.uniform(0, 1, 400))[:, :3] * 255).astype(np.uint8)
+        frames.append(rgb)
+    drawn = _saturation(np.stack(frames))
+
+    def written(quality):
+        path = write_stack(tmp_path / f"{quality}.mp4", frames, len(frames), quality=quality)
+        reader = imageio_ffmpeg.read_frames(str(path))
+        w, h = reader.__next__()["size"]
+        k = h // 120
+        back = np.stack([np.frombuffer(b, np.uint8).reshape(h, w, 3) for b in reader])
+        return k, _saturation(back[:, ::k, ::k])
+
+    k, high = written("high")
+    assert k == 2 and high > 0.85 * drawn
+    k, medium = written("medium")
+    assert k == 1 and medium < 0.6 * drawn          # 4:2:0 pales them: why high enlarges
+    # past what hardware players decode, a frame is written at its own size
+    assert mp4_enlargement(1100, 2000, "high") == 2
+    assert mp4_enlargement(1100, 2100, "high") == 1
+    assert mp4_enlargement(2000, 1100, "high") == 2   # either orientation
+    assert mp4_enlargement(100, 100, "high", enlarge=1) == 1

@@ -778,7 +778,8 @@ class StackOutputSettings:
                                                "the window displays it")
     quality: str = param("medium", choices=(("high", "high"), ("medium", "medium"),
                                             ("low", "small file")),
-                         help="MP4: how faithful, against how large")
+                         help="MP4: how faithful, against how large; high "
+                              "also keeps a fine picture's colours")
     stamp: bool = param(True, label="write time / z",
                         help="the frames or seconds, or the range shown, on each frame")
     scale_bar: bool = param(True, label="scale bar",
@@ -922,7 +923,7 @@ class ExportStack(Plugin):
     window_buttons = (("Play", "player"),)
 
     def describe(self, ctx: Optional[Context], settings: ExportStackSettings) -> FormState:
-        from ..movie import estimate_size, has_encoder, kind_of
+        from ..movie import estimate_size, has_encoder, kind_of, mp4_enlargement
         try:
             kind = kind_of(settings.path) if settings.path else "tiff"
         except ValueError:
@@ -938,7 +939,9 @@ class ExportStack(Plugin):
                 h, w = plan.shape
                 size = estimate_size(kind, h, w, len(plan.steps), settings.output.quality)
                 about = "" if kind == "tiff" else "about "
-                notice = Notice(f"{len(plan.steps)} frames of {w} x {h}: "
+                k = mp4_enlargement(h, w, settings.output.quality) if kind == "mp4" else 1
+                shown = f"{w} x {h}" + (f", written {k}x to keep the colours" if k > 1 else "")
+                notice = Notice(f"{len(plan.steps)} frames of {shown}: "
                                 f"{about}{_megabytes(size)}", kind="info")
             except Exception:
                 pass
