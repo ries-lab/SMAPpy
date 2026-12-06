@@ -471,3 +471,56 @@ edges lie under them and whose tops are within 1.5 times of the medians is used 
 word to train one where none holds.  On the M5 movies: every far-red half dim; GFP mid on movies 1, 2, 6 and 7, bright
 on 3 - 5 (background 740 - 960), where the two scored alike; MotorPAINT mid and dim.  *Kinesin tracking (network)*
 runs on auto, so the workflow needs nothing trained: movie 6 end to end in 150 s on gpuvm (mid and dim).
+
+## 9. 2026-12-04 - 06: linking by the states, both ways
+
+**The problem** (Nestor's 15 single-colour kinesin cells, the network's tracks paired with the Gaussian fit's
+walkers).  The two layers broke a fitted walker into 3.5 pieces (21 % whole, 77 % split, none missed).  Of the
+3 770 breaks between the layers, 93 % were the walker itself called still for a frame or two (`p_still` near the
+0.4 threshold), 6 % a longer still piece of it, 1 % a stuck molecule; 88 % of the breaks inside a layer failed the
+3-sigma gate on the offsets' heavy tails.  Linked in one layer by the offsets alone, the walkers stay whole but a
+crowded field's stuck molecules are chained into false walks.
+
+**How an arm was judged** (benchmarks/kinesin_sim/grid.py, the arms; the tests and their record outside the
+repository, `kinesin_singlecolor_compare/judge.py` and its PLAN.md):
+
+* *restore*: breaks cut into true walkers of the cells, the share an arm joins again;
+* *cross*: two cells overlaid (one shifted), walkers made of both cells' molecules per 100 walkers, at *Classify
+  tracks*' gate 0.3 / 0.5;
+* *raw-present*: the frames an arm bridges inside a walker, the share where the raw movie shows a spot (0.10 at
+  random places, 0.62 at localizations);
+* Nestor's cells: the share of fitted walkers in one network track, pieces per walker;
+* the simulations x1 / x2 / x4 (walker recall / precision) and movies 1 - 7 with their shuffled controls, as in §5.
+
+**What was tried.**  Joining the pieces afterwards (`tracking/stitch.py`: one assignment of track ends to starts,
+`stitch`; a straight line through both pieces, `stitch_lines`; the pieces' states' model, `stitch_segments`; gaps
+filled by still localizations, `fill_gaps`): the best, joins between walkers only plus lines (C2), restored 48 % and
+moved Nestor's whole share from 22 to 25 %.  A one-layer linker carrying each track's state (`tracking/states.py`,
+`link_states`): restored 83 % and kept half the walkers whole, but crossed 15 walkers in 100 between overlaid cells.
+Tuned (a still track waits 2 frames, not 10; the offset check 95 % Gaussian; cost at most 4) 8.3; looking two frames
+ahead changed nothing; a veto where x(t), y(t) leave one line cut real walks (whole 0.18); run **both ways**, the
+links both make kept (`link_states_both`), 4.7, and at a cost of 3 (O1):
+
+| arm | restore | cross /100 .3 / .5 | raw-present | x1 GFP R/P .3 | x1 GFP R/P .5 | x4 GFP R/P .5 | m1-7 GFP (shuf) .3 / .5 | Nestor whole / pieces |
+|---|---|---|---|---|---|---|---|---|
+| two layers (A0) | 0.08 | 3.9 / 0.0 | - | 0.53 / 0.79 | 0.48 / 0.91 | 0.24 / 0.84 | 249 (2) / 169 (0) | 0.22 / 3.5 |
+| + joins (C2) | 0.48 | 5.5 / 3.5 | 0.84 | 0.56 / 0.78 | 0.49 / 0.90 | 0.26 / 0.79 | 260 (2) / 179 (0) | 0.25 / 3.3 |
+| states, forwards (T4, cost 4) | 0.82 | 8.3 / 5.3 | 0.36 | 0.57 / 0.64 | 0.45 / 0.84 | 0.20 / 0.63 | 328 (18) / 170 (0) | 0.54 / 2.1 |
+| states, both ways (B1, cost 4) | 0.81 | 4.7 / 3.1 | 0.30 | 0.57 / 0.67 | 0.46 / 0.87 | 0.23 / 0.73 | 264 (10) / 162 (0) | 0.51 / 2.2 |
+| **states, both ways, cost 3 (O1)** | 0.80 | 3.5 / 2.6 | 0.41 | 0.57 / 0.74 | 0.47 / 0.88 | 0.23 / 0.74 | 224 (2) / 163 (0) | 0.50 / 2.2 |
+
+(the cross column with *Classify tracks*' gate over all of a track's rows, as measured for every arm -- with
+the gate on its moving rows, shipped below, O1 3.9 / 3.0 and B1 5.5 / 3.5; Nestor on the 12 cells every arm has.)  One frame of
+memory (gap 1) mixed a little less but restored 62 %; a looser veto still cut walkers (whole 0.32 - 0.41); C2's joins
+on top of O1 restored 87 % at 3.1 crossings at gate 0.5.
+
+**Shipped (2026-12-06): O1.**  *Fit moving spots (network)* and *Link tracks*' *predicted offsets* link by the states
+both ways (*linker*, `track_net.LinkOptions.states` / ``states_both``, `StateOptions`' defaults), the two layers kept
+as *offsets, two layers*.  *Classify tracks* gates on each track's moving rows (*gate on moving rows* on,
+`ClassOptions.state_moving`): the states keep a walker's pauses in its track, whose low `p_walk` pulled it under the
+gate; the gate stays 0.3, where O1's shuffled controls are as clean as the two layers'.  The cost: the called
+walkers' precision on the simulations is 0.03 - 0.05 lower at the lowest density and 0.10 at the highest (gate
+0.3: x4 GFP 0.59 against 0.69), where recall rises a little; and a bridged gap shows a spot in the raw movie less
+often than C2's joins (0.41 against 0.84) -- some links still cross empty frames.  What is left to try: a check of
+the raw movie at a bridged gap, and the states with a joiner as strict as C2's on what both directions leave.
+

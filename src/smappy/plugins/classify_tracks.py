@@ -88,7 +88,7 @@ class NetworkStateSettings:
     promote: float = param(0.6, label="promoted from", min=0.0, max=1.0,
                            help="a moving track whose mean walking probability reaches this: a walker, if "
                                 "long enough and it moves far enough")
-    moving_only: bool = param(False, label="gate on moving rows", advanced=True,
+    moving_only: bool = param(True, label="gate on moving rows", advanced=True,
                               help="the walkers' mean walking probability over the rows the network does not "
                                    "call still, so that pauses do not pull a walker under the gate")
     promote_min_locs: int = param(8, label="promoted with", unit="localizations", min=2, advanced=True,
@@ -211,9 +211,10 @@ class ClassifyTracks(Plugin):
     Settings = ClassifyTracksSettings
     changes_locs = True
     grouping = "ungrouped"
-    version = "5"
+    version = "6"
     # 4: from all visible layers together, or the one *layer* names, where it read layer 1
     # 5: a tracking network's state as gate and promotion (*network state*), where the table has it
+    # 6: the gate over each track's moving rows (*gate on moving rows* on): the state linker keeps pauses in walks
 
     def describe(self, ctx: Optional[Context], settings: ClassifyTracksSettings) -> FormState:
         state = FormState()

@@ -59,6 +59,7 @@ from . import layer_param, Context, FormState, Plot, Plugin, Result, Stopped, pa
 from ..group import TRACK_COLUMNS_KEY, length_column
 from ..locs import Localizations
 from ..region_runs import merge_ids, replaced_rows
+from ..track_net import LINKERS
 
 # tracks drawn in the figure at most: more is a tangle and seconds to draw
 FIGURE_TRACKS = 3000
@@ -67,7 +68,17 @@ FIGURE_TRACKS = 3000
 @dataclass
 class OffsetLinkSettings:
     """*predicted offsets*: the network fitter's linking (`track_net.LinkOptions`), its fields as the fitter has
-    them (*Fit moving spots (network)*, *tracks*)."""
+    them (*Fit moving spots (network)*, *tracks*); *memory* is Link tracks' own, for a moving track in both."""
+    linker: str = param("states", label="linker", choices=LINKERS,
+                        help="states: one layer, each track's motion state carried, run forwards and backwards "
+                             "and the links both make kept; offsets: the still and the moving localizations "
+                             "linked apart by the offsets alone")
+    still_track_memory: int = param(2, label="still track memory", unit="frames", min=0,
+                                    help="the most own frames from a still track's last localization to its "
+                                         "next (memory is a moving track's)")
+    link_cost: float = param(3.0, label="link cost", min=0.5,
+                             help="no link costing more: minus the log of the states' density at the candidate, "
+                                  "per pixel squared")
     layers: bool = param(True, label="still ones apart",
                          help="link the localizations the network calls still apart from the moving ones; off "
                               "for slow diffusers, which the network often calls still")
@@ -83,10 +94,8 @@ class OffsetLinkSettings:
                            "turns sharply")
 
     def options(self, memory: int):
-        from ..track_net import LinkOptions
-        return LinkOptions(layers=bool(self.layers), max_still=float(self.max_still), memory=int(memory),
-                           still_memory=int(self.still_memory), gate=float(self.gate),
-                           still_gate=float(self.still_gate), cut=bool(self.cut))
+        from ..track_net import link_options
+        return link_options(self, memory, track_memory=memory)
 
 
 ALGORITHMS = (("simple", "simple"), ("global", "global assignment"), ("offsets", "predicted offsets"))
@@ -148,9 +157,10 @@ class LinkTracks(Plugin):
     changes_locs = True
     # tracks are of localizations: a merged blink is a piece of a track
     grouping = "ungrouped"
-    version = "5"
+    version = "6"
     # 4: from all visible layers together, or the one *layer* names, where it read layer 1
     # 5: *predicted offsets*, a table of Fit moving spots (network) relinked by its offsets
+    # 6: *predicted offsets* by the motion states, forwards and backwards, as the fitter links
 
     def describe(self, ctx: Optional[Context], settings: LinkTracksSettings
                  ) -> FormState:
@@ -158,6 +168,9 @@ class LinkTracks(Plugin):
         state = FormState()
         offsets = settings.algorithm == "offsets"
         state.shown["offsets"] = offsets
+        from ..track_net import linker_shown
+        for name, on in linker_shown(settings.offsets).items():
+            state.shown[f"offsets.{name}"] = offsets and on
         if ctx is not None and ctx.session is not None:
             locs = ctx.locs
             state.active["use_z"] = "z_nm" in locs and not offsets

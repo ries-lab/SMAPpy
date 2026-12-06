@@ -161,10 +161,41 @@ class LinkOptions:
     segments_more: dict = None             # further `tracking.stitch.SegmentOptions` fields, for the benchmarks
     fill: bool = False                     # a moving track's missing frames filled by still localizations on its line
     fill_gap: int = 2                      # the longest gap filled, own frames
-    states: bool = False                   # one layer, each track's state carried (`tracking.states.link_states`)
+    states: bool = True                    # one layer, each track's state carried (`tracking.states.link_states`);
+                                           # off: the two layers by the offsets alone (`offsets.link_layers`)
     states_more: dict = None               # further `tracking.states.StateOptions` fields, for the benchmarks
     pauses: bool = False                   # a track's runs of still localizations split off (`tracking.stitch.split_pauses`)
     pause_run: int = 5                     # the shortest run split off, localizations
+    states_both: bool = True               # the state linker forwards and backwards, the links both make kept
+    veto: bool = False                     # tracks cut where x(t), y(t) leave a line (`tracking.cut.cut_lines`)
+    veto_more: dict = None                 # its further keywords, for the benchmarks
+
+
+LINKERS = (("states", "states, both ways"), ("offsets", "offsets, two layers"))
+# the settings each linker reads (the plugins' *tracks* / *predicted offsets* parts); the rest are hidden
+_STATE_FIELDS = ("track_memory", "still_track_memory", "link_cost")
+_OFFSET_FIELDS = ("layers", "memory", "still_memory", "gate", "still_gate")
+
+
+def linker_shown(part) -> dict:
+    """Which of a part's linking fields its *linker* shows (`FormState.shown`, by field name)."""
+    states = getattr(part, "linker", "states") == "states"
+    names = {n for n in _STATE_FIELDS + _OFFSET_FIELDS if hasattr(part, n)}
+    return {n: (n in _STATE_FIELDS) == states for n in names}
+
+
+def link_options(part, memory: int, track_memory=None) -> "LinkOptions":
+    """`LinkOptions` from a plugin's linking part: the state linker with its memories and cost, or the two layers
+    by the offsets with ``memory`` for the moving one."""
+    common = dict(max_still=float(part.max_still), cut=bool(part.cut))
+    if getattr(part, "linker", "states") == "states":
+        tm = part.track_memory if track_memory is None else track_memory
+        return LinkOptions(states=True, states_both=True, **common,
+                           states_more=dict(memory=int(tm), still_memory=int(part.still_track_memory),
+                                            max_cost=float(part.link_cost)))
+    return LinkOptions(states=False, states_both=False, layers=bool(part.layers), memory=int(memory),
+                       still_memory=int(part.still_memory), gate=float(part.gate),
+                       still_gate=float(part.still_gate), **common)
 
 
 def has_cues(locs) -> bool:
@@ -182,8 +213,9 @@ def link_cues(frame, x, y, cue: dict, options: LinkOptions, photons=None, loc_er
     args = (f, x, y, cue["off_dx_px"], cue["off_dy_px"], cue["off_sx_px"], cue["off_sy_px"])
     p_still = np.nan_to_num(np.asarray(cue["p_still"], float))
     if options.states:
-        from .tracking.states import StateOptions, link_states
-        t = link_states(f, x, y, cue, loc_err=loc_err, options=StateOptions(**(options.states_more or {})))
+        from .tracking.states import StateOptions, link_states, link_states_both
+        t = (link_states_both if options.states_both else link_states)(
+            f, x, y, cue, loc_err=loc_err, options=StateOptions(**(options.states_more or {})))
         layer = (p_still > options.max_still).astype(np.int8)
     elif options.layers and options.fill:
         from .tracking.offsets import link_by_offsets
@@ -207,6 +239,9 @@ def link_cues(frame, x, y, cue: dict, options: LinkOptions, photons=None, loc_er
     else:
         t = link_by_offsets(*args, memory=int(options.memory), gate=options.gate)
         layer = (p_still > options.max_still).astype(np.int8)
+    if options.veto:
+        from .tracking.cut import cut_lines
+        t = cut_lines(t, f, x, y, loc_err=loc_err, p_walk=cue["p_walk"], **(options.veto_more or {}))
     if options.segments:
         from .tracking.stitch import SegmentOptions, stitch_segments
         if options.cut:

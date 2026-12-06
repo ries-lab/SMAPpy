@@ -27,6 +27,12 @@ import density_compare as DC  # noqa: E402
 import score_baseline as SB  # noqa: E402
 import stateclass as SC  # noqa: E402
 
+# the arms as they were measured: the state linker's defaults before round O (2026-12-06), which made O1 the
+# defaults (`StateOptions`, `LinkOptions.states` / ``states_both``); every arm states both explicitly below
+UNTUNED = dict(still_memory=10, offset_weight=0.8, max_cost=6.0)
+TUNED = dict(still_memory=2, offset_weight=0.95, max_cost=4.0)
+C2 = dict(join=True, join_cost=5.0, join_more=dict(max_diff=0.2, min_walk=0.7), lines=True,
+          lines_more=dict(min_walk=0.5))
 ARMS = {
     "A0 shipped": dict(),
     "A1 together g5": dict(layers=False, gate=5.0),
@@ -92,7 +98,41 @@ ARMS = {
     "I3 states c4": dict(states=True, states_more=dict(max_cost=4.0)),
     "I4 states c8": dict(states=True, states_more=dict(max_cost=8.0)),
     "I5 states jit0.2": dict(states=True, states_more=dict(walk_jitter=0.2)),
+    # the state linker tuned: a still track's memory, the offset check's floor, the cost cut
+    "T1 states mem2": dict(states=True, states_more=dict(still_memory=2)),
+    "T2 states off0.95": dict(states=True, states_more=dict(offset_weight=0.95)),
+    "T3 states c3": dict(states=True, states_more=dict(max_cost=3.0)),
+    "T4 states mem2 off0.95 c4": dict(states=True, states_more=TUNED),
+    "T5 states mem2 off0.95 c3": dict(states=True, states_more=dict(TUNED, max_cost=3.0)),
+    # look-ahead: a link judged by its continuation over the next two own frames
+    "K1 T4 ahead2": dict(states=True, states_more=dict(TUNED, lookahead=2)),
+    "K2 T4 ahead2 w2": dict(states=True, states_more=dict(TUNED, lookahead=2, look_weight=2.0)),
+    "K3 states ahead2": dict(states=True, states_more=dict(lookahead=2)),
+    # forwards and backwards, the links both make
+    "B1 T4 both": dict(states=True, states_both=True, states_more=TUNED),
+    "B2 T4 both+join walk+lines walk": dict(states=True, states_both=True, states_more=TUNED, **C2),
+    # the x(t) line veto after linking
+    "V1 T4 veto": dict(states=True, veto=True, states_more=TUNED),
+    "V2 states veto": dict(states=True, veto=True),
+    # everything
+    "X1 T4 ahead2 veto+join walk+lines walk": dict(states=True, veto=True, states_more=dict(TUNED, lookahead=2), **C2),
+    "X2 T4 both veto+join walk+lines walk": dict(states=True, states_both=True, veto=True, states_more=TUNED, **C2),
+    # round O (2026-12-06): B1 made stricter where it bridges empty gaps and loses simulation precision
+    "O1 B1 c3": dict(states=True, states_both=True, states_more=dict(TUNED, max_cost=3.0)),
+    "O2 B1 mem1": dict(states=True, states_both=True, states_more=dict(TUNED, memory=1, still_memory=1)),
+    "O3 B1 stay0.98": dict(states=True, states_both=True, states_more=dict(TUNED, stay=0.98)),
+    "O4 B1 c3 mem1": dict(states=True, states_both=True, states_more=dict(TUNED, max_cost=3.0, memory=1, still_memory=1)),
+    "O5 B1 veto40": dict(states=True, states_both=True, veto=True, states_more=TUNED,
+                         veto_more=dict(max_extra=40.0, k=8, min_walk=0.8)),
+    "O6 B1 veto100": dict(states=True, states_both=True, veto=True, states_more=TUNED,
+                          veto_more=dict(max_extra=100.0, k=10, min_walk=0.8)),
+    "O7 B1 c3+join walk+lines walk": dict(states=True, states_both=True, states_more=dict(TUNED, max_cost=3.0), **C2),
 }
+for _kw in ARMS.values():
+    _kw.setdefault("states", False)
+    _kw.setdefault("states_both", False)
+    if _kw["states"]:
+        _kw["states_more"] = dict(UNTUNED, **(_kw.get("states_more") or {}))
 MOVING = bool(os.environ.get("GRID_MOVING"))     # the gate on each track's moving rows alone
 ONLY = os.environ.get("GRID_ARMS")
 if ONLY:

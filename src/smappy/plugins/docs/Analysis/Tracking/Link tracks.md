@@ -1,6 +1,6 @@
 ---
-version: "5"
-covers: [smappy.plugins.link_tracks.link_by_offsets, smappy.track_net.link_cues, smappy.tracking.link.candidates, smappy.tracking.link.link_simple, smappy.tracking.link.link_global, smappy.tracking.link.track_ids, smappy.tracking.link.link_tracks, smappy.tracking.link.score, smappy.plugins.link_tracks.LinkTracks.run, smappy.simulate.tracks.simulate_tracks]
+version: "6"
+covers: [smappy.plugins.link_tracks.link_by_offsets, smappy.track_net.link_cues, smappy.track_net.link_options, smappy.tracking.link.candidates, smappy.tracking.link.link_simple, smappy.tracking.link.link_global, smappy.tracking.link.track_ids, smappy.tracking.link.link_tracks, smappy.tracking.link.score, smappy.plugins.link_tracks.LinkTracks.run, smappy.simulate.tracks.simulate_tracks]
 ---
 
 ## What it does
@@ -42,9 +42,10 @@ A third, **predicted offsets**, is for a table of
 offered only where the table has the network's offsets and motion states.
 There the [neural network](plugin:Panels/Glossary) has said for each
 localization where its molecule was in the frame before, and how sure it
-is.  Each localization is joined to the track that ends where it says, and
-the localizations the network calls still are linked apart.  That is the
-fitter's own linking: this runs it again with other settings, without
+is, and whether it is still, walking or diffusing.  Each localization joins
+the track whose motion predicts it best, a walker on its own line and a
+stuck molecule where it was, linked forwards and backwards in time.  That is
+the fitter's own linking: this runs it again with other settings, without
 fitting the movie again.
 
 A track is a [region](plugin:Panels/Glossary): `track_id` is an id attribute
@@ -166,19 +167,23 @@ On the benchmark below, global assignment found exactly trackpy's links.
 
 **Predicted offsets.**  The linking of
 [Fit moving spots (network)](plugin:Localize/Track fit network), whose page
-has the cost and the reasons: per own frame one optimal assignment of the
-localizations to the open track ends, the cost the distance between an end
-and where a localization says its molecule was, in units of that offset's
-sigma, no link beyond *gate* sigmas; the still localizations (still
+has the cost and the reasons.  With *linker* *states, both ways*: each
+track's still, walking and diffusing predictions weighted by its state
+probabilities, one optimal assignment per own frame of the links costing
+less than *link cost*, a moving track waiting *memory* own frames and a
+still one *still track memory*, run forwards and backwards and the links
+both make kept.  With *offsets, two layers*: the cost the distance between
+an end and where a localization says its molecule was, in units of that
+offset's sigma, no link beyond *gate* sigmas, the still localizations (still
 probability above *still above*) linked apart with *still memory* and
-*still gate*; each track cut at jumps and sharp turns with *cut at jumps and
-turns*.  It counts in each colour's own frames -- under alternating
+*still gate*.  Either way each track is cut at jumps and sharp turns with
+*cut at jumps and turns*.  It counts in each colour's own frames -- under alternating
 excitation every other frame -- from the fit's record in the table, else
 every other frame where a colour's localizations keep to one parity, and
 *memory* is in those frames.  The positions are put into camera pixels by
 the table's pixel size, as the offsets are in pixels.  *maximum jump* and
-*in 3D* are not read.  Beside the ids it writes `layer`, 1 for a track of
-the still layer, as the fitter does, which
+*in 3D* are not read.  Beside the ids it writes `layer`, 1 for a
+localization called still (above *still above*), as the fitter does, which
 [Classify tracks](plugin:Analysis/Tracking/Classify tracks) reads.
 
 **Groups.**  Each file is linked on its own, and with *per channel* each
@@ -268,12 +273,25 @@ With *predicted offsets* it counts own frames, and each one more found
 the simulations' walkers more often and their precision lower (see
 Fit moving spots (network)).
 
+### offsets.linker
+*states, both ways* is what the fitter links with; *offsets, two layers*
+gives the tracks of SMAPpy before 2026-12, for a comparison on the same
+table.
+
+### offsets.still_track_memory
+2 is the fitter's: at 10 a stuck molecule's track collected whatever passed
+it later.
+
+### offsets.link_cost
+3 is the fitter's; lower keeps fewer links, and a change of 1 is a factor
+of 2.7 in how much better than chance a link must be.
+
 ### offsets.layers
-Off for slowly diffusing molecules, which the network calls still half of
+*offsets, two layers* only.  Off for slowly diffusing molecules, which the network calls still half of
 the time: linked apart, their tracks break at every flip.
 
 ### offsets.gate
-3 on the kinesin simulations; wider joins a crowded field's neighbours,
+*offsets, two layers* only.  3 on the kinesin simulations; wider joins a crowded field's neighbours,
 narrower breaks tracks whose offsets the network got a little wrong.
 
 ### min_length

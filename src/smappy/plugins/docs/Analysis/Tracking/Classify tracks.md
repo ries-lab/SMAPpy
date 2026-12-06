@@ -1,5 +1,5 @@
 ---
-version: "5"
+version: "6"
 covers: [smappy.plugins.classify_tracks.ClassifyTracks.run, smappy.plugins.classify_tracks.own_frames_of, smappy.plugins.classify_tracks.colours_of, smappy.plugins.classify_tracks.draw_classes, smappy.track_classes.track_sigma, smappy.track_classes.classify, smappy.track_classes.pair_tracks, smappy.track_classes.chance_pairs, smappy.track_classes.classes_in_time, smappy.track_classes.own_index, smappy.tracking.processive.segment_tracks, smappy.dual_colour.link_traces, smappy.dual_colour.co_movement]
 ---
 
@@ -52,8 +52,8 @@ a fifth were found.
 says for every localization how likely the network thinks its molecule is
 still, walking or diffusing (`p_still`, `p_walk`, `p_diff`).  Then a part
 *network state* appears, and the mean walking probability of each track
-does two things: a track called a walker whose mean is below 0.3 is made
-*unclear* -- this took out every chance walker of movie 6's shuffled control
+does two things: a track called a walker whose mean over its moving
+localizations is below 0.3 is made *unclear* -- this took out every chance walker of movie 6's shuffled control
 -- and a moving track that is no walker becomes one where its mean reaches
 0.6, it holds 8 localizations and it ends at least 400 nm from where it
 started -- walkers the segmentation missed.  On the kinesin simulations the
@@ -261,7 +261,12 @@ track in it counts.
 
 **The network's state** (`track_classes.classify`'s `p_walk`): per track
 the mean of `p_walk` over its localizations, `p_walk_mean` in the region
-table.  The gate is applied after the classes above, the promotion after
+table.  The gate reads the mean over the localizations the network does not
+call still (`p_still` below 0.5), `p_walk_moving_mean`, where a track has at
+least 3 of them, else the mean over all: the fitter's linking keeps a
+walker's pauses in its track, and their low `p_walk` would otherwise pull a
+walker that pauses under the gate.  The promotion reads the mean over all.
+The gate is applied after the classes above, the promotion after
 the gate and after *short*, so a promoted track is a walker even if it lasts
 less than *lasting*; the still layer's tracks are never promoted.  The
 thresholds were set on one kinesin preset and one movie; a project of other
@@ -325,6 +330,12 @@ Off to classify a network's tracks by their motion alone, as a table from
 dial: on the simulations 0.5 made 0.73–0.92 of the called walkers true ones
 for a few points of the walkers found, 0.7 more than 0.9 for a third to a
 half of them.
+
+### network.moving_only
+On for the tracks of *Fit moving spots (network)* since its linking by the
+states (version 4), which keeps pauses inside walks.  Off reads every
+localization, as before: a walker that pauses for half its track then
+falls under the gate.
 
 ### network.promote
 0.6 gave back the walkers the segmentation missed without taking diffusers;

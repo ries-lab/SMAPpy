@@ -243,12 +243,16 @@ def test_predicted_offsets_relink_a_networks_table_each_channel_apart_and_the_st
     assert len(np.unique(tid[:20])) == 1 and len(np.unique(tid[20:40])) == 1 and tid[0] != tid[20]
     assert (layer[40:] == 1).all() and (layer[:40] == 0).all() and set(tid[40:]).isdisjoint(tid[:40])
     assert sorted(np.unique(tid)) == [1, 2, 3] and (np.asarray(out["track_length"]) == 20).all()
-    # offsets 0.4 px off: within the gate of 3 sigmas (0.3 px) no longer -- the walkers fall apart, a narrow gate
-    # does not bridge them and a wide one does
+    # offsets 0.4 px off: the state linker follows each walk's own line and keeps it whole; the offsets' linker
+    # finds it within its gate of 3 sigmas (0.3 px) no longer -- a narrow gate does not bridge them, a wide one does
     off = _cue_table(shift_px=0.4)
-    narrow = LinkTracks().run(Context(locs=off), LinkTracks.Settings(algorithm="offsets")).locs
+    part = LinkTracks.Settings().offsets.__class__
+    states = LinkTracks().run(Context(locs=off), LinkTracks.Settings(algorithm="offsets")).locs
+    narrow = LinkTracks().run(Context(locs=off), LinkTracks.Settings(
+        algorithm="offsets", offsets=part(linker="offsets"))).locs
     wide = LinkTracks().run(Context(locs=off), LinkTracks.Settings(
-        algorithm="offsets", offsets=LinkTracks.Settings().offsets.__class__(gate=10.0))).locs
+        algorithm="offsets", offsets=part(linker="offsets", gate=10.0))).locs
+    assert len(np.unique(np.asarray(states["track_id"])[:20])) == 1
     assert (np.asarray(narrow["track_id"])[:20] == -1).all()
     assert len(np.unique(np.asarray(wide["track_id"])[:20])) == 1
 
@@ -261,3 +265,8 @@ def test_predicted_offsets_are_offered_only_for_a_table_with_the_networks_offset
     state = LinkTracks().describe(None, LinkTracks.Settings(algorithm="offsets"))
     assert state.shown["offsets"] and state.active["max_jump_nm"] is False
     assert LinkTracks().describe(None, LinkTracks.Settings()).shown["offsets"] is False
+    # each linker's own settings, the other's hidden
+    assert state.shown["offsets.link_cost"] and not state.shown["offsets.gate"]
+    other = LinkTracks().describe(None, LinkTracks.Settings(
+        algorithm="offsets", offsets=LinkTracks.Settings().offsets.__class__(linker="offsets")))
+    assert other.shown["offsets.gate"] and not other.shown["offsets.link_cost"]

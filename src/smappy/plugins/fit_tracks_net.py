@@ -30,6 +30,7 @@ from ..traces import (
     WALK_MIN_PROGRESS,
 )
 from . import Context, FormState, Plot, Result, param, register
+from ..track_net import LINKERS
 from .after_fit import Finished
 from .fit import (
     CameraSettings,
@@ -112,6 +113,18 @@ class NetModelSettings:
 @dataclass
 class NetTracksSettings:
     """How the localizations are linked by their offsets, cut, and what counts as a walk in the region table."""
+    linker: str = param("states", label="linker", choices=LINKERS,
+                        help="states: one layer, each track's motion state carried, run forwards and backwards "
+                             "and the links both make kept; offsets: the still and the moving localizations "
+                             "linked apart by the offsets alone")
+    track_memory: int = param(2, label="track memory", unit="frames", min=0,
+                              help="the most own frames (the frames its colour was lit in) from a moving track's "
+                                   "last localization to its next: 1 links consecutive ones, 2 bridges one missed")
+    still_track_memory: int = param(2, label="still track memory", unit="frames", min=0, advanced=True,
+                                    help="the same for a track whose state is still")
+    link_cost: float = param(3.0, label="link cost", min=0.5, advanced=True,
+                             help="no link costing more: minus the log of the states' density at the candidate, "
+                                  "per pixel squared")
     layers: bool = param(True, label="still ones apart",
                          help="link the localizations the network calls still apart from the moving ones; off "
                               "for slow diffusers, which the network often calls still")
@@ -138,10 +151,8 @@ class NetTracksSettings:
                                   help="the walking test: the largest step at most this share of the displacement")
 
     def options(self):
-        from ..track_net import LinkOptions
-        return LinkOptions(layers=bool(self.layers), max_still=float(self.max_still), memory=int(self.memory),
-                           still_memory=int(self.still_memory), gate=float(self.gate),
-                           still_gate=float(self.still_gate), cut=bool(self.cut))
+        from ..track_net import link_options
+        return link_options(self, self.memory)
 
 
 @dataclass
@@ -198,7 +209,8 @@ class FitTracksNet(FitTracks):
                    "the frame before and each localization's motion state, linked in two layers, cut at jumps "
                    "and walking turns, the halves overlaid by beads, the tracks as regions.")
     Settings = NetTrackFitSettings
-    version = "3"            # 2: a Gaussian model's widths in the data's pixels (`gaussian_psf.as_widths`)
+    version = "4"            # 2: a Gaussian model's widths in the data's pixels (`gaussian_psf.as_widths`)
+    # 4: linked by the motion states, forwards and backwards (`tracking.states.link_states_both`)
     #                          3: *auto*, the shipped tier each half's levels call for, by default
     channel_part = "choice"
     network = True
@@ -381,6 +393,9 @@ class FitTracksNet(FitTracks):
             state.shown[f"beads.{name}"] = beads and on
         state.shown["beads.channels"] = False
         state.titles["beads"] = ("beads: none" if not beads else f"beads: {dict(SOURCES)[settings.beads.source]}")
+        from ..track_net import linker_shown
+        for name, on in linker_shown(settings.tracks).items():
+            state.shown[f"tracks.{name}"] = on
         for name in ("still_memory", "max_still", "still_gate"):
             state.active[f"tracks.{name}"] = settings.tracks.layers
         # the shipped tracking models in both fields' menus, downloaded at the first run (`shipped_models`)

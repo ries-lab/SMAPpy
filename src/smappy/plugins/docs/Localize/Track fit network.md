@@ -1,6 +1,6 @@
 ---
-version: "3"
-covers: [smappy.plugins.fit_tracks_net.FitTracksNet, smappy.plugins.fit_tracks_net.TierChooser, smappy.track_net.half_levels, smappy.track_net.choose_tier, smappy.plugins.fit_tracks_net.FitTracksNet.finish, smappy.plugins.fit_tracks_net.FitTracksNet.preview, smappy.plugins.fit_tracks_net.track_states, smappy.plugins.fit_tracks_net.tracking_model_problem, smappy.track_net.NetTrackEngine, smappy.track_net.link_cues, smappy.track_net.link_table, smappy.tracking.offsets.link_by_offsets, smappy.tracking.offsets.link_layers, smappy.tracking.cut.cut_tracks, smappy.netfit.predict.Predictor, smappy.dynamic_layer.own_frames, smappy.track_fit.lit_mask, smappy.channel_overlay.overlay_table, smappy.region_runs.column_table]
+version: "4"
+covers: [smappy.plugins.fit_tracks_net.FitTracksNet, smappy.plugins.fit_tracks_net.TierChooser, smappy.track_net.half_levels, smappy.track_net.choose_tier, smappy.plugins.fit_tracks_net.FitTracksNet.finish, smappy.plugins.fit_tracks_net.FitTracksNet.preview, smappy.plugins.fit_tracks_net.track_states, smappy.plugins.fit_tracks_net.tracking_model_problem, smappy.track_net.NetTrackEngine, smappy.track_net.link_cues, smappy.track_net.link_table, smappy.track_net.link_options, smappy.tracking.states.link_states, smappy.tracking.states.link_states_both, smappy.tracking.offsets.link_by_offsets, smappy.tracking.offsets.link_layers, smappy.tracking.cut.cut_tracks, smappy.netfit.predict.Predictor, smappy.dynamic_layer.own_frames, smappy.track_fit.lit_mask, smappy.channel_overlay.overlay_table, smappy.region_runs.column_table]
 ---
 
 ## What it does
@@ -27,12 +27,14 @@ molecule is:
   once and has learnt what a dim moving spot looks like.
 
 The localizations are then linked into
-[tracks](plugin:Panels/Glossary) by the offsets: each localization is joined
-to the track that ends where it says its molecule was.  In a crowded field a
-walker's neighbours lie inside any fixed linking distance, but its own
-predicted place does not.  Localizations the network calls still are linked
-apart, so a stuck molecule or a pause is never chained into a false walk and
-is not lost either.
+[tracks](plugin:Panels/Glossary) by what the network said: each track
+carries how likely it is to be still, walking or diffusing, and each of
+these predicts where its next localization lies -- a walker on its own line
+of travel, a stuck molecule where it was.  A localization joins the track
+whose prediction, and its own offset back, fit it best.  In a crowded field
+a walker's neighbours lie inside any fixed linking distance, but not on its
+line.  The linking runs once forwards and once backwards in time, and only
+the links both runs make are kept.
 
 The result is what *Fit moving spots* gives: the localizations with
 `track_id`, a `channel` per colour, `layer` 1 for the still ones, `lit` for
@@ -108,11 +110,14 @@ diff = np.c_[np.cumsum(rng.normal(0, 0.25, 30)) + 6, np.cumsum(rng.normal(0, 0.2
 pos = np.r_[walker, stuck, diff] + rng.normal(0, 0.08, (90, 2))
 frame = np.r_[f, f, f]
 off = np.r_[np.tile([-0.5, 0.0], (30, 1)), np.zeros((30, 2)), np.r_[[[0, 0]], diff[:-1] - diff[1:]]]
+p_still, p_walk = np.r_[np.zeros(30), np.ones(30), np.full(30, 0.2)], np.r_[np.ones(30), np.zeros(60)]
+for k in (18, 19, 24):       # the walker called still, its offset lost: twice, then once
+    p_still[k], p_walk[k], off[k] = 0.7, 0.25, 0.0
 cue = {"off_dx_px": off[:, 0] + rng.normal(0, 0.05, 90), "off_dy_px": off[:, 1] + rng.normal(0, 0.05, 90),
        "off_sx_px": np.full(90, 0.15), "off_sy_px": np.full(90, 0.15),
-       "p_still": np.r_[np.zeros(30), np.ones(30), np.full(30, 0.2)], "p_walk": np.r_[np.ones(30), np.zeros(60)],
-       "p_diff": np.r_[np.zeros(60), np.full(30, 0.8)]}
+       "p_still": p_still, "p_walk": p_walk, "p_diff": np.r_[np.zeros(60), np.full(30, 0.8)]}
 tid, layer = link_cues(frame, pos[:, 0], pos[:, 1], cue, LinkOptions())
+tid_layers, layer_layers = link_cues(frame, pos[:, 0], pos[:, 1], cue, LinkOptions(states=False))
 from smappy.track_net import HalfLevels, choose_tier
 from smappy.plugins.fit_tracks_net import tracking_tiers
 tiers = tracking_tiers()
@@ -163,27 +168,49 @@ from its median frame, as *Fit moving spots* measures it, for the densities
 **4. The halves overlaid** by the beads' registration, as in *Fit moving
 spots*, and the *after the fit* steps (drift and the like) run.
 
-**5. Linking by the offsets.**  Each colour on its own, own frame by own
-frame: every localization is assigned to an open track end by one optimal
-assignment, the cost the distance between the end and where the localization
-says its molecule was, in units of its sigma.  No link beyond *gate* (3)
-sigmas.  A track may skip *memory* own frames (1); a skipped frame costs half
-a sigma, and the offset is taken as a speed and its sigma grows with the gap.
+**5. Linking by the states.**  Each colour on its own, own frame by own
+frame.  Every open track predicts where its next localization lies, once
+for each state, from its last 6 localizations: *still* at their mean,
+*walking* on the straight line fitted to them, *diffusing* around the last
+one, spread by the track's own diffusion.  How much each prediction counts
+is the track's state probability, carried from frame to frame (a state is
+kept with probability 0.95), times the network's call of the candidate.
+The candidate's own offset back to the track's end is checked too.  One
+optimal assignment per own frame then takes the links that cost less than
+*link cost* (3); the rest start tracks.  A moving track waits *track
+memory* own frames for its next localization (2: one missed frame
+bridged), a still one *still track memory* (2).
 
-**6. Two layers.**  The localizations whose still probability is above *still
-above* (0.4) are linked apart, with their own memory (*still memory*, 10 own
-frames) and gate (*still gate*, 5 sigmas): a stuck molecule does not move,
-so its dark frames can be bridged far longer, and its localizations scatter
-more against the network's sigmas than a moving one's.
+So a walker the network calls still for a frame or two, which loses its
+offset there, still lies where its walk predicts and stays one track; a
+stuck molecule beside the walk lies where no walk goes and stays apart.
 
-```figure A walker passing close to a stuck molecule, and a slow diffuser, linked by their offsets: each track its own colour, the still layer's drawn as squares.  The walker stays one track past the stuck molecule; the stuck one is its own track in the still layer.
-fig.set_size_inches(6, 2.6)
-ax = fig.subplots()
-for t in np.unique(tid[tid >= 0]):
-    m = tid == t
-    ax.plot(pos[m, 0], pos[m, 1], ("s" if layer[m][0] else "o") + "-", ms=3, lw=0.8)
-ax.set(xlabel="x (px)", ylabel="y (px)", aspect="equal")
+**6. Both directions.**  The same linking runs with time reversed, and only
+the links both runs make are kept.  Forwards, a link is chosen before the
+next frame can show that a neighbour continues better; backwards, that
+neighbour is seen first.  A wrong link seldom wins both ways.  Each
+localization's `layer` is 1 where the network calls it still (above *still
+above*, 0.4), for the tracks' region table; it no longer decides the
+linking.
+
+```figure A walker passing a stuck molecule, called still for two frames and then one with its offset lost, and a slow diffuser.  Left: the two layers linked by the offsets alone break the walker at each still call into pieces (each a colour; still layer as squares).  Right: the states keep it one track and the stuck molecule apart.
+fig.set_size_inches(9, 2.6)
+axes = fig.subplots(1, 2, sharey=True)
+for ax, t_, l_, title in ((axes[0], tid_layers, layer_layers, "offsets, two layers"),
+                          (axes[1], tid, layer, "states, both ways")):
+    for t in np.unique(t_[t_ >= 0]):
+        m = t_ == t
+        ax.plot(pos[m, 0], pos[m, 1], ("s" if l_[m][0] else "o") + "-", ms=3, lw=0.8)
+    ax.set(xlabel="x (px)", title=title, aspect="equal")
+axes[0].set_ylabel("y (px)")
 ```
+
+The older linking is the *linker* *offsets, two layers*: each localization
+joined to the track that ends where its offset says its molecule was, by
+the distance in units of the offset's sigma, no link beyond *gate* (3)
+sigmas, a moving track waiting *memory* own frames (1); the localizations
+called still linked apart, with their own *still memory* (10) and *still
+gate* (5 sigmas).
 
 **7. The cut.**  Each track is cut where it jumps -- a step longer than 3
 times its median step and 2.5 times its own precision, judged by its second
@@ -239,8 +266,52 @@ flipped half's offsets are turned back with its positions, so `off_dx_px`
 points along the chip's x.  The linking divides positions by the pixel size
 and compares them with the offsets in pixels.
 
-**The cost** of linking a localization at own frame $t$, position $r$, offset
-$d$ and sigmas $(s_x, s_y)$ to a track ending at $r_e$ in own frame $t - g$:
+**The states' cost.**  A track holds its state probabilities $\pi$ (still,
+walking, diffusing) and its last 6 localizations.  A candidate at $r$, $g$
+own frames after the track's end $r_e$, with the network's call $q$ of its
+states and precision $\sigma$, has under each state $k$ a Gaussian density
+$N_k(r)$: still around the mean of the 6, with their precision and 0.05 px
+of wobble; walking around the fitted line's position $g$ frames on, with
+0.3 px a frame of jitter (while the track has fewer than 3 localizations,
+the end's own offset is its velocity); diffusing around $r_e$ with variance
+$2\sigma^2 + 2 D g$, $D$ the track's own diffusion from its diffusing
+steps, weighted against a prior from the data's diffusing offsets over 3
+steps.  The mixture
+
+$$L = \sum_k \left(\pi T^g\right)_k\, q_k\, N_k(r)$$
+
+with $T$ the transition matrix (0.95 on its diagonal), is multiplied by the
+check of the candidate's offset $d$ back to the end, a Gaussian of
+variance $g s^2 + \sigma_e^2 + \sigma^2$ in 95 % and uniform within
+3 px in 5 % (an offset lost on a still call should not veto a link).  The
+cost is $c = -\log(L \cdot O / u^2)$ with $u$ the uniform's density: how
+much better the link explains the candidate than a localization scattered
+at random.  No candidate farther than 8 px; the network's calls floored at
+0.02; after a link the track's $\pi$ is the mixture's posterior.  Run
+backwards, frames are negated and the offset checked is the track end's,
+which points at the earlier candidate.
+
+**Why both directions, and these numbers** (docs/tracking-network-plan.md
+§9).  On Nestor's single-colour kinesin cells the two layers broke a fitted
+walker into 3.5 pieces, and 93 % of the breaks between the layers were the
+walker itself called still for a frame or two.  Linked by the states forwards only, those were bridged, but two cells
+overlaid made 15 walkers in 100 of two cells' molecules (8.3 tuned); both
+ways and at a cost of 3, 3.5 (gate 0.3 in *Classify tracks*, over all of a
+track's rows; 3.9 over its moving ones), against 3.9 for the two layers and
+5.5 for the best joins of their pieces.  Breaks cut into
+true walkers were restored 80 % of the time (8 % with the two layers), a
+fitted walker lay in one track twice as often, and the shuffled controls
+of seven movies gave as few chance walkers as before.  On the kinesin
+simulations more true walkers were found (GFP, gate 0.3: 57 % against 53 %
+at the lowest density) and the called walkers' precision was lower, by 0.03
+to 0.05 at the lowest density and 0.10 at the highest: a crowded field
+still gives the states some wrong links.  Looking
+two frames ahead changed little; a veto where a track leaves one straight
+line in x(t), y(t) cut real walks, whose steps and pauses are no line.
+
+**The offsets' cost** (*linker* *offsets, two layers*) of linking a
+localization at own frame $t$, position $r$, offset $d$ and sigmas
+$(s_x, s_y)$ to a track ending at $r_e$ in own frame $t - g$:
 
 $$c = \sqrt{\left(\frac{x + g d_x - x_e}{g s_x}\right)^2 + \left(\frac{y + g d_y - y_e}{g s_y}\right)^2} + 0.5 (g - 1)$$
 
@@ -248,7 +319,7 @@ with each sigma at least 0.05 px (the network's floor), and no link where
 the first term exceeds the gate.  The assignment is the Hungarian method
 over every localization of the frame and every open end.
 
-**Why the still layer has its own gate.**  Read from the simulation's truth,
+**Why the two layers' still layer has its own gate.**  Read from the simulation's truth,
 a stuck molecule's track breaks most often where two consecutive
 localizations lie just beyond the gate: their distance in sigmas has the
 right median but a tail ten times heavier than a Gaussian's (11 % of
@@ -256,9 +327,9 @@ consecutive pairs beyond 3 sigmas, where 1 % would be expected).  A gate of
 5 for the still layer raised the share of stuck localizations in *stopped*
 tracks by 3–4 points at every density and changed nothing for the walkers.
 
-**Why not one linking for all.**  Linked together with the moving ones, the
-chance neighbours of a crowded field -- stuck molecules, static spots -- are
-chained into long false walks (the GFP half of movie 6: 69 chance walkers
+**Why the offsets alone need two layers.**  Linked together with the
+moving ones by the offsets alone, the chance neighbours of a crowded field
+-- stuck molecules, static spots -- are chained into long false walks (the GFP half of movie 6: 69 chance walkers
 per 100 µm² on the shuffled control); left out, they are lost.  For a
 project of slowly diffusing molecules, which the network calls still half of
 the time, the layers cut a diffuser at every flip: switch *still ones apart*
@@ -285,18 +356,40 @@ both.
 Lower finds more dim molecules and more false ones; the linking and the
 classes are robust to a few false localizations, which seldom link.
 
+### tracks.linker
+*states, both ways* for kinesin among stuck and diffusing molecules, where
+it was measured.  *offsets, two layers* gives the tracks of SMAPpy before
+2026-12, for a comparison; on a crowded simulation its called walkers were
+the more precise.
+
+### tracks.track_memory
+1 cuts a walker at every missed frame: it mixed two overlaid cells a little
+less but restored 62 % of breaks cut into true walkers, against 80 % at 2.
+Blinking dyes want more.
+
+### tracks.still_track_memory
+At 10, a stuck molecule's track waited long enough to collect whatever
+passed it later; 2 was the largest single gain in tuning the states.
+
+### tracks.link_cost
+Lower keeps fewer links: both ways, at 4 a cell overlaid on another made
+4.7 wrong walkers in 100, at 3 3.5, with the same breaks restored.  In
+units of the log of a density, so a change of 1 is a factor of 2.7 in how
+much better a link must be than chance.
+
 ### tracks.layers
-On for walkers among stuck molecules; off for diffusing molecules (see *In
-detail*), with *memory* raised to 3.
+*offsets, two layers* only.  On for walkers among stuck molecules; off for
+diffusing molecules (see *In detail*), with *memory* raised to 3.
 
 ### tracks.memory
-Each own frame of memory added 2–3 points of the true walkers found and cost
-3–6 points of the called walkers' precision on the simulations.  Blinking
-dyes want more.
+*offsets, two layers* only: the largest step in own frames (1: consecutive
+ones).  Each frame more added 2–3 points of the true walkers found and cost
+3–6 points of the called walkers' precision on the simulations.
 
 ### tracks.still_memory
-10 bridges a stuck molecule's dark frames; it hardly changes how many pieces
-a stuck molecule is broken into, which the gate does.
+*offsets, two layers* only.  10 bridges a stuck molecule's dark frames; it
+hardly changes how many pieces a stuck molecule is broken into, which the
+gate does.
 
 ### tracks.cut
 Off only to look at the tracks as linked.  The cut raised the walkers'
@@ -306,8 +399,8 @@ precision by 0.07 at every density on the simulations without losing any.
 
 The localizations: each fit's position, photons, background, `prob`, the
 cues (`off_dx_px`, `off_dy_px`, `off_sx_px`, `off_sy_px`, `p_still`,
-`p_walk`, `p_diff`), `track_id` and its length, `layer` (1: linked in the
-still layer), `camera_channel` (the half) and `channel` (the colour) for
+`p_walk`, `p_diff`), `track_id` and its length, `layer` (1: called still -- with *offsets, two
+layers*, linked in the still layer), `camera_channel` (the half) and `channel` (the colour) for
 two colours, `lit`.  The fit's record (each colour's own frames, the lit
 areas) goes into the table's metadata, where *Classify tracks* reads it;
 on *auto* so does which shipped model each half was fitted with and the

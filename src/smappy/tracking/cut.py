@@ -96,3 +96,67 @@ def cut_tracks(tid, frame, x, y, walking=None, *, diffusing=None, jump_median: f
         out[rows] = nxt + piece
         nxt += int(piece.max()) + 1
     return out
+
+
+def cut_lines(tid, frame, x, y, *, loc_err=None, p_walk=None, k: int = 6, max_extra: float = 13.3,
+              min_side: int = 3, floor: float = 0.1, loc_sigma: float = 0.25, min_walk: float = 0.5) -> np.ndarray:
+    """New track ids, each track cut where its x(t), y(t) leave one straight line: at every junction the chi^2 one
+    line through the ``k`` localizations on either side costs over a line on each side (4 parameters more; 13.3 is
+    p = 0.01), measured against the two lines' own scatter (so a walker's wobble beyond its fitted precision is not
+    a cut), above ``max_extra``.  The test `stitch.stitch_lines` joins pieces by, used to veto: a link to a stuck
+    neighbour or onto another walker bends or shifts the line.  Only where a side walks (mean ``p_walk`` at least
+    ``min_walk``): diffusers are not lines.  A walk into a pause is cut too, which is wanted (the pause is a track of
+    its own).  One cut per run of neighbouring junctions, at its largest; prefix sums, no loop over junctions."""
+    tid = np.asarray(tid, np.int64)
+    frame = np.asarray(frame, np.int64)
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    err = np.full(len(x), loc_sigma) if loc_err is None else np.nan_to_num(np.asarray(loc_err, float), nan=loc_sigma)
+    w = 1.0 / np.maximum(err, floor) ** 2
+    pw = np.ones(len(x)) if p_walk is None else np.nan_to_num(np.asarray(p_walk, float))
+    out = np.full(len(tid), -1, np.int64)
+    o = np.lexsort((frame, tid))
+    o = o[tid[o] >= 0]
+    if not len(o):
+        return out
+    _, start, counts = np.unique(tid[o], return_index=True, return_counts=True)
+    first = np.repeat(start, counts)
+    t = (frame[o] - frame[o][first]).astype(float)
+    wo, xo, yo = w[o], x[o], y[o]
+
+    def cs(v):
+        return np.r_[0.0, np.cumsum(v)]
+    P = {n: cs(v) for n, v in dict(w=wo, t=wo * t, tt=wo * t * t, x=wo * xo, tx=wo * t * xo, xx=wo * xo * xo,
+                                   y=wo * yo, ty=wo * t * yo, yy=wo * yo * yo, pw=pw[o]).items()}
+
+    def chi(a, b):        # rows [a, b) of the ordered table
+        S = {n: P[n][b] - P[n][a] for n in P}
+        stt = np.maximum(S["tt"] - S["t"] ** 2 / S["w"], 1e-12)
+        c = 0.0
+        for v in "xy":
+            c = c + S[v + v] - S[v] ** 2 / S["w"] - (S["t" + v] - S["t"] * S[v] / S["w"]) ** 2 / stt
+        return np.maximum(c, 0.0), S
+    pos = np.arange(len(o))
+    end = first + np.repeat(counts, counts)
+    a0, b1 = np.maximum(first, pos - k), np.minimum(end, pos + k)
+    ok = (pos - a0 >= min_side) & (b1 - pos >= min_side)
+    i = pos[ok]
+    ca, Sa = chi(a0[ok], i)
+    cb, Sb = chi(i, b1[ok])
+    cj, _ = chi(a0[ok], b1[ok])
+    na, nb = i - a0[ok], b1[ok] - i
+    scale = np.maximum(1.0, (ca + cb) / np.maximum(2 * (na + nb) - 8, 1))
+    stat = (cj - ca - cb) / scale
+    walks = (Sa["pw"] / na >= min_walk) | (Sb["pw"] / nb >= min_walk)
+    cand = i[(stat > max_extra) & walks]
+    score = np.full(len(o), -np.inf)
+    score[i] = stat
+    cut = np.zeros(len(o), bool)
+    # one per run of neighbouring junctions (within k, one track), its largest
+    if len(cand):
+        run = np.r_[0, np.cumsum((np.diff(cand) > k) | (first[cand][1:] != first[cand][:-1]))]
+        for r in np.unique(run):
+            c = cand[run == r]
+            cut[c[np.argmax(score[c])]] = True
+    piece = np.cumsum(cut | (pos == first))
+    out[o] = piece - 1
+    return out

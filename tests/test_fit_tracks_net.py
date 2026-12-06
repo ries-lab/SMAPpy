@@ -116,3 +116,16 @@ def test_link_table_links_each_colour_apart_and_keeps_the_still_layer_out_of_mov
     assert n == 3
     assert len(np.unique(tid[:20])) == 1 and len(np.unique(tid[20:40])) == 1 and tid[0] != tid[20]
     assert (layer[40:] == 1).all() and set(tid[40:]).isdisjoint(tid[:40])
+
+
+def test_the_tracks_part_links_by_the_states_both_ways_by_default_and_by_the_offsets_on_request():
+    from smappy.plugins.fit_tracks_net import NetTracksSettings
+    from smappy.track_net import linker_shown
+    from smappy.tracking.states import StateOptions
+    o = NetTracksSettings().options()
+    assert o.states and o.states_both
+    assert StateOptions(**o.states_more) == StateOptions()          # the part's defaults are the tuned linker's
+    old = NetTracksSettings(linker="offsets").options()
+    assert not old.states and old.layers and old.memory == 1 and old.still_memory == 10
+    shown = linker_shown(NetTracksSettings())
+    assert shown["link_cost"] and shown["track_memory"] and not shown["gate"] and not shown["memory"]

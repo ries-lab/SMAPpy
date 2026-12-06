@@ -138,18 +138,36 @@ def _state_cues(n, still, walk, diff, v=0.0):
 
 
 def test_states_keep_a_walker_whole_through_frames_called_still_and_leave_a_stuck_neighbour_apart():
-    from smappy.tracking.states import link_states
+    from smappy.tracking.states import StateOptions, link_states, link_states_both
     rng = np.random.default_rng(3)
     f = np.arange(40)
     x, y = 0.5 * f + rng.normal(0, 0.05, 40), rng.normal(0, 0.05, 40)
     cw = _state_cues(40, 0.1, 0.85, 0.05, v=0.5)
-    for k in (8, 9, 20, 27, 28, 29):                       # the walker called still, its offset lost
+    # the walker called still, its offset lost -- once its line is known (two such frames at the 9th and 10th
+    # localization are cut at the tuned cost, `StateOptions.max_cost` 3: a link's price for fewer wrong joins)
+    for k in (13, 14, 20, 27, 28, 29):
         cw["p_still"][k], cw["p_walk"][k], cw["off_dx_px"][k] = 0.7, 0.25, 0.0
     # a stuck molecule beside the walk's middle, 0.4 px off the line
     fs = np.arange(40)
     xs, ys = 10.0 + rng.normal(0, 0.05, 40), 0.4 + rng.normal(0, 0.05, 40)
     cs = _state_cues(40, 0.9, 0.05, 0.05)
     cue = {k: np.r_[cw[k], cs[k]] for k in cw}
-    out = link_states(np.r_[f, fs], np.r_[x, xs], np.r_[y, ys], cue, loc_err=np.full(80, 0.05))
-    assert len(np.unique(out[:40])) == 1
-    assert len(np.unique(out[40:])) == 1 and out[40] != out[0]
+    for link, more in ((link_states, {}), (link_states, {"lookahead": 2}), (link_states_both, {})):
+        out = link(np.r_[f, fs], np.r_[x, xs], np.r_[y, ys], cue, loc_err=np.full(80, 0.05),
+                   options=StateOptions(**more))
+        assert len(np.unique(out[:40])) == 1, (link.__name__, more)
+        assert len(np.unique(out[40:])) == 1 and out[40] != out[0], (link.__name__, more)
+
+
+def test_the_line_veto_cuts_a_walk_carried_onto_a_stuck_molecule_and_leaves_a_straight_walk_whole():
+    from smappy.tracking.cut import cut_lines
+    rng = np.random.default_rng(5)
+    f = np.arange(30)
+    x = np.where(f < 15, 0.5 * f, 7.0 + 0.4) + rng.normal(0, 0.05, 30)     # walks, then sits beside its line
+    y = np.where(f < 15, 0.0, 0.4) + rng.normal(0, 0.05, 30)
+    pw = np.where(f < 15, 0.9, 0.1)
+    out = cut_lines(np.zeros(30, int), f, x, y, loc_err=np.full(30, 0.05), p_walk=pw)
+    assert len(np.unique(out)) == 2 and abs(np.flatnonzero(np.diff(out))[0] + 1 - 15) <= 1
+    straight = cut_lines(np.zeros(30, int), f, 0.5 * f + rng.normal(0, 0.05, 30), rng.normal(0, 0.05, 30),
+                         loc_err=np.full(30, 0.05), p_walk=np.full(30, 0.9))
+    assert len(np.unique(straight)) == 1
