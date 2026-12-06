@@ -31,8 +31,8 @@ from typing import List, Optional
 import numpy as np
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog,
-                               QGridLayout, QHBoxLayout, QLabel, QListWidget, QMenu, QMessageBox,
-                               QProgressDialog, QPushButton, QSlider, QSpinBox,
+                               QGridLayout, QHBoxLayout, QLabel, QListWidget, QMainWindow, QMenu,
+                               QMessageBox, QProgressDialog, QPushButton, QSlider, QSpinBox,
                                QToolButton, QVBoxLayout, QWidget)
 
 from .. import view_path as vp
@@ -200,6 +200,19 @@ class ScanPlayer(QWidget):
         self.where.setText(text)
         self.where.setVisible(bool(text))
 
+    def _complain(self, text: str) -> None:
+        """Why the player cannot go on -- no line ROI, nothing to scan --
+        under the slider and in the main window's status bar, never as a
+        traceback: it is the user's to fix, not a bug."""
+        self._say(text)
+        window = self.window()
+        if not isinstance(window, QMainWindow):
+            # a detached tab is a window of its own, without a status bar
+            window = next((w for w in QApplication.topLevelWidgets()
+                           if isinstance(w, QMainWindow) and hasattr(w, "tab_page")), None)
+        if window is not None:
+            window.statusBar().showMessage(text, 10000)
+
     @staticmethod
     def _spin(tip: str) -> QDoubleSpinBox:
         spin = CompactSpinBox(minimum=0.0, maximum=1e9, decimals=2)
@@ -301,10 +314,10 @@ class ScanPlayer(QWidget):
         try:
             slot()
         except (ValueError, OSError) as error:
-            self._say(str(error))
+            self._complain(str(error))
         except Exception as error:
             traceback.print_exc()
-            self._say(str(error))
+            self._complain(str(error))
 
     def path_moves(self) -> bool:
         return self.path.moves
@@ -608,8 +621,8 @@ class ScanPlayer(QWidget):
         try:
             steps = self.prepare()
         except (ValueError, KeyError) as error:
-            self._say(str(error).strip("'\""))
             self.pause()
+            self._complain(str(error).strip("'\""))
             return
         index = int(np.clip(index, 0, len(steps) - 1))
         step = steps[index]
@@ -683,7 +696,7 @@ class ScanPlayer(QWidget):
         try:
             return len(self.prepare())
         except (ValueError, KeyError) as error:
-            self._say(str(error).strip("'\""))
+            self._complain(str(error).strip("'\""))
             return 0
 
     def step_by(self, n: int) -> None:
@@ -732,10 +745,13 @@ class ScanPlayer(QWidget):
                 else:
                     index = 0
             self.show_step(int(np.clip(index, 0, len(steps) - 1)))
-        except Exception as error:        # never into Qt: stop and say why
+        except (ValueError, KeyError) as error:   # never into Qt: stop and say why
+            self.pause()
+            self._complain("stopped: " + str(error).strip("'\""))
+        except Exception as error:        # a bug: its traceback too
             traceback.print_exc()
             self.pause()
-            self._say(f"stopped: {error}")
+            self._complain(f"stopped: {error}")
 
     # ------------------------------------------------------------ Save stack
     def take_stack(self, settings) -> None:

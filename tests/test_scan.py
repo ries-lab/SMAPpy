@@ -146,6 +146,25 @@ def test_the_player_scans_across_a_line_within_its_width(app):
     assert player.steps[-1].hi >= 200.0
 
 
+def test_a_tick_without_a_line_roi_stops_and_says_so_in_the_status_bar(app, capsys):
+    from PySide6.QtWidgets import QMainWindow
+    from smappy.gui.scan_player import ScanPlayer
+    session = Session(table())
+    window = QMainWindow()
+    player = ScanPlayer(session)
+    window.setCentralWidget(player)
+    player.coordinate.setCurrentText(sc.ALONG)
+    player.play.blockSignals(True)        # playing, as a scan set up before the line went
+    player.play.setChecked(True)
+    player.play.blockSignals(False)
+    player.timer.start()
+    player._tick()
+    assert not player.play.isChecked() and not player.timer.isActive()
+    assert "line ROI" in window.statusBar().currentMessage()
+    assert "Traceback" not in capsys.readouterr().err
+    window.deleteLater()
+
+
 def test_the_player_records_what_the_2d_window_shows(app, tmp_path, monkeypatch):
     tifffile = pytest.importorskip("tifffile")
     from smappy.gui import scan_player
