@@ -205,6 +205,9 @@ class ControlWindow(QMainWindow):
         super().__init__()
         self.session = session
         self.render_window = render
+        # the message drawn elided, whole on hover, the last ones a click away
+        from .status_bar import MessageBar
+        self.setStatusBar(MessageBar(self))
         # merges a large table's blinks in the background, after it opens
         # and whenever a layer asks for them again (`gui.merging`)
         self.merger = merger_for(session, self)
@@ -303,8 +306,8 @@ class ControlWindow(QMainWindow):
         self.activity_indicator = ActivityIndicator(self)
         self.statusBar().addPermanentWidget(self.activity_indicator)
         # all of the computer, or a share that leaves an acquisition room (`resources`)
-        from .share_switch import ShareSwitch
-        self.share_switch = ShareSwitch(self)
+        from .share_switch import ShareChip
+        self.share_switch = ShareChip(self)
         self.statusBar().addPermanentWidget(self.share_switch)
 
         menu = _add_menu(self.menuBar(), "File", self)
@@ -1080,6 +1083,30 @@ class ControlWindow(QMainWindow):
         else:
             self.tabs.setCurrentIndex(index)
         return self._tab_pages[index]
+
+    def reveal(self, widget: QWidget) -> bool:
+        """``widget`` in front, if one of this window's tabs holds it: the tab
+        shown (`show_tab`), the sections around it unfolded and scrolled to,
+        this window raised.  Whether a tab held it -- what a failed run's mark
+        in the status bar opens (`plugin_panel.reveal`)."""
+        from .widgets import CollapsibleSection
+        index = next((i for i, page in enumerate(self._tab_pages)
+                      if page is widget or page.isAncestorOf(widget)), None)
+        if index is None:
+            return False
+        page = self.show_tab(index)
+        parent = widget.parentWidget()
+        while parent is not None and parent is not page.parentWidget():
+            if isinstance(parent, CollapsibleSection):
+                parent.set_expanded(True)
+            elif isinstance(parent, QScrollArea):
+                parent.ensureWidgetVisible(widget)
+            parent = parent.parentWidget()
+        window = page.window()
+        window.show()
+        window.raise_()
+        window.activateWindow()
+        return True
 
     def show_tab_named(self, name: str, shown: bool = True) -> bool:
         """The tab ``name`` shown or hidden; whether anything changed.  A
@@ -2806,7 +2833,10 @@ class ControlWindow(QMainWindow):
         bar = self.statusBar()
         if self._loading_name:
             metrics = bar.fontMetrics()
-            room = bar.width() - 24 - metrics.horizontalAdvance(message + "  ")
+            # the room the message has: the bar less the mark and the chip at
+            # its right, which the bar's whole width had counted in
+            width = bar.message_room() if hasattr(bar, "message_room") else bar.width() - 24
+            room = width - metrics.horizontalAdvance(message + "  ")
             name = metrics.elidedText(self._loading_name, Qt.ElideMiddle, max(room, 0))
             if name:
                 message = f"{message}  {name}"
@@ -2816,6 +2846,9 @@ class ControlWindow(QMainWindow):
         self.session.add_file(locs, info, append=append)
         if reset_view:
             self.render_window.view.reset()
+        from .activity import activity
+        activity().finish(f"open {self._loading_name}", "done",
+                          self._elapsed.elapsed() // 1000, f"{len(locs):,} localizations")
 
     def _load_failed(self, message: str, details: str = "") -> None:
         """Say it under the tabs, in red, with the traceback behind
@@ -2826,6 +2859,9 @@ class ControlWindow(QMainWindow):
         self.load_error_text.setText(self._load_failure[0])
         self.load_error_text.setToolTip(self._load_failure[0])
         self.load_error.show()
+        from .activity import activity
+        activity().finish(f"open {name}", "failed", self._elapsed.elapsed() // 1000,
+                          message, self.show_load_error)
 
     def show_load_error(self) -> None:
         if self._load_failure is None:
@@ -3016,7 +3052,11 @@ class ControlWindow(QMainWindow):
         try:
             path = write_recipe(settings, recipe_of(settings))
         except (OSError, ValueError) as e:
-            self.statusBar().showMessage(f"the simulation could not be written: {e}", 12000)
+            from .activity import activity
+            activity().finish("Fit this", "failed",
+                              detail=f"the simulation could not be written: {e}",
+                              open=lambda e=e: QMessageBox.warning(
+                                  self, "Fit this", f"the simulation could not be written: {e}"))
             return False
         return self.fit_file(path, elliptical=astigmatic_note(settings),
                              after=astigmatic_values(settings))
@@ -3113,8 +3153,7 @@ class ControlWindow(QMainWindow):
             # opened from another program's format: saving over it would
             # replace that file with HDF5, so ask where instead
             return self.save_as()
-        self.session.save()
-        self.statusBar().showMessage(f"saved {self.session.path}")
+        self._save_to(None)
 
     def save_as(self) -> None:
         start = str(self.session.path) if self.session.path else folders.start()
@@ -3125,13 +3164,30 @@ class ControlWindow(QMainWindow):
                                               "HDF5 (*.h5 *.hdf5)")
         if path:
             folders.remember(path)
-            try:
-                self.session.save(path)
-            except ValueError as error:
-                QMessageBox.warning(self, "Not saved", str(error))
+            if not self._save_to(path):
                 return
             config.remember_file(path)            # File > Open recent
             self._on_session("locs")
+
+    def _save_to(self, path) -> bool:
+        """Save the session (to ``path``, or where it came from), its outcome
+        the status bar's mark: a proper action, as a run is.  A failure in red
+        there and in a box -- a file that is not written must not pass by."""
+        from .activity import activity
+        name = Path(str(path or self.session.path)).name
+        clock = QElapsedTimer()
+        clock.start()
+        try:
+            self.session.save(path) if path else self.session.save()
+        except (OSError, ValueError) as error:
+            activity().finish(f"save {name}", "failed", detail=str(error),
+                              open=lambda e=str(error): QMessageBox.warning(self, "Not saved", e))
+            QMessageBox.warning(self, "Not saved", str(error))
+            return False
+        activity().finish(f"save {name}", "done", clock.elapsed() // 1000,
+                          str(self.session.path))
+        self.statusBar().showMessage(f"saved {self.session.path}", 10000)
+        return True
 
     # ------------------------------------------------------------ quitting
     def closeEvent(self, event) -> None:              # noqa: N802 (Qt's name)
@@ -3308,6 +3364,10 @@ def main(argv: Optional[List[str]] = None, files: Sequence[str] = (),
     argv = sys.argv[:1] if argv is None else argv
     app = make_app(argv)
     _start_log()
+    # an error in a button's or a menu's code that nobody caught: in red in
+    # the status bar, not only in the terminal (`activity.install_excepthook`)
+    from .activity import install_excepthook
+    install_excepthook()
     session = Session()
     install_identity(app, session)
     render = RenderWindow(session)

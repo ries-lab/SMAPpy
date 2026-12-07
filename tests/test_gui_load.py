@@ -114,6 +114,8 @@ def test_a_long_file_name_does_not_push_the_clock_off_the_status_bar(app, tmp_pa
     moves -- were elided away, so a load that was running looked stuck."""
     from smappy.gui.app import ControlWindow, RenderWindow
 
+    from smappy.gui.activity import activity
+    activity().clear()                 # no earlier test's outcome beside it
     session = Session()
     control = ControlWindow(session, RenderWindow(session))
     bar = control.statusBar()

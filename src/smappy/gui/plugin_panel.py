@@ -74,6 +74,20 @@ class _Worker(QObject):
 
 
 
+def reveal(widget: QWidget) -> None:
+    """``widget`` brought forward wherever it is: the control window's tab
+    that holds it (`ControlWindow.reveal`), else its own window raised."""
+    from PySide6.QtWidgets import QApplication
+    for top in QApplication.topLevelWidgets():
+        found = getattr(top, "reveal", None)
+        if callable(found) and found(widget):
+            return
+    window = widget.window()
+    window.show()
+    window.raise_()
+    window.activateWindow()
+
+
 def _pop(menu, at) -> None:
     """A right-click menu shown, and deleted once closed: one is made per
     click, and kept they piled up as the panel's children."""
@@ -1229,6 +1243,12 @@ class PluginPanel(QWidget):
         else:
             self.status.setText("following ROI" if following
                                 else "stopped" if stopped else "done")
+        if refused is not None:
+            self._report("warnings", refused, count=1)
+        elif self._warnings:
+            self._report("warnings", "\n".join(self.run_warnings), count=self._warnings)
+        else:
+            self._report("stopped" if stopped else "done", result.text or "")
         if not following and self.plugin.text_window and result.text:
             self.show_text()          # a log: not something to scroll through
                                       # a four-line slot (`Plugin.text_window`)
@@ -1273,6 +1293,7 @@ class PluginPanel(QWidget):
         self.status.setStyleSheet(ERROR_STYLE)
         self._failure = (message, text)
         self.details_button.show()
+        self._report("failed", message, traceback_text=text)
         self.ended.emit("failed", text)
 
     def show_details(self) -> None:
@@ -1297,7 +1318,37 @@ class PluginPanel(QWidget):
         self.output.appendPlainText(text or "stopped")
         self.status.setText("stopped")
         self.status.setStyleSheet("")
+        self._report("stopped", text or "")
         self.ended.emit("stopped", text)
+
+    def _report(self, state: str, detail: str = "", count: int = 0,
+                traceback_text: str = "") -> None:
+        """How a Run ended, into the control window's mark (`activity.finish`):
+        a Run is a proper action, a Preview and a follow-ROI step are not, so
+        they never replace the last outcome.  Opening it brings this panel
+        forward -- and a failure's details -- or, the panel gone (its tab
+        rebuilt), the details on their own."""
+        if self._job != "run":
+            return
+        import weakref
+
+        from .activity import activity
+        me = weakref.ref(self)
+        name = self._runner.name or self.plugin.name or self.plugin.path
+
+        def open_it():
+            from shiboken6 import isValid
+            panel = me()
+            if panel is not None and isValid(panel):
+                reveal(panel)
+                if state == "failed":
+                    panel.show_details()
+            elif traceback_text:
+                from .errors import details_window
+                return details_window(None, f"{name}: failed", detail, traceback_text)
+            return None
+        seconds = self._run_clock.elapsed() // 1000 if self._run_clock.isValid() else 0
+        activity().finish(name, state, seconds, detail, open_it, count)
 
     def show_result(self) -> None:
         """The figures if the run drew any, else what it reported."""

@@ -517,7 +517,8 @@ What a plugin gets wrong without it:
   a run spends in proportion to the movie is checked against
   `undo.memory()`, which is within the profile's limit.
 * `ctx.report` for progress, `ctx.warn` for what must not be missed (progress
-  overwrites the one, not the other).
+  overwrites the one, not the other; a Run's warnings, and its failure, are
+  also the control window's status bar mark, `gui/activity.py`).
 * Return a **new** table in `Result.locs`, never edit `ctx.locs`, and return
   the settings actually used: the undo and the history hang off the result.
   A run that changes the table is logged; one that only measures is not.

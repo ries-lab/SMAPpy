@@ -18,8 +18,10 @@ fitted while the next one is acquired.
 So SMAPpy can **limit the resources it uses**.  One tick, *limit
 resources*, switches between two profiles: *unlimited*, for a computer
 that only analyses, and *limited*, for a computer with an acquisition
-running beside it.  The tick is at the right of the control window's
-status bar, shown in orange while it is on.  The same tick is on
+running beside it.  At the right of the control window's status bar it
+is a small gauge: a click turns the limit on, and the gauge then says
+*limited* in orange, so it is not forgotten; another click turns it off.
+The same switch is a tick on
 Preferences > General, and under *more* in every fitter's *source* part
 and in a workflow that fits, beside *frames per block*.  It is never a
 setting of the fit, so chains and batches do not save it.  The choice is
@@ -85,8 +87,8 @@ terminal is a program of its own too, and has its own limit.
 ### limit resources
 
 The switch.  Tick it when the microscope starts acquiring and untick it
-when it stops.  It is the same tick as in the control window's status bar
-and under a fitter's *source*.
+when it stops.  It is the same switch as the gauge in the control
+window's status bar and the tick under a fitter's *source*.
 
 ### more
 

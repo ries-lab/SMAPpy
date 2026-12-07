@@ -39,6 +39,18 @@ reasoning is here so that it does not have to be re-derived.
   same table; visible layers are rendered separately and added, as in SMAP.  A
   `Selection` names the layer it was built from.  Each layer keeps its own
   spatial index for now (cheap next to the render; share it if memory bites).
+* **The control window's status bar** (2026-12): the message at the left,
+  drawn by `gui/status_bar.py`'s line -- cut with "..." where it has no room,
+  whole on hover, the last twenty a click away, Qt still holding it
+  (`currentMessage`); at the right the mark (`gui/activity.py`): the spinner
+  while anything runs, then how the last *proper action* ended -- a plugin's
+  Run, *Measure all*, a file opened or saved, an error nobody caught -- grey
+  when done, orange with warnings, red when it failed, until the next proper
+  action; a Preview, a follow-ROI step or a redraw never replaces it.  A
+  click opens the newest outcome not yet looked at (its panel, through
+  `ControlWindow.reveal`, and its details); a right click lists the last ten.
+  Last, *limit resources* as a gauge, *limited* in orange while on
+  (`share_switch.ShareChip`).
 * **Layout**: two windows, the render view (most of the screen) and a compact
   control window with tabs Localize / Render / Analysis / ROI (open/save live
   in the File menu).  Inside a

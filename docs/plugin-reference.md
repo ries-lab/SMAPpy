@@ -63,8 +63,9 @@ and `smappy/simulate` are the record, and the code wins where they differ.
   the window its result's figures of the same names then replace (a fit's
   image tags, every few seconds).
 * `ctx.warn(text)` for what must not be missed: kept in `ctx.warnings`, shown
-  as its own line that progress does not overwrite.  Put the warnings in the
-  result's text if they should reach the history.
+  as its own line that progress does not overwrite, and after a Run in the
+  control window's status bar, orange, until the next run.  Put the warnings
+  in the result's text if they should reach the history.
 * `ctx.region_id` / `ctx.per_region` -- set when the run is one region of
   many (an ROI or a cluster); `ctx.region` is the shape, None for a cluster.
 * `ctx.frame` -- in an ROI of the ROI manager, the ROI's own frame
