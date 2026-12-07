@@ -76,31 +76,59 @@ def test_a_setting_the_plugin_does_not_have_is_refused_with_the_ones_it_has(tmp_
         a.call("session_state", {"verbose": True})
 
 
-def test_files_are_written_under_the_output_folder_and_nowhere_else(tmp_path):
+def test_files_are_written_where_the_user_asks_but_only_data_and_never_in_system_folders(tmp_path):
+    """A picture saved where the user chose had been refused as outside the
+    output folder (2026-11), and the script written around it overwrote the
+    user's pictures."""
     a = simulated(tmp_path)
-    with pytest.raises(ToolError, match="neither under the output folder"):
-        a.call("run_plugin", {"path": "File/Export/Image",
-                              "settings": {"path": str(tmp_path / "elsewhere.png")}})
+    a.call("run_plugin", {"path": "File/Export/Image",
+                          "settings": {"path": str(tmp_path / "elsewhere" / "view.png")}})
+    assert (tmp_path / "elsewhere" / "view.png").is_file()
     with pytest.raises(ToolError, match="writes a file"):
         a.call("run_plugin", {"path": "File/Export/Image"})
     a.call("run_plugin", {"path": "File/Export/Image", "settings": {"path": "view.png"}})
     assert (tmp_path / "out" / "view.png").is_file()
-    with pytest.raises(ToolError, match="neither under"):
-        a.call("save", {"path": "../escaped.h5"})
+    # never a script or a setting, never in a hidden or a system folder
+    for path in (tmp_path / "run.sh", Path.home() / ".zshrc.png",
+                 Path.home() / "Library" / "LaunchAgents" / "x.png", Path("/etc/x.png")):
+        with pytest.raises(ToolError, match="SMAPpy writes only|hidden|system"):
+            a.call("run_plugin", {"path": "File/Export/Image", "settings": {"path": str(path)}})
     exporting = ("steps:\n  - plugin: File/Export/Image\n    values: {path: %s}\n")
-    with pytest.raises(ToolError, match="neither under"):
-        a.call("run_chain", {"chain": exporting % (tmp_path / "chain.png")})
     with pytest.raises(ToolError, match="absolute"):
         a.call("run_chain", {"chain": exporting % "chain.png"})
-    a.call("run_chain", {"chain": exporting % (tmp_path / "out" / "chain.png")})
-    assert (tmp_path / "out" / "chain.png").is_file()
+    a.call("run_chain", {"chain": exporting % (tmp_path / "chain.png")})
+    assert (tmp_path / "chain.png").is_file()
     assert Path(a.call("save", {"path": "table.h5"})["saved"]).is_file()
 
 
-def test_a_new_file_is_written_beside_the_data_but_the_data_is_never_overwritten(tmp_path):
+def test_a_file_there_is_kept_without_a_window_and_overwritten_only_on_the_users_word(tmp_path):
+    a = simulated(tmp_path)
+    theirs = tmp_path / "theirs.png"
+    theirs.write_bytes(b"the user's picture")
+    answer = a.call("run_plugin", {"path": "File/Export/Image", "settings": {"path": str(theirs)}})
+    # no window to ask in: kept, and the picture written under the next free name
+    assert theirs.read_bytes() == b"the user's picture"
+    assert (tmp_path / "theirs_2.png").is_file() and "theirs_2.png" in answer["files"][0]
+    # SMAPpy's dialog: the user's click, whatever the model says
+    asked = []
+    a.ask_overwrite = lambda paths: asked.append(paths) or "cancel"
+    with pytest.raises(ToolError, match="cancelled"):
+        a.call("run_plugin", {"path": "File/Export/Image",
+                              "settings": {"path": str(theirs)}, "confirm": True})
+    assert asked and theirs.read_bytes() == b"the user's picture"
+    a.ask_overwrite = lambda paths: "overwrite"
+    answer = a.call("run_plugin", {"path": "File/Export/Image", "settings": {"path": str(theirs)}})
+    assert theirs.read_bytes() != b"the user's picture" and "agreed" in answer["files"][0]
+    # written now, it is the session's: written again without asking
+    a.ask_overwrite = lambda paths: pytest.fail("asked about a file the session wrote")
+    a.call("run_plugin", {"path": "File/Export/Image", "settings": {"path": str(theirs)}})
+
+
+def test_the_data_is_never_overwritten_and_a_calibration_goes_beside_its_beads(tmp_path):
     """A calibration saved beside its beads had been refused (2026-11)."""
     import shutil
     a = simulated(tmp_path)
+    a.ask_overwrite = lambda paths: "overwrite"          # even then
     data = tmp_path / "data"
     data.mkdir()
     shutil.copy(a.call("save", {"path": "table.h5"})["saved"], data / "measured.h5")
@@ -108,12 +136,8 @@ def test_a_new_file_is_written_beside_the_data_but_the_data_is_never_overwritten
     a.call("save", {"path": str(data / "measured_drift.h5")})          # beside it: new
     assert (data / "measured_drift.h5").is_file()
     a.call("save", {"path": str(data / "measured_drift.h5")})          # its own, again
-    with pytest.raises(ToolError, match="not written by the assistant"):
+    with pytest.raises(ToolError, match="open in the session"):
         a.call("save", {"path": str(data / "measured.h5")})            # the data itself
-    with pytest.raises(ToolError, match="neither under"):
-        a.call("save", {"path": str(tmp_path / "elsewhere" / "x.h5")})
-    # a setting that names the data puts its folder, and a named folder's
-    # own folder, within reach: a calibration beside its folder of beads
     from smappy import plugins
     beads = tmp_path / "beads" / "stack1"
     beads.mkdir(parents=True)

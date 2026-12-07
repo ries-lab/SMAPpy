@@ -1346,6 +1346,22 @@ class Plugin:
         can change a table a fit is still appending to.  False by default."""
         return False
 
+    def writes(self, ctx: Optional[Context], settings) -> List[Tuple[str, Path]]:
+        """The files a run with ``settings`` will write, as ``(field, path)``: the field a new name
+        goes into when the file exists and the user would rather keep it (`smappy.overwrite`).
+
+        By default every file field (``kind="save_file"``) that holds a path.  A plugin that fills
+        an empty one itself -- a fit's ``<acquisition>_locs.hdf5`` -- says so here, so that the
+        file is asked about before it is replaced, as one typed would be."""
+        from ..batch import _flat_specs
+        values = settings_values(settings)
+        out = []
+        for name, spec in _flat_specs(self.specs()).items():
+            value = values.get(name)
+            if spec.info.kind == "save_file" and isinstance(value, str) and value.strip():
+                out.append((name, Path(value).expanduser()))
+        return out
+
     def preflight(self, ctx: Context, settings):
         """Anything to put to the user before `run` starts, or None to start.
 

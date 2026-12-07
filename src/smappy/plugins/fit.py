@@ -553,6 +553,19 @@ class _FitPlugin(Plugin):
     def model(self, settings, camera: CameraMetadata):
         raise NotImplementedError
 
+    def writes(self, ctx, settings):
+        """The localization file, typed or its default beside the movie (`OutputSettings.resolve`):
+        a fit run again on the same movie is asked about before it replaces the first (`overwrite`)."""
+        output, source = getattr(settings, "output", None), getattr(settings, "source", None)
+        path = getattr(source, "path", "")
+        if output is None or not path:
+            return []
+        try:
+            resolved = output.resolve(path)
+        except Exception:
+            return []
+        return [] if resolved is None else [("output.path", Path(resolved).expanduser())]
+
     # ---------------------------------------------------------- the calibration on auto
     #: "single" or "dual" for a fitter that reads a bead calibration (`model.calibration`): then an
     #: empty field is *auto* (`calibration_list`), and a fitted file stands for its calibration

@@ -842,6 +842,10 @@ class PluginPanel(QWidget):
             return False
         if job == "run" and ask:
             go, chosen = self._preflight(settings)
+            if go and part is None:
+                # a file already there is asked about at Run, not only when picked in the
+                # dialog: a typed path, a fit's own <movie>_locs.hdf5 (`overwrite`)
+                go, chosen = self._ask_overwrite(chosen)
             if not go:
                 return False
             if chosen is not settings:
@@ -988,6 +992,31 @@ class PluginPanel(QWidget):
                           + (": preview" if job == "preview" else ""))
         self._thread.start()
         return True
+
+    def _ask_overwrite(self, settings):
+        """Overwrite a file the run would replace, keep it under a new name, or cancel:
+        ``(go, settings)``.  What the run then writes is this session's, and is not asked about
+        again (`overwrite.remember_run`)."""
+        from .. import overwrite
+        try:
+            context = self.session.context(grouping=self._runner.grouping)
+            question = overwrite.question(self._runner, context, settings, self.session)
+        except Exception as e:                  # never what stops the run
+            self.output.appendPlainText(f"(could not check the files it writes: {e})")
+            return True, settings
+        if question is not None:
+            chosen = self.ask_choice(f"{self._runner.name}: the file exists", question)
+            if chosen is None:
+                return self._not_run()
+            if chosen.settings is not None:
+                self.output.appendPlainText(f"chose: {chosen.label}")
+                settings = chosen.settings
+            else:
+                self.output.appendPlainText("overwriting: " + ", ".join(
+                    p.name for _, p in overwrite.existing(self._runner, context, settings,
+                                                          self.session)))
+        overwrite.remember_run(self._runner, context, settings, self.session)
+        return True, settings
 
     def _preflight(self, settings):
         """Ask the plugin whether this run wants agreeing to first.

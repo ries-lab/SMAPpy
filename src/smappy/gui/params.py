@@ -307,6 +307,10 @@ class _Field(QWidget):
             path, _ = QFileDialog.getOpenFileName(self, self.spec.name, current, name_filter)
         elif kind == "save_file":
             path, _ = QFileDialog.getSaveFileName(self, self.spec.name, current, name_filter)
+            if path:
+                # the dialog asked about an existing file; Run need not ask again (`overwrite`)
+                from ..overwrite import confirmed_in_dialog
+                confirmed_in_dialog(path)
         else:
             path = QFileDialog.getExistingDirectory(self, self.spec.name, current)
         if path:

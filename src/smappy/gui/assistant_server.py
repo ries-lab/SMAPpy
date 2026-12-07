@@ -120,6 +120,9 @@ class AssistantServer(QObject):
         self.assistant = Assistant(session, mode="suggest", viewer=viewer)
         # which window this is, for session_state: an assistant moves between them
         self.assistant.window = self.window
+        # a file a run would replace is asked about here, in SMAPpy's own window: the
+        # user's click, never the model's word (`Assistant._settle_writes`)
+        self.assistant.ask_overwrite = self.ask_overwrite
         # the output folder follows the first open file until the user sets one
         self.output_pinned = False
         self._follow_output()
@@ -139,6 +142,28 @@ class AssistantServer(QObject):
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self._tick)
+
+    def ask_overwrite(self, paths: List[Path]) -> str:
+        """Overwrite, keep (the run writes under a free name) or cancel: the dialog the
+        assistant's run waits on.  Keep is the default, the one that loses nothing."""
+        from PySide6.QtWidgets import QApplication, QMessageBox
+        from ..overwrite import free_name
+        names = "\n".join(f"  {p}" for p in paths)
+        new = ", ".join(free_name(p).name for p in paths)
+        box = QMessageBox(QApplication.activeWindow())
+        box.setIcon(QMessageBox.Warning)
+        box.setWindowTitle("The assistant would overwrite a file")
+        box.setText(f"The assistant's run writes over {'this file' if len(paths) == 1 else 'these files'}:"
+                    f"\n{names}\n\nKeep {'it' if len(paths) == 1 else 'them'} and save as {new}, "
+                    "or overwrite?")
+        keep = box.addButton(f"Keep, save as {new}" if len(paths) == 1 else "Keep, save under new names",
+                             QMessageBox.AcceptRole)
+        over = box.addButton("Overwrite", QMessageBox.DestructiveRole)
+        box.addButton(QMessageBox.Cancel)
+        box.setDefaultButton(keep)
+        box.exec()
+        clicked = box.clickedButton()
+        return "keep" if clicked is keep else "overwrite" if clicked is over else "cancel"
 
     # -------------------------------------------------------------- listening
     @property

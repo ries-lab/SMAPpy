@@ -315,7 +315,7 @@ Qt-free, returning JSON; the protocol layer only lists and calls them.
   GUI's note now asks the assistant to answer from the copy, offer to show
   it, and on a yes to open it with its settings and a reason.
 
-A refused call -- an unknown setting, a file outside the output folder, a
+A refused call -- an unknown setting, a file in a system folder, a
 plugin that does not exist -- answers with why and what exists instead, as
 `smappy-batch validate` does, so the model corrects the call itself.
 
@@ -331,12 +331,21 @@ One switch, `mode`:
   `set_layer`, `show`, an action that only shows, `set_gui` on a form or
   the Render tab -- are made at once: the user sees them, and a proposal to look somewhere
   would be a click to make a click.  Headless they stay proposals.
-* **act** -- changes are made.  A file is written under the output folder
-  (`--output`, the session's folder by default), or as a new file beside the
-  data the call reads or the session has open -- a calibration beside its
-  beads, where the plugin puts it anyway when no path is given.  An
-  existing file there is never overwritten unless the assistant wrote it;
-  elsewhere the call is refused and says why (`tools._allowed`).
+* **act** -- changes are made.  A file is written where the user asks -- a
+  relative path under the output folder (`--output`, the session's folder by
+  default) -- but only a file of the kinds SMAPpy writes (data, pictures,
+  tables, movies) and never in a hidden or a system folder (`tools._allowed`):
+  a path read from a page or a log must not become a script or a setting
+  that runs later.  A file already there is overwritten only on the user's
+  click in SMAPpy's own dialog (`Assistant.ask_overwrite`, set by the GUI's
+  server; never the model's `confirm`); headless, or when the user keeps it,
+  the run writes under the next free name (`picture_2.png`) and says so in
+  its answer (`_settle_writes`).  A file this session wrote is written again
+  without asking; the files the session reads or has open are never written
+  over.  Until 2026-12 a file had to be under the output folder or new beside
+  the data: a folder the user chose was refused, and the script the
+  assistant wrote around that overwrote the user's pictures (a usage log).
+  The GUI asks the same at Run for any plugin (`smappy/overwrite.py`).
 
 Headless, the default is *act*: there is nobody to propose to.
 

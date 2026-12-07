@@ -22,15 +22,19 @@ in *suggest* mode too: the user sees
 them at once, and a proposal to look somewhere would be a click to make a
 click.  Headless there is nobody looking, and they stay proposals.
 
-**Files are written under the output folder, or beside the data.**  A
-setting that names a file to write (``kind="save_file"``) must name one
-under the output folder or a new one beside the data the call reads or the
-session has open -- never an existing file there the assistant did not write
-(`_allowed`) -- in either mode and on a copy too, since a plugin run on a
-copy still writes its file; an export (``File/Export/...``) must name its
-file.  A plugin given an empty path writes where it always does -- a fit
-beside its images, a calibration beside its beads -- which is what a user
-who started it would expect; the same place named was refused until 2026-11.
+**Files are written where the user asks, and never over one in silence.**  A
+setting that names a file to write (``kind="save_file"``) may name any place
+the user can write, but only a file of the kinds SMAPpy writes and never in a
+hidden or a system folder (`_allowed`); a relative path is under the output
+folder.  A file already there is overwritten only on the user's word in
+SMAPpy's own dialog (`ask_overwrite`, never the model's ``confirm``); without
+a window to ask in it is kept and the run writes under the next free name
+(`_settle_writes`, `smappy.overwrite`).  Files the session reads or has open
+are never written over.  This holds in either mode and on a copy too, since a
+plugin run on a copy still writes its file; an export (``File/Export/...``)
+must name its file.  Until 2026-12 a file had to be under the output folder or
+new beside the data: a user's chosen folder was refused, and the script the
+assistant wrote around it overwrote the user's pictures.
 """
 from __future__ import annotations
 
@@ -496,6 +500,35 @@ def page_section(body: str, name: str) -> str:
     return body[found[match].start():end].rstrip()
 
 
+#: what the assistant may have SMAPpy write: data, pictures, tables, movies -- never a script or a
+#: setting that something runs later
+WRITABLE_SUFFIXES = frozenset((
+    ".h5", ".hdf5", ".mat", ".csv", ".tsv", ".txt", ".json", ".yaml", ".yml", ".npz", ".npy",
+    ".png", ".tif", ".tiff", ".jpg", ".jpeg", ".pdf", ".svg", ".eps", ".gif", ".mp4", ".zip",
+    ".safetensors"))
+
+#: folders nothing is written in for the assistant: the system's, the programs', the user's settings
+_SYSTEM = ("/System", "/Library", "/usr", "/bin", "/sbin", "/etc", "/private/etc", "/var",
+           "/Applications", "/opt/homebrew", "C:/Windows", "C:/Program Files", "C:/Program Files (x86)")
+
+
+def _forbidden_place(path: Path) -> Optional[str]:
+    """Why ``path``'s folder is no place for a file the assistant asked for, or None."""
+    resolved = path.expanduser().resolve()
+    text = resolved.as_posix()
+    for root in _SYSTEM:
+        if text == root or text.startswith(root.rstrip("/") + "/"):
+            return f"{path}: not in a system folder ({root})"
+    home = Path.home().resolve()
+    inside = resolved.relative_to(home).parts if _within(resolved, home) else resolved.parts
+    for part in inside[:-1]:
+        if part.startswith(".") or part in ("Library", "AppData"):
+            return f"{path}: not in a hidden or settings folder ({part})"
+    if resolved.name.startswith("."):
+        return f"{path}: not a hidden file"
+    return None
+
+
 def _within(path: Path, folder: Path) -> bool:
     try:
         path.resolve().relative_to(folder.resolve())
@@ -538,8 +571,8 @@ class Assistant:
         self.session = session
         self.mode = mode
         self.output = Path(output or Path.cwd()).expanduser()
-        # the files written outside the output folder, which may be written
-        # again (`_allowed`): resolved paths
+        # the files this assistant had written, which it writes again without
+        # asking (`_settle_writes`): resolved paths
         self._wrote: set = set()
         self.knowledge = Path(knowledge_folder or knowledge.default_folder()).expanduser()
         self.viewer = viewer
@@ -555,6 +588,10 @@ class Assistant:
         self._gui_results: Dict[int, str] = {}     # a panel's last run, kept once: id -> r<n>
         self.missing_tools = Path(missing_tools or knowledge.missing_tools_file()).expanduser()
         self.own_code = Path(own_code or knowledge.own_code_file()).expanduser()
+        # asks the user, in SMAPpy's own window, about files a run would replace:
+        # given the paths, "overwrite", "keep" or "cancel" (the GUI's server sets it);
+        # None, with no window to ask in: kept, the run writing under a free name
+        self.ask_overwrite: Optional[Callable[[List[Path]], Optional[str]]] = None
         self.proposals: List[Proposal] = []
         self.results: List[Kept] = []
         self._let_go: Dict[str, str] = {}     # id -> why, for `figure`
@@ -766,73 +803,94 @@ class Assistant:
                 out[name] = str(self.output / value)
         return out
 
-    def _beside(self, values: Dict[str, Any], specs) -> List[Path]:
-        """The folders a call may write in besides the output folder: where
-        the data it reads lies -- the folder of each file a setting names (a
-        named folder, itself and the folder it is in) and of each file the
-        session has open.  A calibration is saved beside its beads, where
-        the PSF calibration puts it when *save as* is left empty; asked to
-        put it there by name, the assistant was refused (2026-11)."""
-        out: List[Path] = []
-        named = [values.get(name) for name, spec in specs.items()
-                 if spec.info.kind in ("open_file", "dir")]
-        named += [f.path for f in getattr(self.session, "files", [])]
-        for value in named:
-            if not isinstance(value, str) or not value.strip():
-                continue
-            path = Path(value).expanduser()
-            if not path.is_absolute():
-                continue
-            if path.is_dir():
-                out.append(path)
-            out.append(path.parent)
-        return out
+    def _allowed(self, path: Path) -> Optional[str]:
+        """Why ``path`` may not be written, or None.
 
-    def _allowed(self, path: Path, beside: Sequence[Path]) -> Optional[str]:
-        """Why ``path`` may not be written, or None.  Under the output folder
-        anything; beside the data only a new file, or one this assistant
-        wrote -- never the data itself, nor a file someone else made."""
-        if _within(path, self.output):
-            return None
-        if not any(path.parent.resolve() == folder.resolve() for folder in beside):
-            return (f"{path} is neither under the output folder, {self.output}, nor "
-                    "beside a file the call reads or the session has open")
-        if path.exists() and path.resolve() not in self._wrote:
-            return (f"{path} exists and was not written by the assistant: beside "
-                    "the data only new files are written")
+        Anywhere the user can write (2026-12: a picture saved where the user
+        chose was refused as "outside the output folder", and the script the
+        assistant wrote around that refusal overwrote the user's pictures), but
+        only files of the kinds SMAPpy writes, and never in a hidden or a
+        system folder: a file named by a page or a log the model read must not
+        become a script or a setting that runs later.  Whether a file already
+        there is replaced is asked separately (`_settle_writes`)."""
+        why = None if _within(path, self.output) else _forbidden_place(path)
+        if why:
+            return why
+        if path.suffix.lower() not in WRITABLE_SUFFIXES:
+            return (f"{path.name}: SMAPpy writes only data, pictures and tables "
+                    f"({', '.join(sorted(WRITABLE_SUFFIXES))})")
         return None
 
-    def _writes(self, cls, settings, relative: bool = True) -> List[Path]:
-        """The files ``settings`` will write, refused where `_allowed` says
-        or, for an export, left empty.  ``relative=False`` refuses a
-        relative path too: a chain's steps are read as written, and a
+    def _data_files(self, values: Dict[str, Any], specs) -> set:
+        """The files a call reads and the session has open: never written over, whoever asks."""
+        named = [values.get(name) for name, spec in specs.items() if spec.info.kind == "open_file"]
+        named += [f.path for f in getattr(self.session, "files", [])]
+        return {Path(v).expanduser().resolve() for v in named
+                if isinstance(v, str) and v.strip() and Path(v).expanduser().is_absolute()}
+
+    def _write_fields(self, cls, settings, relative: bool = True) -> List[tuple]:
+        """``(field, path)`` for each file ``settings`` will write, refused where
+        `_allowed` says or, for an export, left empty.  ``relative=False``
+        refuses a relative path too: a chain's steps are read as written, and a
         relative path there is relative to wherever the server started."""
         from ..plugins import settings_values
         from ..batch import _flat_specs
         specs = _flat_specs(cls.specs())
         values = settings_values(settings)
-        beside = self._beside(values, specs)
-        out: List[Path] = []
+        data = self._data_files(values, specs)
+        out: List[tuple] = []
         for name, spec in specs.items():
             if spec.info.kind != "save_file":
                 continue
             value = values.get(name)
             if not value:
                 if cls.path.startswith("File/Export/"):
-                    raise ToolError(f"{cls.path} writes a file: set {name} to a "
-                                    f"path under {self.output}")
+                    raise ToolError(f"{cls.path} writes a file: set {name} to a path -- "
+                                    f"the folder the user asked for, else under {self.output}")
                 continue
             path = Path(str(value)).expanduser()
             if not path.is_absolute():
                 if not relative:
-                    raise ToolError(f"{name}: give the file as an absolute path "
-                                    f"under {self.output}")
+                    raise ToolError(f"{name}: give the file as an absolute path")
                 path = self.output / path
-            why = self._allowed(path, beside)
+            why = self._allowed(path)
             if why:
                 raise ToolError(f"{name}: {why}")
-            out.append(path)
+            if path.resolve() in data:
+                raise ToolError(f"{name}: {path} is data this call reads or the session has "
+                                "open; write the result under another name")
+            out.append((name, path))
         return out
+
+    def _writes(self, cls, settings, relative: bool = True) -> List[Path]:
+        return [path for _, path in self._write_fields(cls, settings, relative)]
+
+    def _settle_writes(self, cls, settings, relative: bool = True):
+        """Before a run that writes: ``(settings, notes)`` with every file that is
+        there already either overwritten -- the user said so in SMAPpy's own
+        dialog (`ask_overwrite`, never the model's word) -- or kept, and the run
+        writing under the next free name (`overwrite.free_name`).  Without a
+        window to ask in, kept.  Cancelled: a ToolError, nothing run.  A file
+        this assistant or this session wrote is written again without asking."""
+        from .. import overwrite
+        fields = self._write_fields(cls, settings, relative)
+        known = self._wrote | overwrite._written(self.session) | overwrite._confirmed
+        there = [(name, path) for name, path in fields
+                 if path.is_file() and path.resolve() not in known]
+        if not there:
+            return settings, []
+        answer = "keep" if self.ask_overwrite is None else self.ask_overwrite(
+            [path for _, path in there])
+        if answer is None or answer == "cancel":
+            raise ToolError("not run: the user cancelled -- "
+                            + ", ".join(str(p) for _, p in there) + " exists")
+        if answer == "overwrite":
+            overwrite.remember(self.session, [p for _, p in there])
+            return settings, [f"overwrote {p} (the user agreed)" for _, p in there]
+        new = overwrite.renamed(there)
+        notes = [f"{old} exists and was kept; written as {path.name}"
+                 for (_, old), (_, path) in zip(there, new)]
+        return overwrite.with_paths(settings, new), notes
 
     def _will_write(self, paths: Sequence[Path]) -> None:
         """The files a run is about to write: their folders made, and they
@@ -1449,7 +1507,6 @@ class Assistant:
             return self._propose("run_plugin", {"path": path, "settings": settings or {},
                                                 "layer": layer, "apply": apply}, reason,
                                  look=look, check=check)
-        self._will_write(writes)
         plugin = cls()
         target = self.session if apply else self.session.scratch()
         if not confirm:
@@ -1464,8 +1521,18 @@ class Assistant:
                 return {"question": text, "alternatives": choices,
                         "note": "nothing ran: ask the user, then call again with "
                                 "confirm=true (and an alternative's settings if chosen)"}
+        # a file already there: overwritten only on the user's word in SMAPpy's dialog,
+        # else kept and the run's file named anew (`_settle_writes`)
+        values, notes = self._settle_writes(cls, values)
+        self._will_write(self._writes(cls, values))
+
+        def noted(answer):
+            if notes:
+                answer["files"] = notes
+            return answer
         if apply and layer == 0:
-            later = self._through_panel(path, cls, values)
+            later = self._through_panel(path, cls, values,
+                                        answer=lambda kept, result: noted(kept))
             if later is not None:
                 return later
         started = time.perf_counter()
@@ -1476,7 +1543,7 @@ class Assistant:
         except Exception as error:
             raise ToolError(f"{path} failed: {type(error).__name__}: {error}\n"
                             + traceback.format_exc(limit=4)) from None
-        return self._answer(self._keep(path, apply, result), time.perf_counter() - started)
+        return noted(self._answer(self._keep(path, apply, result), time.perf_counter() - started))
 
     def _through_panel(self, path: str, cls, values, answer=None) -> Optional[Later]:
         """An applied run made as the user makes it, in the GUI: its section
@@ -1576,22 +1643,26 @@ class Assistant:
             self._checkable(check)
             return self._propose("run_chain", {"chain": chain, "apply": apply}, reason,
                                  look=look, check=check)
-        self._will_write(writes)
+        settings, notes = self._settle_writes(cls, cls.Settings(), relative=False)
+        self._will_write(self._writes(cls, settings, relative=False))
+
         def with_steps(answer, result):
             steps = (result.data or {}).get("results", {})
             answer["steps"] = {key: {"text": r.text or "", "data": _plain(r.data or {})}
                                for key, r in steps.items()}
             answer.pop("data", None)
+            if notes:
+                answer["files"] = notes
             return answer
 
         if apply:
-            later = self._through_panel(cls.path or "", cls, cls.Settings(), with_steps)
+            later = self._through_panel(cls.path or "", cls, settings, with_steps)
             if later is not None:
                 return later
         target = self.session if apply else self.session.scratch()
         started = time.perf_counter()
         try:
-            result = target.run(cls(), cls.Settings())
+            result = target.run(cls(), settings)
         except Exception as error:
             raise ToolError(f"the chain failed: {type(error).__name__}: {error}") from None
         return with_steps(self._answer(self._keep(cls.path or "chain", apply, result),
@@ -2123,8 +2194,10 @@ class Assistant:
         self.session.undo(steps)
         return {"undo": self.session.undo_labels()[-5:]}
 
-    @tool("Save the session's localizations (HDF5) under the output folder, or "
-          "as a new file beside the files the session has open.",
+    @tool("Save the session's localizations (HDF5) as a new file, where the user "
+          "asks (else under the output folder).  A file already there is replaced "
+          "only if the user says so in SMAPpy's dialog; otherwise it is kept and "
+          "the save takes the next free name.",
           path={"type": "string", "description": "relative to the output folder, "
                                                  "or absolute"},
           reason={"type": "string", "description": "why, for the user (a proposal)"})
@@ -2132,11 +2205,21 @@ class Assistant:
         target = Path(path).expanduser()
         if not target.is_absolute():
             target = self.output / target
-        why = self._allowed(target, self._beside({}, {}))
+        why = self._allowed(target)
         if why:
             raise ToolError(why)
+        if target.resolve() in self._data_files({}, {}):
+            raise ToolError(f"{target} is open in the session: File > Save writes over it; "
+                            "the assistant writes a new file")
         if not self._changing():
             return self._propose("save", {"path": path}, reason)
+        if target.is_file() and target.resolve() not in self._wrote:
+            answer = "keep" if self.ask_overwrite is None else self.ask_overwrite([target])
+            if answer in (None, "cancel"):
+                raise ToolError(f"not saved: the user cancelled -- {target} exists")
+            if answer == "keep":
+                from ..overwrite import free_name
+                target = free_name(target)
         self._will_write([target])
         written = self.session.save(target)
         return {"saved": str(written or target)}

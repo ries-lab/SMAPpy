@@ -527,6 +527,12 @@ What a plugin gets wrong without it:
   `resources.threads()` for a Python pool, never `os.cpu_count()`; memory
   a run spends in proportion to the movie is checked against
   `undo.memory()`, which is within the profile's limit.
+* **A file a run writes is asked about before it is replaced**
+  (`smappy/overwrite.py`): the GUI at Run, the assistant in SMAPpy's own
+  dialog, headless under the next free name.  It finds the files through
+  `Plugin.writes` -- by default every `save_file` field that holds a path; a
+  plugin that fills an empty one itself (a fit's `<movie>_locs.hdf5`)
+  overrides it, or its file is replaced unasked.
 * `ctx.report` for progress, `ctx.warn` for what must not be missed (progress
   overwrites the one, not the other; a Run's warnings, and its failure, are
   also the control window's status bar mark, `gui/activity.py`).
