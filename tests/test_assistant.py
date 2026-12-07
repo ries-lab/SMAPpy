@@ -714,6 +714,13 @@ def test_the_drawn_roi_is_reported_apart_from_the_roi_managers_and_set_by_a_tool
     assert circle["radius"] == round((x1 - x0) / 10, 1)
     with pytest.raises(ToolError, match="radius"):
         a.call("set_roi", {"kind": "circle", "points": [[cx, cy]]})
+    # an ellipse, kept in the ROI manager as an ellipse it edits
+    answer = a.call("set_roi", {"kind": "ellipse", "points": [[cx, cy]],
+                                "axes": [(x1 - x0) / 8, (x1 - x0) / 16], "tilt": 20, "keep": True})
+    assert answer["roi"]["kind"] == "ellipse" and answer["kept"]["shape"] == "ellipse"
+    assert a.call("session_state")["roi_manager_rois"] == 1
+    with pytest.raises(ToolError, match="axes"):
+        a.call("set_roi", {"kind": "ellipse", "points": [[cx, cy]]})
     assert a.call("set_roi", {"clear": True})["roi"] is None
     assert a.session.roi is None
 

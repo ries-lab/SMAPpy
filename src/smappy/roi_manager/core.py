@@ -816,6 +816,29 @@ class Source:
         self.fingerprint = ""
 
 
+def drawn_shape(region: Region) -> dict:
+    """`ROIProject.add_roi`'s keywords for a region drawn in the 2D view, as the kind the ROI
+    manager edits: a circle or an ellipse an ellipse (its handles), a polygon its corners, a
+    rectangle four corners, a line the band round it with the line itself kept as the ROI's line
+    named ``line`` -- its direction and length, which the band alone loses.  Until 2026-12 every
+    kind became a polygon, a circle one of 63 corners that could not be edited as a circle."""
+    if region.kind in ("circle", "ellipse"):
+        (cx, cy) = (float(v) for v in region.points[0])
+        if region.kind == "circle":
+            a = b = float(region.radius)
+            tilt = 0.0
+        else:
+            (a, b), tilt = (float(v) for v in region.axes), float(region.tilt)
+        return {"center": [cx, cy], "ellipse": {"center": [cx, cy], "axes": [a, b], "tilt": tilt}}
+    polygon = region.vertices().tolist()
+    centre = np.asarray(polygon, float).mean(axis=0)
+    out = {"center": [float(centre[0]), float(centre[1])], "polygon": polygon}
+    if region.kind == "line":
+        p0, p1 = region.ends()
+        out["lines"] = {LINE: [[float(p0[0]), float(p0[1])], [float(p1[0]), float(p1[1])]]}
+    return out
+
+
 class ROIProject:
     """The ROIs, their results and the steps that made them, over the
     session's files (`Session.rois`).
@@ -1184,10 +1207,14 @@ class ROIProject:
         file_id = file_id if file_id is not None else self.drawn_file(region)
         if file_id is None:
             raise ValueError("no file to add the ROI to: open localizations first")
-        polygon = region.vertices().tolist()
-        center = np.asarray(polygon, float).mean(axis=0)
+        shape = drawn_shape(region)
+        lines = shape.pop("lines", None)
         with self.edit(f"Add the drawn {region.kind}"):
-            return self.add_roi(file_id, [float(center[0]), float(center[1])], polygon=polygon)
+            roi = self.add_roi(file_id, **shape)
+            if lines:
+                roi.lines = {name: line_points(points) for name, points in lines.items()}
+                roi.set_source(f"line:{LINE}", "hand")
+        return roi
 
     def add_site(self, file_id, site: dict, by: str = "") -> "ROI":
         """A segmenter's site as an ROI: ``center`` and whichever of

@@ -500,6 +500,9 @@ def page_section(body: str, name: str) -> str:
     return body[found[match].start():end].rstrip()
 
 
+#: the kinds of ROI the 2D view draws, and `set_roi` with it (`Region`)
+ROI_KINDS = ("rect", "circle", "ellipse", "polygon", "line")
+
 #: what the assistant may have SMAPpy write: data, pictures, tables, movies -- never a script or a
 #: setting that something runs later
 WRITABLE_SUFFIXES = frozenset((
@@ -1419,32 +1422,39 @@ class Assistant:
     @tool("Draw the ROI in the 2D view -- the one ROI every plugin's selection "
           "is cut to, and read_values' default rows -- or clear it.  Not an ROI "
           "of the ROI manager: those are many, kept with the file and measured "
-          "one by one.  kind 'rect' takes two corners, 'circle' a center and "
-          "radius, 'polygon' vertices, 'line' two ends and a width.  Positions "
-          "in nm, as session_state's extent_nm.  Changes no data.",
-          kind={"type": "string", "enum": ["rect", "circle", "polygon", "line"]},
+          "one by one -- unless keep=true, which also adds it to the ROI manager "
+          "as an ROI of its file, editable there (a change: act mode).  kind "
+          "'rect' takes two corners, 'circle' a center and radius, 'ellipse' a "
+          "center, axes and tilt, 'polygon' vertices, 'line' two ends and a "
+          "width.  Positions in nm, as session_state's extent_nm.",
+          kind={"type": "string", "enum": list(ROI_KINDS)},
           points={"type": "array", "items": {"type": "array", "items": {"type": "number"}},
                   "description": "[[x, y], ...] in nm: two corners, the center, the "
                                  "vertices or the two ends"},
           radius={"type": "number", "description": "a circle's, nm"},
+          axes={"type": "array", "items": {"type": "number"},
+                "description": "an ellipse's two semi-axes, nm: along tilt, then across"},
+          tilt={"type": "number", "description": "an ellipse's first axis from x, degrees"},
           width={"type": "number", "description": "a line's, nm"},
+          keep={"type": "boolean", "description": "also add it to the ROI manager"},
           clear={"type": "boolean", "description": "remove the drawn ROI"},
           reason={"type": "string", "description": "why, for the user (a proposal)"})
     def set_roi(self, kind: str = "", points: Optional[List[List[float]]] = None,
                 radius: Optional[float] = None, width: Optional[float] = None,
-                clear: bool = False, reason: str = "") -> Dict[str, Any]:
+                clear: bool = False, reason: str = "", axes: Optional[List[float]] = None,
+                tilt: float = 0.0, keep: bool = False) -> Dict[str, Any]:
         from ..regions import Region
         if clear:
             region = None
         else:
-            kind = _pick("kind", kind, [(k, k) for k in ("rect", "circle", "polygon", "line")])
+            kind = _pick("kind", kind, [(k, k) for k in ROI_KINDS])
             try:
                 pts = np.asarray(points if points is not None else [], dtype=float)
             except (TypeError, ValueError):
                 raise ToolError("points are [[x, y], ...] in nm") from None
             if pts.ndim != 2 or pts.shape[1:] != (2,):
                 raise ToolError("points are [[x, y], ...] in nm")
-            need = {"rect": 2, "circle": 1, "line": 2}.get(kind)
+            need = {"rect": 2, "circle": 1, "ellipse": 1, "line": 2}.get(kind)
             if need is not None and len(pts) != need:
                 raise ToolError(f"a {kind} takes {need} point(s), not {len(pts)}")
             if kind == "polygon" and len(pts) < 3:
@@ -1457,6 +1467,10 @@ class Assistant:
                 if not width or width <= 0:
                     raise ToolError("a line needs a positive width")
                 region = Region.line(pts[0], pts[1], float(width))
+            elif kind == "ellipse":
+                if axes is None or len(axes) != 2 or min(axes) <= 0:
+                    raise ToolError("an ellipse needs axes: its two positive semi-axes")
+                region = Region.ellipse(pts[0], float(axes[0]), float(axes[1]), float(tilt))
             elif kind == "rect":
                 (x0, y0), (x1, y1) = pts
                 if x0 == x1 or y0 == y1:
@@ -1464,16 +1478,29 @@ class Assistant:
                 region = Region.rect(x0, y0, x1, y1)
             else:
                 region = Region.polygon(pts)
-        if not self._viewing():
+        if not self._viewing() or (keep and not clear and not self._changing()):
             arguments: Dict[str, Any] = {"clear": True} if clear else {
                 "kind": kind, "points": pts.tolist()}
-            if radius is not None and not clear:
-                arguments["radius"] = radius
-            if width is not None and not clear:
-                arguments["width"] = width
+            for name, value in (("radius", radius), ("width", width), ("axes", axes)):
+                if value is not None and not clear:
+                    arguments[name] = value
+            if kind == "ellipse" and not clear:
+                arguments["tilt"] = tilt
+            if keep and not clear:
+                arguments["keep"] = True
             return self._propose("set_roi", arguments, reason)
         self.session.set_roi(region)
-        return {"roi": self._drawn_roi()}
+        out: Dict[str, Any] = {"roi": self._drawn_roi()}
+        if keep and region is not None:
+            try:
+                roi = self.session.rois.add_drawn(region)
+            except (ValueError, KeyError) as error:
+                raise ToolError(f"drawn, but not kept: {error}") from None
+            self.session.changed("rois")
+            out["kept"] = {"roi": roi.number,
+                           "file": getattr(self.session.rois.sources.get(roi.file_id), "name", ""),
+                           "shape": "ellipse" if roi.ellipse else "polygon"}
+        return out
 
     # ------------------------------------------------------------------- trying
     @tool("Run a plugin.  apply=false (the default) tries it on a copy of the "

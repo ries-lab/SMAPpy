@@ -775,6 +775,24 @@ def test_the_drawn_roi_goes_to_the_manager_from_its_right_click_menu_onto_its_ow
     view.close()
 
 
+def test_each_drawn_kind_goes_to_the_manager_as_the_kind_it_edits():
+    """Until 2026-12 every kind became a polygon, a circle one of 63 corners."""
+    project, _ = rois_of(_table())
+    circle = project.add_drawn(Region.circle((2000, 2000), 300))
+    assert circle.polygon is None and circle.ellipse["axes"] == [300.0, 300.0]
+    ellipse = project.add_drawn(Region.ellipse((3000, 3000), 400, 200, tilt=30))
+    assert ellipse.ellipse["axes"] == [400.0, 200.0] and ellipse.ellipse["tilt"] == 30.0
+    rect = project.add_drawn(Region.rect(1000, 1000, 1400, 1200))
+    assert len(rect.polygon) == 4 and rect.ellipse is None
+    line = project.add_drawn(Region.line((1000, 5000), (3000, 5000), 200))
+    assert len(line.polygon) == 4
+    assert np.allclose(line.lines["line"], [[1000, 5000], [3000, 5000]])
+    # the shapes measure what the drawn regions held
+    x, y = (np.asarray(project.session.locs[c]) for c in ("x_nm", "y_nm"))
+    inside = np.hypot(x - 2000, y - 2000) <= 300
+    assert np.array_equal(np.asarray(project.rows_of([circle.id]), bool), inside)
+
+
 def test_the_roi_image_draws_what_a_step_drew_over_the_roi(tmp_path):
     from smappy.plugins.circle_fit import CircleFit
     from smappy.roi_manager.pipeline import Step

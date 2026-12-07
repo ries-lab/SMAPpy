@@ -25,12 +25,18 @@ the window, and move and zoom together; the [ROI](plugin:Panels/Glossary)
 picture) is drawn and edited on the first and its outline is on all of them.
 
 The picture's toolbar holds, from the left, what draws and what looks.  The
-*ROI* button draws a region of interest (right-click it for the kind; a
-circle is drawn from its centre out); Escape cancels the drawing.  A
+*ROI* button draws a region of interest (right-click it for the kind:
+line, rectangle, circle, ellipse, polygon or freehand -- a circle is drawn
+from its centre out, an ellipse in the box dragged corner to corner and
+turned afterwards by its handle, a freehand outline as the mouse is
+dragged); Escape cancels the drawing.  A
 right-click on the ROI offers *add to ROI manager* -- the ROI kept as an ROI
-of the file most of its localizations come from, its outline as it is, as
-the [ROI manager](plugin:Panels/ROI manager)'s *Add drawn region* does --
-and *delete ROI*.  While
+of the file most of its localizations come from, as the
+[ROI manager](plugin:Panels/ROI manager)'s *Add drawn region* does, in the
+kind the manager edits: a circle or an ellipse as an ellipse with its
+handles, a rectangle, polygon or freehand outline as a polygon with its
+corners, a line as the band round it with the line kept as the ROI's line
+-- and *delete ROI*.  While
 the kind is a line, the field beside it is the line's width.  ⤢ (*Reset view*,
 Ctrl+0) shows everything; *3D* opens the [3D view](plugin:Panels/3D view);
 with two layers or more, the layout button chooses overlay or side by side; the field after it is

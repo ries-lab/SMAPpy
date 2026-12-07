@@ -69,6 +69,9 @@ atexit.register(stop_render_threads)
 # outline stays equally readable at any zoom.
 ROI_PEN = pg.mkPen((255, 255, 0), width=2)
 ROI_HALO_PEN = pg.mkPen((0, 0, 0, 200), width=5)
+#: a freehand outline takes a corner every this many screen pixels of the drag: smooth to the eye,
+#: and a polygon the ROI manager can still edit corner by corner
+FREEHAND_STEP_PX = 6
 DRAW_PEN = pg.mkPen((255, 255, 0), width=2, style=Qt.DashLine)
 DRAW_HALO_PEN = pg.mkPen((0, 0, 0, 200), width=5)
 
@@ -876,8 +879,8 @@ class RenderView(QWidget):
         return said
 
     def _draw_event(self, event) -> bool:
-        """Rectangle, circle and line: press, drag, release.  Polygon: a
-        press per vertex, a double-click (or right button) closes it."""
+        """Rectangle, circle, ellipse and line: press, drag, release.  Freehand: press, draw,
+        release.  Polygon: a press per vertex, a double-click (or right button) closes it."""
         pos = self.view.mapSceneToView(self.graphics.mapToScene(event.position().toPoint()))
         kind = event.type()
         if kind == QEvent.MouseButtonDblClick or event.button() == Qt.RightButton:
@@ -891,9 +894,17 @@ class RenderView(QWidget):
             else:
                 self._points = [pos]
             return True
+        if kind == QEvent.MouseButtonRelease and self._pressed and self.drawing == "freehand":
+            self._pressed = False
+            points = self._points + [pos]
+            if len(points) >= 3:
+                self._finish(points)
+            else:
+                self._points = []
+            return True
         if kind == QEvent.MouseButtonRelease and self._pressed:
             self._pressed = False
-            if self.drawing in ("rect", "circle", "line") and self._points:
+            if self.drawing in ("rect", "circle", "ellipse", "line") and self._points:
                 start = self._points[0]
                 if (pos - start).manhattanLength() > 0:        # a drag, not a tap
                     self._finish([start, pos])
@@ -906,12 +917,19 @@ class RenderView(QWidget):
         if not self.drawing or not self._points:
             return
         pos = self.view.mapSceneToView(scene_pos)
+        if self.drawing == "freehand" and self._pressed:
+            # the outline follows the drag: a corner every few screen pixels, not every event
+            last = self.view.mapViewToScene(self._points[-1])
+            if (scene_pos - last).manhattanLength() >= FREEHAND_STEP_PX:
+                self._points.append(pos)
         pts = self._points + [pos]
         if self.drawing == "rect":
             (x0, y0), (x1, y1) = (pts[0].x(), pts[0].y()), (pos.x(), pos.y())
             xs, ys = [x0, x1, x1, x0, x0], [y0, y0, y1, y1, y0]
         elif self.drawing == "circle":
             xs, ys = self._circle(pts[0], pos).outline()
+        elif self.drawing == "ellipse":
+            xs, ys = self._ellipse(pts[0], pos).outline()
         else:
             xs, ys = [p.x() for p in pts], [p.y() for p in pts]
         self._preview_halo.setData(xs, ys)
@@ -924,6 +942,8 @@ class RenderView(QWidget):
             region = Region.rect(pts[0].x(), pts[0].y(), pts[1].x(), pts[1].y())
         elif kind == "circle":
             region = self._circle(pts[0], pts[1])
+        elif kind == "ellipse":
+            region = self._ellipse(pts[0], pts[1])
         elif kind == "line":
             region = Region.line((pts[0].x(), pts[0].y()), (pts[1].x(), pts[1].y()),
                                  self.line_width)
@@ -931,6 +951,14 @@ class RenderView(QWidget):
             region = Region("polygon", [(p.x(), p.y()) for p in pts])
         self._show_roi(region)
         self.session.set_roi(region)
+
+    @staticmethod
+    def _ellipse(corner: QPointF, opposite: QPointF) -> Region:
+        """The ellipse in the box dragged from one corner to the other; turned afterwards by its
+        handle."""
+        cx, cy = (corner.x() + opposite.x()) / 2, (corner.y() + opposite.y()) / 2
+        return Region.ellipse((cx, cy), abs(opposite.x() - corner.x()) / 2,
+                              abs(opposite.y() - corner.y()) / 2)
 
     @staticmethod
     def _circle(centre: QPointF, rim: QPointF) -> Region:
@@ -1222,8 +1250,11 @@ class RenderToolBar(QToolBar):
         self.roi_menu = QMenu(self.roi_button)
         kinds = QActionGroup(self.roi_menu)
         self.kind = "line"
+        # the ROI manager's kinds too (`roi_window.SHAPE_TOOLS`): an ellipse and a freehand
+        # outline drawn here go to the manager as they are, editable (`ROIProject.add_drawn`)
         for kind, name in (("line", "line"), ("rect", "rectangle"), ("circle", "circle"),
-                           ("polygon", "polygon")):
+                           ("ellipse", "ellipse"), ("polygon", "polygon"),
+                           ("freehand", "freehand")):
             action = self.roi_menu.addAction(name)
             action.setCheckable(True)
             action.setChecked(kind == "line")

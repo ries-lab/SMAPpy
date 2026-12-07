@@ -154,6 +154,36 @@ def test_a_circle_is_drawn_from_its_centre_and_edited_as_a_circle(app):
     view.close()
 
 
+def test_an_ellipse_is_drawn_in_its_box_and_a_freehand_outline_follows_the_drag(app):
+    """The ROI manager's kinds can be drawn in the 2D view too, and go to it as they are."""
+    from PySide6.QtCore import QEvent, QPointF, QRectF, Qt
+    from smappy.gui.render_view import RenderView
+    session = Session(uniform())
+    view = RenderView(session)
+    view.resize(400, 400)
+    view.show()
+    app.processEvents()
+    view.view.setRange(QRectF(0, 0, 4000, 4000), padding=0)
+    app.processEvents()
+    view.start_drawing("ellipse")
+    _click_at(view, QEvent.MouseButtonPress, Qt.LeftButton, 1000, 1000)
+    _click_at(view, QEvent.MouseButtonRelease, Qt.LeftButton, 3000, 2000)
+    roi = session.roi
+    assert roi.kind == "ellipse" and view.drawing is None
+    assert np.allclose(roi.points[0], (2000, 1500), atol=20)
+    assert np.allclose(roi.axes, (1000, 500), atol=20)
+    # freehand: the corners are the drag's, a polygon
+    view.start_drawing("freehand")
+    _click_at(view, QEvent.MouseButtonPress, Qt.LeftButton, 1000, 1000)
+    for x, y in ((2000, 1000), (2500, 2000), (2000, 3000), (1000, 2500)):
+        view._on_move(view.view.mapViewToScene(QPointF(x, y)))
+    _click_at(view, QEvent.MouseButtonRelease, Qt.LeftButton, 900, 1500)
+    roi = session.roi
+    assert roi.kind == "polygon" and len(roi.points) == 6 and view.drawing is None
+    assert np.allclose(roi.points[2], (2500, 2000), atol=20)
+    view.close()
+
+
 def test_a_double_click_shows_everything(app):
     from PySide6.QtCore import QEvent, QRectF, Qt
     from smappy.gui.render_view import RenderView
