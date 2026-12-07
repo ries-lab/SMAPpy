@@ -1438,8 +1438,9 @@ class RenderToolBar(QToolBar):
         size = (font.pointSizeF() if font.pointSizeF() > 0 else 12) * 1.5
         self.setStyleSheet(sheet + f" QToolButton#reset_view {{ font-size: {size:.0f}pt; "
                            "padding-top: 0px; padding-bottom: 0px; }")
-        self.counts.setStyleSheet(f"font-size: {small}; color: gray;"
-                                  " padding-left: 8px")
+        # the window's own text colour, not a fixed grey: the counts and the ROI's size are read
+        # (a line drawn to measure a distance), and grey was too faint on light and dark alike
+        self.counts.setStyleSheet(f"font-size: {small}; padding-left: 8px")
 
     def set_border(self, colour: str) -> None:
         """The session's colour along the bottom (`gui.identity`), or none."""
