@@ -17,7 +17,7 @@ afterwards:
 
 * **a filter** on it, in the Render tab, shows the localizations inside
   only (`in_mask` from 0.5);
-* **per cluster or per ROI**, [Region statistics](plugin:Analysis/Regions/Region statistics)
+* **per cluster or per ROI**, [Region statistics](plugin:Analysis/Measure/Region statistics)
   with `in_mask` ticked gives its mean in each region -- the share of the
   region's localizations inside the mask -- beside the other numbers, so
   the clusters on the mitochondria and those off them can be told apart and

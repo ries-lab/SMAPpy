@@ -143,5 +143,6 @@ def test_without_a_pixel_size_the_radius_must_be_set():
 
 def test_the_edges_part_is_shown_only_for_that_region():
     plugin = RemoveLocalizations()
-    assert plugin.describe(None, RemoveSettings()).shown == {"edges": False}
-    assert plugin.describe(None, RemoveSettings(region="edges")).shown == {"edges": True}
+    assert plugin.describe(None, RemoveSettings()).shown == {"edges": False, "image": False}
+    assert plugin.describe(None, RemoveSettings(region="edges")).shown == {"edges": True,
+                                                                         "image": False}

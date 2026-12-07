@@ -705,6 +705,7 @@ def test_the_lists_menu_uses_selects_and_sorts_by_a_keyword_in_one_undo_step(app
     assert not any(t.startswith("quality") for t, _ in texts(
         window.list_menu([rois[2].id], rois[2].id)))
     assert texts(window.header_menu()) == [
+        ("Save ROIs to a file...", None), ("Load ROIs from a file...", None), ("", None),
         ("Sort by quality", ["good first", "bad first", "", "in the list's order",
                              "reversed"]),
         ("", None), ("Order by number", None)]
