@@ -40,6 +40,7 @@ import inspect
 import io
 import itertools
 import json
+import re
 import tempfile
 import time
 import traceback
@@ -440,6 +441,59 @@ def _sketch(path: str) -> Optional[Dict[str, Any]]:
     if more:
         out["..."] = f"{more} more: describe_plugin"
     return out
+
+
+#: a page longer than this comes back as its outline: its first section and a list of the rest.
+#: The Render tab's page (75,000 characters) went whole into one answer, the client spilled it to a
+#: file and the model grepped that file for one paragraph (a usage log, 2026-11)
+LONG_PAGE = 12_000
+
+_HEADING = re.compile(r"^(#{2,4})\s+(.+?)\s*$", flags=re.M)
+
+
+def page_outline(body: str) -> str:
+    """A long page as its opening and the headings below it, each with its size, so that one
+    section is asked for (`page_section`) rather than the whole read."""
+    found = list(_HEADING.finditer(body))
+    if not found:
+        return body[:LONG_PAGE]
+    # the opening: everything up to the second top-level heading -- for a plugin's page *What it does*
+    tops = [m for m in found if len(m.group(1)) == 2]
+    cut = tops[1].start() if len(tops) > 1 else found[min(1, len(found) - 1)].start()
+    opening = body[:cut].rstrip()
+    if len(opening) > LONG_PAGE:
+        opening = opening[:LONG_PAGE] + " [...]"
+    lines = [opening, "", f"The page is long ({len(body):,} characters).  Its sections -- "
+             "read one with read_doc(path, section=...):"]
+    for k, m in enumerate(found):
+        if m.start() < cut:
+            continue
+        end = found[k + 1].start() if k + 1 < len(found) else len(body)
+        indent = "  " * (len(m.group(1)) - 2)
+        lines.append(f"{indent}- {m.group(2)} ({end - m.start():,} characters)")
+    return "\n".join(lines)
+
+
+def page_section(body: str, name: str) -> str:
+    """The section of ``body`` whose heading is ``name`` (case aside; else the first heading that
+    contains it), with its subsections, up to the next heading of its level or above."""
+    found = list(_HEADING.finditer(body))
+    wanted = name.strip().lstrip("#").strip().lower()
+    match = next((k for k, m in enumerate(found) if m.group(2).lower() == wanted), None)
+    if match is None:
+        match = next((k for k, m in enumerate(found) if wanted in m.group(2).lower()), None)
+    if match is None:
+        # no heading says it: the innermost section whose text does ("copy settings" is a sentence of
+        # the Render tab's *Controls*, under no heading of its own)
+        at = body.lower().find(wanted)
+        before = [k for k, m in enumerate(found) if m.start() <= at] if at >= 0 else []
+        if not before:
+            raise ToolError(f"no section {name!r}, and no section mentions it; there are "
+                            + ", ".join(repr(m.group(2)) for m in found))
+        match = before[-1]
+    level = len(found[match].group(1))
+    end = next((m.start() for m in found[match + 1:] if len(m.group(1)) <= level), len(body))
+    return body[found[match].start():end].rstrip()
 
 
 def _within(path: Path, folder: Path) -> bool:
@@ -1098,19 +1152,29 @@ class Assistant:
     @tool("A plugin's or a panel's help page, as Markdown: what it does, how "
           "it works, the maths, notes on choosing each setting, what a good "
           "and a bad result look like, references.  Panels are 'Panels/<name>'; "
-          "'Panels/Glossary' explains the field's words.",
-          path={"type": "string", "description": "a plugin's path or 'Panels/...'"})
-    def read_doc(self, path: str) -> str:
+          "'Panels/Glossary' explains the field's words.  A long page comes back "
+          "as its opening and a list of its sections: ask for the one you need "
+          "with section (a heading, e.g. 'Controls' or 'zoom'); 'all' for the whole.",
+          path={"type": "string", "description": "a plugin's path or 'Panels/...'"},
+          section={"type": "string",
+                   "description": "a heading of the page, or a word in one; 'all' for the whole page"})
+    def read_doc(self, path: str, section: str = "") -> str:
         from .. import docs
         panels = docs.panels()
         if path in panels:
-            return docs.read_page(panels[path].file).body
-        cls = self._plugin(path)
-        page = docs.page_for(cls)
-        if not page.written:
-            raise ToolError(f"{path} has no page; read_source shows its code")
-        head = f"# {cls.name or path}\n\n`{path}`, version {cls.version}.  {cls.description}\n"
-        return head + "\n" + page.body
+            head, body = "", docs.read_page(panels[path].file).body
+        else:
+            cls = self._plugin(path)
+            page = docs.page_for(cls)
+            if not page.written:
+                raise ToolError(f"{path} has no page; read_source shows its code")
+            head = f"# {cls.name or path}\n\n`{path}`, version {cls.version}.  {cls.description}\n\n"
+            body = page.body
+        if section and section.strip().lower() != "all":
+            return head + page_section(body, section)
+        if not section and len(body) > LONG_PAGE:
+            return head + page_outline(body)
+        return head + body
 
     @tool("The source code: a plugin's module (by its path), or any module, "
           "class or function of smappy by its dotted name "

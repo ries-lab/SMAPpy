@@ -344,6 +344,25 @@ def test_the_server_answers_initialize_list_and_call_as_mcp_says(tmp_path):
     assert "Analysis/Drift/RCC" in called["result"]["content"][0]["text"]
 
 
+def test_a_long_page_comes_back_as_its_outline_and_one_section_on_request(tmp_path):
+    from smappy.assistant.tools import LONG_PAGE
+    a = Assistant(output=tmp_path)
+    outline = a.call("read_doc", {"path": "Panels/Render tab"})
+    assert len(outline) < LONG_PAGE and "## What it does" in outline
+    assert "read_doc(path, section=...)" in outline and "- Controls (" in outline
+    controls = a.call("read_doc", {"path": "Panels/Render tab", "section": "controls"})
+    assert controls.startswith("## Controls") and "## References" not in controls
+    # a phrase under no heading of its own: the section that says it
+    said = a.call("read_doc", {"path": "Panels/Render tab", "section": "Copy settings"})
+    assert "Copy settings" in said and len(said) < len(outline)
+    assert len(a.call("read_doc", {"path": "Panels/Render tab", "section": "all"})) > LONG_PAGE
+    # a short page is whole, as before
+    short = a.call("read_doc", {"path": "Analysis/Process/Collapse by id"})
+    assert "read_doc(path, section=...)" not in short and short.count("\n## ") >= 2
+    with pytest.raises(ToolError, match="no section"):
+        a.call("read_doc", {"path": "Analysis/Drift/RCC", "section": "zzz-nothing"})
+
+
 def test_a_refused_call_is_a_tool_error_the_model_reads_not_a_protocol_error(tmp_path):
     server = Server(Assistant(output=tmp_path))
     answer = _ask(server, "tools/call", {"name": "read_doc",
