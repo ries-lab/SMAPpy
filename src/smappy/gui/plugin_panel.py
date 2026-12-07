@@ -8,6 +8,8 @@ the status "stopped".  A plugin that never checks runs to the end.
 """
 from __future__ import annotations
 
+import contextlib
+
 import dataclasses
 import threading
 import traceback
@@ -61,7 +63,11 @@ class _Worker(QObject):
             work = getattr(plugin, "run" if self.job == "follow" else self.job)
             # into the diagnostic log: what ran, with what, and the traceback
             # if it failed -- the first thing a bug report is asked for
-            with running(plugin, self.job, settings, n):
+            # a Run is a job, limited by *limit resources* (`resources.job`); a
+            # Preview and a follow-ROI step are answers someone waits for
+            from .. import resources
+            limit = resources.job() if self.job == "run" else contextlib.nullcontext()
+            with running(plugin, self.job, settings, n), limit:
                 result = work(context, settings, **self.kwargs)
             if self.job == "run":
                 from ..plugins import refuse_grouped_table

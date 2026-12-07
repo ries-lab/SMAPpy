@@ -128,8 +128,10 @@ class _Worker(QObject):
         self.kind, self.function = kind, function
 
     def run(self):
+        from .. import resources
         try:
-            value = self.function(self.progress.emit)
+            with resources.job():                        # limited by *limit resources*
+                value = self.function(self.progress.emit)
         except Exception as error:                       # shown, never fatal
             value, self.kind = error, "error"
         release_memory()

@@ -156,7 +156,10 @@ class LocalizationEngine:
         if batch is not None:
             if self._worker is None:
                 from concurrent.futures import ThreadPoolExecutor
-                self._worker = ThreadPoolExecutor(1, thread_name_prefix="smappy-fit")
+
+                from .resources import carry
+                self._worker = ThreadPoolExecutor(1, thread_name_prefix="smappy-fit",
+                                                  initializer=carry())
             self._pending = self._worker.submit(self.fitted, batch)
         return before
 
@@ -380,7 +383,8 @@ def prefetch(source: Iterable, depth: int = 2) -> Iterator:
         finally:
             offer(sentinel)
 
-    thread = threading.Thread(target=reader, daemon=True)
+    from .resources import carried
+    thread = threading.Thread(target=carried(reader), daemon=True)   # a job's reader is its too
     thread.start()
     try:
         while True:

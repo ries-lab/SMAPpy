@@ -471,7 +471,8 @@ def _over_tiles(work, indices, threads: int):
         return [work(index) for index in indices]
     from concurrent.futures import ThreadPoolExecutor
 
-    with ThreadPoolExecutor(threads) as pool:
+    from .resources import carry
+    with ThreadPoolExecutor(threads, initializer=carry()) as pool:
         return list(pool.map(work, indices))
 
 

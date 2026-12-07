@@ -520,13 +520,19 @@ What a plugin gets wrong without it:
   (`clusters.py`), and `ctx.table(layer)` another layer's table.  Say on the
   plugin's page which table it reads.
 * `ctx.session` may be `None`: a script says `Context(locs=locs)`.
-* **How much of the computer a run may use is `smappy/resources.py`'s**: all
-  of it, or the *shared* profile that leaves an acquisition room (the
-  control window's *limit resources*).  Threads are `n_threads=0`
-  to the C++ (capped per module by `set_default_threads`) or
-  `resources.threads()` for a Python pool, never `os.cpu_count()`; memory
-  a run spends in proportion to the movie is checked against
-  `undo.memory()`, which is within the profile's limit.
+* **How much of the computer a run may use is `smappy/resources.py`'s**: a
+  tier, from all of it to one that leaves an acquisition room (Preferences >
+  General; the control window's *limit resources* switches to the limited
+  one), and it limits only *jobs* -- a Run, a live fit, a batch, the PSF and
+  training windows' work, `resources.job()` -- never the window or the
+  renderer.  Threads are `n_threads=0` to the C++ (capped, and lowered in
+  priority, for a job's calls by `set_job_limits` / `set_in_job`,
+  `csrc/parallel.hpp`) or `resources.threads()` for a Python pool, never
+  `os.cpu_count()`; a pool or thread started inside a job takes
+  `initializer=resources.carry()` / `resources.carried(target)`, since
+  macOS and Windows threads inherit no priority; memory a run spends in
+  proportion to the movie is checked against `undo.memory()`, which is
+  within the profile's limit.
 * **A file a run writes is asked about before it is replaced**
   (`smappy/overwrite.py`): the GUI at Run, the assistant in SMAPpy's own
   dialog, headless under the next free name.  It finds the files through

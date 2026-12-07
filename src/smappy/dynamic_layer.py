@@ -161,7 +161,8 @@ def running_median(stack: np.ndarray, half_frames: int, every: int = 5,
         for k in range(len(samples)):
             one(k)
     else:
-        with ThreadPoolExecutor(workers) as pool:
+        from .resources import carry
+        with ThreadPoolExecutor(workers, initializer=carry()) as pool:
             list(pool.map(one, range(len(samples))))
     if len(samples) == n:
         return medians

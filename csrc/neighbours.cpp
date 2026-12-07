@@ -43,7 +43,7 @@
 #include <utility>
 #include <vector>
 
-#include "parallel.hpp"
+#include "parallel_bindings.hpp"
 
 namespace py = pybind11;
 
@@ -566,10 +566,7 @@ Ints greedy_links(const Ints& from, const Ints& to, int64_t n) {
 
 PYBIND11_MODULE(_neighbours, m) {
     m.doc() = "Neighbours within a radius and statistics over them (neighbourhood.py)";
-    // what n_threads = 0 means here, set by smappy.resources for every module
-    m.def("set_default_threads", [](int n) { smappy::default_threads() = n; },
-          py::arg("n"));
-    m.def("default_threads", []() { return smappy::default_threads().load(); });
+    smappy::bind_threads(m);   // what n_threads = 0 means: smappy.resources
     m.def("cell_order", &cell_order, py::arg("x"), py::arg("y"), py::arg("x0"),
           py::arg("y0"), py::arg("x1"), py::arg("reach"), py::arg("threads") = 0);
     m.def("greedy_links", &greedy_links, py::arg("from_"), py::arg("to"), py::arg("n"));

@@ -386,7 +386,8 @@ def voronoi_areas(points: np.ndarray, tile: Optional[int] = None, threads: int =
 
     from ..resources import threads as allowed
     workers = threads if threads > 0 else min(8, allowed())
-    with ThreadPoolExecutor(max_workers=workers) as pool:
+    from ..resources import carry
+    with ThreadPoolExecutor(max_workers=workers, initializer=carry()) as pool:
         futures = [pool.submit(one, mine) for mine in jobs]
         try:
             for k, done in enumerate(as_completed(futures)):

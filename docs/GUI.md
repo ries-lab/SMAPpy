@@ -49,8 +49,8 @@ reasoning is here so that it does not have to be re-derived.
   action; a Preview, a follow-ROI step or a redraw never replaces it.  A
   click opens the newest outcome not yet looked at (its panel, through
   `ControlWindow.reveal`, and its details); a right click lists the last ten.
-  Last, *limit resources* as a gauge, *limited* in orange while on
-  (`share_switch.ShareChip`).
+  Last, *limit resources* as a gauge, *limited* in orange while on, its
+  needle the tier, which a right click chooses (`share_switch.ShareChip`).
 * **Layout**: two windows, the render view (most of the screen) and a compact
   control window with tabs Localize / Render / Analysis / ROI (open/save live
   in the File menu).  Inside a

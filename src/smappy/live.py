@@ -85,6 +85,11 @@ class LiveFit:
         return self
 
     def _run(self) -> None:
+        from .resources import job
+        with job():                     # limited by *limit resources*: beside the acquisition
+            self._fit()
+
+    def _fit(self) -> None:
         try:
             last_flush = time.monotonic()
             for first_frame, block in prefetch(self.frames,

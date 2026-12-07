@@ -17,7 +17,7 @@
 #include "filters.hpp"
 #include "lm.hpp"
 #include "maxima.hpp"
-#include "parallel.hpp"
+#include "parallel_bindings.hpp"
 #include "photons.hpp"
 #include "global.hpp"
 #include "models.hpp"
@@ -108,10 +108,15 @@ Output run(const Model& model, const Array& rois, int iterations, int n_threads,
         } else {
             std::vector<std::thread> pool;
             const py::ssize_t step = (n + n_threads - 1) / n_threads;
+            const int level = smappy::job_level();    // a job's priority, read on this thread
             for (int t = 0; t < n_threads; ++t) {
                 const py::ssize_t begin = t * step;
                 const py::ssize_t end = std::min(begin + step, n);
-                if (begin < end) pool.emplace_back(worker, begin, end);
+                if (begin < end)
+                    pool.emplace_back([&worker, begin, end, level]() {
+                        smappy::lower_this_thread(level);
+                        worker(begin, end);
+                    });
             }
             for (auto& th : pool) th.join();
         }
@@ -914,10 +919,7 @@ Array channel_sum(const Array& channels,
 
 PYBIND11_MODULE(_fit3d, m) {
     m.doc() = "Maximum-likelihood single-molecule fitting (Poisson noise)";
-    // what n_threads = 0 means here, set by smappy.resources for every module
-    m.def("set_default_threads", [](int n) { smappy::default_threads() = n; },
-          py::arg("n"));
-    m.def("default_threads", []() { return smappy::default_threads().load(); });
+    smappy::bind_threads(m);   // what n_threads = 0 means: smappy.resources
 
     m.def("fit_gauss_free", &fit_gauss_free, py::arg("rois"),
           py::arg("sigma") = 1.0f, py::arg("iterations") = 50,

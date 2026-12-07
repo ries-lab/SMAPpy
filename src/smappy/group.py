@@ -371,7 +371,9 @@ def _radix_order(x, frame, keys, workers) -> Optional[np.ndarray]:
 
     if len(edges) <= 2:
         return one(0)
-    with ThreadPoolExecutor(max_workers=workers or min(16, _allowed())) as pool:
+    from .resources import carry
+    with ThreadPoolExecutor(max_workers=workers or min(16, _allowed()),
+                            initializer=carry()) as pool:
         return np.concatenate(list(pool.map(one, range(len(edges) - 1))))
 
 

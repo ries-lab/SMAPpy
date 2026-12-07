@@ -532,7 +532,10 @@ class MultiChannelEngine:
         before = self.end()
         if self._worker is None:
             from concurrent.futures import ThreadPoolExecutor
-            self._worker = ThreadPoolExecutor(1, thread_name_prefix="smappy-fit")
+
+            from .resources import carry
+            self._worker = ThreadPoolExecutor(1, thread_name_prefix="smappy-fit",
+                                              initializer=carry())
         self._pending = self._worker.submit(self._fitted, pairs)
         return before
 
@@ -715,7 +718,10 @@ class SplitEngine:
         if batches:
             if self._worker is None:
                 from concurrent.futures import ThreadPoolExecutor
-                self._worker = ThreadPoolExecutor(1, thread_name_prefix="smappy-fit")
+
+                from .resources import carry
+                self._worker = ThreadPoolExecutor(1, thread_name_prefix="smappy-fit",
+                                                  initializer=carry())
             self._pending = self._worker.submit(self._fitted, batches)
         return before
 
