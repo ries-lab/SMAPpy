@@ -1,7 +1,7 @@
 """A mask from an image: which localizations lie where an image is bright.
 
-A widefield picture of mitochondria, a rendering of the localizations blurred to the diffraction
-limit, a cell outline: thresholded, each is a region of any shape -- a network with holes, many
+A widefield picture of mitochondria, a processed image of it, a cell outline -- any image layer:
+thresholded, each is a region of any shape -- a network with holes, many
 pieces -- which no ROI drawn by hand follows.  So the mask is never made into polygons: each
 localization reads the pixel it lies on (`ImageData.values_at`, nearest pixel, the image's own
 place and pixel size), and is inside where that pixel is at or above the threshold.  Outside the

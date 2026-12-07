@@ -7,7 +7,7 @@ the fraction of the cluster inside.  A usage log of 2026-11 wanted exactly that 
 mitochondria of a widefield picture) and got it from a script of a hundred lines.
 
 The region is the drawn ROI, the ROI manager's included ROIs, or an image above a threshold
-(`smappy.masks`: a widefield picture, a rendering, a processed image -- any image layer).  Remove
+(`smappy.masks`: a widefield picture, a processed image -- any image layer).  Remove
 Localizations reads the same regions (`remove_locs`); this one removes and hides nothing.
 
 The attribute is plain data with a merge rule, *mean*: a blink merged from localizations on both

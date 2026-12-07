@@ -8,8 +8,8 @@ covers: [smappy.plugins.mark_region.MarkRegion, smappy.plugins.mark_region.mark,
 Writes an attribute onto every localization: 1 if it lies inside a region,
 0 if not.  The region is the ROI drawn in the render window, the ROI
 manager's included [ROIs](plugin:Panels/Glossary), or an **image above a
-threshold** -- a widefield picture of mitochondria, a cell outline, a
-rendering of the localizations themselves.  The attribute is called
+threshold** -- a widefield picture of mitochondria, a cell outline, any
+image layer.  The attribute is called
 `in_mask` unless named otherwise.
 
 Nothing is removed or hidden.  What the attribute is for is decided
@@ -109,8 +109,9 @@ least one used ROI in the ROI manager, *an image above a threshold* an image
 open in the session.
 
 ### image.image
-Empty takes the image the first image layer shows.  To use a rendering of
-the localizations as the mask, save it as an image layer first.
+Empty takes the image the first image layer shows.  Any image the session
+has open: a widefield picture opened with File > Open, or one that
+[Process image](plugin:Analysis/Process/Process image) made from it.
 
 ### image.threshold
 Check Otsu's on the preview: it says how many localizations would be inside.
