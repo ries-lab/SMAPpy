@@ -369,6 +369,17 @@ its human counterpart, the help page `docs/panels/Your own plugins.md`.  A
 user's plugin proposed for the distribution moves under `src/smappy/plugins/`
 with `@register` and then meets every rule here.
 
+A plugin maintained in a package of its own is not shipped either: the
+package names its folder of plugin files in the entry point group
+`smappy.plugin_roots`, a root between `builtin` and the user's folder found
+without importing the package (`plugins.package_roots`, a missing one a
+diagnostic).  The few offered before they are installed are a list,
+`smappy/optional_plugins.py` -- *(not installed)* at their place in the
+Plugins menu, installed by `gui/optional_install.py` through the helper the
+PSF window's *Install PyTorch* uses (`gui/installer.py`) -- and each is an
+extra in `pyproject.toml` too, so an update keeps it
+(`updater.extras_present`; `tests/test_optional_plugins.py` checks).
+
 A plugin is a settings dataclass plus a `run`:
 
 ```python

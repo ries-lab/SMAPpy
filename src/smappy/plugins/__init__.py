@@ -1469,18 +1469,73 @@ def register(path: str):
     return wrap
 
 
+#: the entry point group an installed package names its folder of plugin
+#: files in: ``locmofit = "locmofitpy.smappy_plugin"``.  A folder, a root
+#: as `config.plugin_roots` lists them -- not a plugin object, which
+#: discovery never imports to find
+ENTRY_POINT_GROUP = "smappy.plugin_roots"
+
+
+def package_roots() -> Tuple[List[Tuple[str, Path]], List[Diagnostic]]:
+    """The plugin folders installed packages declare (`ENTRY_POINT_GROUP`),
+    and what is wrong with the ones that cannot be found.
+
+    Found without importing the package: LocMoFitPy's imports JAX, a second
+    at every start for a plugin perhaps never used.  `find_spec` of the
+    top-level name locates it without running it, and the rest of the
+    dotted path is a folder inside it.  An entry point whose package is
+    gone (uninstalled, its metadata left behind) is a diagnostic, as a
+    plugin file that does not parse is, never an error that stops the scan.
+    """
+    import importlib.util
+    from importlib.metadata import entry_points
+    found: List[Tuple[str, Path]] = []
+    problems: List[Diagnostic] = []
+    try:
+        points = entry_points(group=ENTRY_POINT_GROUP)
+    except TypeError:                    # Python 3.9: no selection by group
+        points = entry_points().get(ENTRY_POINT_GROUP, [])
+    for point in points:
+        dist = getattr(getattr(point, "dist", None), "name", None) or point.name
+        top, *rest = point.value.split(".")
+        try:
+            spec = importlib.util.find_spec(top)
+        except (ImportError, ValueError):
+            spec = None
+        if spec is None or not spec.submodule_search_locations:
+            problems.append(Diagnostic(Path(point.value), (
+                f"the package {dist} names its plugins {point.value!r} "
+                f"({ENTRY_POINT_GROUP}), but {top!r} is not installed")))
+            continue
+        folder = Path(list(spec.submodule_search_locations)[0]).joinpath(*rest)
+        found.append((f"package {dist}", folder))
+    return found, problems
+
+
 def roots() -> List[Tuple[str, Path]]:
-    """Where to look, in priority order: the shipped plugins, the user's own
-    folder (`config.user_plugin_dir`), then the folders the preferences list.
+    """Where to look, in priority order: the shipped plugins, the folders
+    installed packages declare (`package_roots`), the user's own folder
+    (`config.user_plugin_dir`), then the folders the preferences list.
 
     A later root wins a collision, so a user can shadow a shipped plugin by
-    putting their own at the same path.
+    putting their own at the same path -- or a package's, with a folder of
+    their own or a developer's checkout named in the preferences.  A folder
+    listed twice (a package's that `smappy_setup` also wrote into the
+    preferences, or one reached through a symlink) is kept at its first
+    place only: scanned twice, its files would be said to shadow themselves.
     """
     from .. import config
-    found = [("builtin", BUILTIN_ROOT), (USER_ROOT, config.user_plugin_dir())]
+    found = [("builtin", BUILTIN_ROOT), *package_roots()[0],
+             (USER_ROOT, config.user_plugin_dir())]
     for directory in config.plugin_roots():
         found.append((str(directory), directory))
-    return found
+    seen, out = set(), []
+    for label, directory in found:
+        key = Path(directory).expanduser().resolve()
+        if key not in seen:
+            seen.add(key)
+            out.append((label, directory))
+    return out
 
 
 def chains_dir() -> Path:
@@ -1504,6 +1559,7 @@ def discover(force: bool = False) -> Dict[str, PluginRef]:
     if _SCANNED and not force:
         return _REFS
     _REFS, _PROBLEMS = scan(roots(), chain_roots())
+    _PROBLEMS = package_roots()[1] + _PROBLEMS
     _SCANNED = True
     return _REFS
 

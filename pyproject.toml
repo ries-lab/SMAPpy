@@ -127,6 +127,11 @@ uipsf = ["torch>=2.4"]
 # times slower on OpenBLAS's four (smappy.training.joint_crlb).  TensorBoard stays optional:
 # the training writes its own log.  The package is GPL-3.0, DECODE's (THIRD_PARTY_NOTICES.md).
 decode = ["torch>=2.4", "tqdm>=4.60", "threadpoolctl>=3.1"]
+# The optional plugins (smappy/optional_plugins.py), maintained in packages of their own and
+# installed from the Plugins menu's *(not installed)* items -- an extra each, so that the command
+# line can ask for one and an update keeps it (updater.extras_present).
+# LocMoFit (Analysis > Measure), in LocMoFitPy's own repository; brings JAX, about 0.2 GB.
+locmofit = ["LocMoFitPy"]
 # What the test suite needs beyond the package: `pip install -e .[test]`.
 # pytest-xdist is for the whole suite before a PR: `pytest tests --slow -n auto`.
 test = ["pytest>=8.4", "pytest-timeout>=2.1", "pytest-xdist>=3.2"]

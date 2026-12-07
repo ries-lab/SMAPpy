@@ -90,3 +90,29 @@ working in a copy of the repository reads it.
 
 To share with your lab without that, put the file in a folder everyone can
 reach and add the folder in *File > Preferences*.
+
+**In a package of your own.**  A plugin with dependencies of its own --
+JAX, say -- or one you maintain apart from SMAPpy can live in a Python
+package you publish.  Put its plugin files in a folder inside the package,
+laid out as a plugin folder is (`Analysis/Measure/thing.py`), and name that
+folder in your `pyproject.toml`:
+
+```
+[project.entry-points."smappy.plugin_roots"]
+things = "mypackage.smappy_plugins"
+```
+
+Once the package is installed into SMAPpy's Python, its plugins are in the
+Plugins menu like the shipped ones.  SMAPpy finds the folder without
+importing your package, so a heavy import costs nothing until a plugin is
+opened.  A plugin of the same path in your own folder, or in a folder named
+in *File > Preferences*, wins over the package's: a copy you are working on
+is tried without uninstalling the package.
+
+To have it offered to everyone, in the Plugins menu before it is installed
+-- *(not installed)*, with an *Install* button
+([Install a plugin](plugin:Panels/Install a plugin)) -- the package must be
+on PyPI.  Open a pull request that adds it to SMAPpy's list of optional
+plugins (`smappy/optional_plugins.py`) and as an extra in its
+`pyproject.toml`.  The list is reviewed, because installing a package runs
+its code.

@@ -2183,7 +2183,18 @@ class ControlWindow(QMainWindow):
         # forced: a file saved into a plugin folder since the last opening is
         # in the menu without a restart, and the scan parses, never imports
         registry.discover(force=True)
-        for path, ref in sorted(registry.refs().items()):
+        # a plugin maintained in a package of its own and not installed
+        # (`optional_plugins`) at the place it will have, to install there
+        from .. import optional_plugins
+        items = sorted([*registry.refs().items(),
+                        *((f"{e.group}/{e.name}", e) for e in optional_plugins.missing())],
+                       key=lambda item: item[0])
+        for path, ref in items:
+            if isinstance(ref, optional_plugins.OptionalPlugin):
+                action = group_for(ref.group).addAction(f"{ref.name} (not installed)")
+                action.setToolTip(f"{ref.description}; opens a window to install it")
+                action.triggered.connect(lambda _=False, e=ref: self.open_optional_install(e))
+                continue
             if ref.chain_only:           # done by hand elsewhere (`Plugin.chain_only`)
                 continue
             action = group_for(ref.group).addAction(ref.name)
@@ -2191,6 +2202,22 @@ class ControlWindow(QMainWindow):
             action.triggered.connect(lambda _=False, p=path: self.open_plugin_window(p))
         if len(groups) == 1:
             menu.addAction("no plugins found").setEnabled(False)
+
+    def open_optional_install(self, entry):
+        """The install window of an optional plugin (`gui.optional_install`),
+        one per plugin: a second click brings it forward, an install in it
+        still running."""
+        from .optional_install import OptionalInstallWindow
+        windows = getattr(self, "_install_windows", None)
+        if windows is None:
+            windows = self._install_windows = {}
+        window = windows.get(entry.name)
+        if window is None:
+            window = windows[entry.name] = OptionalInstallWindow(entry, self)
+        window.show()
+        window.raise_()
+        window.activateWindow()
+        return window
 
     def choose_plugin_window(self) -> None:
         from .chooser import choose_plugin
