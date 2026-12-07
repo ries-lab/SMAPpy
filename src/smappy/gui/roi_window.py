@@ -3037,12 +3037,8 @@ class ROIManagerWindow(QMainWindow):
             self.status.showMessage("the 2D view shows custom axes; switch them off "
                                     "to draw a region that can become an ROI")
             return
-        polygon = region.vertices().tolist()
-        center = np.asarray(polygon, float).mean(axis=0)
         try:
-            with self.project.edit(f"Add the drawn {region.kind}"):
-                roi = self.project.add_roi(file_id, [float(center[0]), float(center[1])],
-                                           polygon=polygon)
+            roi = self.project.add_drawn(region, file_id)
         except ValueError as error:      # a line of zero width, a degenerate outline
             self.status.showMessage(str(error))
             return

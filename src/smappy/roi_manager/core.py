@@ -1159,6 +1159,36 @@ class ROIProject:
             roi.origin = json.loads(json_text(origin))
         return roi
 
+    def drawn_file(self, region: Region) -> Optional[str]:
+        """The file a region drawn in the 2D view belongs to: the one most of the localizations
+        inside it come from -- the 2D view may show several files at once -- else the file the
+        ROI manager shows, or the only one."""
+        from ..plugins.roi import current_file
+        locs = getattr(self.session, "locs", None)
+        if locs is not None and len(locs) and "filenumber" in locs and len(self.sources) > 1:
+            from ..render import positions
+            x, y = positions(locs)
+            inside = np.asarray(region.mask(x, y), bool)
+            if inside.any():
+                numbers, counts = np.unique(np.asarray(locs["filenumber"])[inside],
+                                            return_counts=True)
+                source = self.source_of(int(numbers[np.argmax(counts)]))
+                if source is not None:
+                    return source.id
+        return current_file(self)
+
+    def add_drawn(self, region: Region, file_id: Optional[str] = None) -> "ROI":
+        """The region drawn in the 2D view as an ROI, its outline kept as it is, in one undo
+        step: the ROI manager's *Add drawn region* and the drawn ROI's right-click menu.
+        ``file_id``: the file it belongs to; None, the one `drawn_file` finds."""
+        file_id = file_id if file_id is not None else self.drawn_file(region)
+        if file_id is None:
+            raise ValueError("no file to add the ROI to: open localizations first")
+        polygon = region.vertices().tolist()
+        center = np.asarray(polygon, float).mean(axis=0)
+        with self.edit(f"Add the drawn {region.kind}"):
+            return self.add_roi(file_id, [float(center[0]), float(center[1])], polygon=polygon)
+
     def add_site(self, file_id, site: dict, by: str = "") -> "ROI":
         """A segmenter's site as an ROI: ``center`` and whichever of
         ``polygon``, ``ellipse``, ``ids``, ``spatial``, ``origin``, ``use``,

@@ -664,7 +664,8 @@ at along its angle instead, through its centre.  That replaces whatever ROI the 
 Under the ROI list, beside *Redo*.  Draw a rectangle, a circle, a line or a polygon in the 2D view first; it
 becomes an ROI of the file shown here, and is selected.  Useful for
 structures that are not round, or a region the automatic finder would not
-propose; the outline is kept as it is.
+propose; the outline is kept as it is.  The same is on the ROI's own
+right-click menu in the 2D view (*add to ROI manager*), without this window.
 
 To use ROIs on another data set, right-click the list: *Save ... to a file*
 on the selected ROIs, or on the list's header *Save ROIs to a file...* and

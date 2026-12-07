@@ -749,6 +749,32 @@ def test_the_geometry_and_the_drawn_region_are_the_managers(tmp_path):
     window.close()
 
 
+def test_the_drawn_roi_goes_to_the_manager_from_its_right_click_menu_onto_its_own_file():
+    """The 2D view may show several files: the ROI goes to the one most of its
+    localizations come from, without the ROI manager being opened."""
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    from smappy.gui.render_view import RenderView
+    left = _table(seed=0)
+    right = _table(seed=1)
+    right = Localizations({**right.columns,
+                           "x_nm": (np.asarray(right["x_nm"]) + 20000).astype(np.float32)}, {})
+    project, _ = rois_of(left, right)
+    session = project.session
+    view = RenderView(session)
+    assert view.keep_roi() == "draw an ROI first"
+    session.set_roi(Region.rect(21000, 1000, 23000, 3000))       # over the second file
+    said = view.keep_roi()
+    (roi,) = project.rois.values()
+    assert said.startswith(f"added as ROI {roi.number}") and "file2" in said
+    assert project.sources[roi.file_id].name == "file2" and len(roi.polygon) == 4
+    assert np.allclose(roi.center, [22000, 2000])
+    project.undo()                                               # one undo step
+    assert not project.rois
+    view.close()
+
+
 def test_the_roi_image_draws_what_a_step_drew_over_the_roi(tmp_path):
     from smappy.plugins.circle_fit import CircleFit
     from smappy.roi_manager.pipeline import Step

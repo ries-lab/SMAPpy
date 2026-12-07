@@ -26,8 +26,11 @@ picture) is drawn and edited on the first and its outline is on all of them.
 
 The picture's toolbar holds, from the left, what draws and what looks.  The
 *ROI* button draws a region of interest (right-click it for the kind; a
-circle is drawn from its centre out); Escape cancels the drawing, and a
-right-click on the ROI deletes it.  While
+circle is drawn from its centre out); Escape cancels the drawing.  A
+right-click on the ROI offers *add to ROI manager* -- the ROI kept as an ROI
+of the file most of its localizations come from, its outline as it is, as
+the [ROI manager](plugin:Panels/ROI manager)'s *Add drawn region* does --
+and *delete ROI*.  While
 the kind is a line, the field beside it is the line's width.  ⤢ (*Reset view*,
 Ctrl+0) shows everything; *3D* opens the [3D view](plugin:Panels/3D view);
 with two layers or more, the layout button chooses overlay or side by side; the field after it is

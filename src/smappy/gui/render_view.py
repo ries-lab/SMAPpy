@@ -847,8 +847,33 @@ class RenderView(QWidget):
 
     def _roi_menu(self, where) -> None:
         menu = QMenu(self.graphics)
+        menu.addAction("add to ROI manager", lambda: self.keep_roi(where))
         menu.addAction("delete ROI", self.clear_roi)
         menu.exec(where)
+
+    def keep_roi(self, where=None) -> Optional[str]:
+        """The drawn ROI as an ROI of the ROI manager (`ROIProject.add_drawn`): of the file most of
+        its localizations come from, its outline as it is -- the manager's *Add drawn region*,
+        without opening the manager.  What happened, said beside the cursor; returned too."""
+        region = self.session.roi
+        if region is None:
+            said = "draw an ROI first"
+        elif not self.session.axes().is_default:
+            # an ROI of the manager is a place in nanometres; this one is in the picture's units
+            said = "the 2D view shows custom axes: switch them off to keep an ROI"
+        else:
+            try:
+                roi = self.session.rois.add_drawn(region)
+            except (ValueError, KeyError) as error:
+                said = str(error)
+            else:
+                self.session.changed("rois")
+                name = getattr(self.session.rois.sources.get(roi.file_id), "name", "")
+                said = f"added as ROI {roi.number}" + (f" of {name}" if name else "")
+        if where is not None:
+            from PySide6.QtWidgets import QToolTip
+            QToolTip.showText(where, said, self.graphics)
+        return said
 
     def _draw_event(self, event) -> bool:
         """Rectangle, circle and line: press, drag, release.  Polygon: a
