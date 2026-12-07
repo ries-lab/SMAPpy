@@ -294,7 +294,12 @@ steps*.  An ROI selected or added here is measured at once (*measure the
 selected ROI*, there), and its numbers are shown under the steps.  With
 *draw its figures* ticked there, a second window, *ROI results*, shows what
 the steps draw for the selected ROI, one tab per step.  Stepping down the
-list redraws it in place, so that ROIs are compared like with like.
+list redraws it in place, so that ROIs are compared like with like.  A step
+may also draw over the ROI image itself, in orange: a fitted circle or a
+track's axis as a dotted line, positions as crosses, and a region -- the
+band a fitted structure's blur covers, say -- shaded, under the lines.
+These are kept with the step's results and are a picture only: nothing is
+measured from them, and the ROI stays as it was.
 
 **7. Out of date.**  Every result is stored with a record of what it was
 computed from.  When the ROI's data change -- the ROI moved, the data were

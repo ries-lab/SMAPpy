@@ -65,6 +65,11 @@ TILE_HERE_PEN = pg.mkPen("#00c4ff", width=2)    # the tile being looked at
 # no outline or line uses, dotted, so it reads as a measurement's, not a shape
 OVERLAY_COLOUR = "#ff9f1c"
 OVERLAY_PEN = pg.mkPen(OVERLAY_COLOUR, width=2, style=Qt.DotLine)
+# a polygon overlay is a region, not a line -- a fitted blur's band, say --
+# so it is shaded: translucent enough that the picture shows through and
+# that where two overlap reads darker, with a thin edge of the same colour
+OVERLAY_FILL_ALPHA = 0.2
+OVERLAY_EDGE_PEN = pg.mkPen(OVERLAY_COLOUR, width=1)
 STALE_COLOUR = "#c07000"        # an ROI whose evaluation is out of date
 DETAIL_NM = 3000.0            # the zoom's width to start with
 DEFAULT_TILE_NM = 5000.0      # a tile to start from
@@ -356,6 +361,7 @@ class ImagePane(QWidget):
         self._turned = 0.0
         layout.addWidget(self.graphics)
         self.texts: list = []          # the lines' names, at their ends
+        self.fills: list = []          # the polygon overlays, one item each
         self.title = title
         self.width_nm = DETAIL_NM
         self.zoomable = zoomable
@@ -609,6 +615,30 @@ class ImagePane(QWidget):
             item.setPos(x, y)
             item.setParentItem(self.content)      # turned with the line, kept upright
             self.texts.append(item)
+
+    def fill_polygons(self, polygons=()) -> None:
+        """Shaded polygons, ``[(n, 2) corners in nm, ...]``, in place of the
+        last ones.  An item each, not one path: one path's fill rule would
+        cut a hole where two overlap, or hide that they do.  They are
+        stacked just over the picture, under every outline and line, and
+        turn with it as children of `content`."""
+        from PySide6.QtCore import QPointF
+        from PySide6.QtGui import QColor, QPolygonF
+        from PySide6.QtWidgets import QGraphicsPolygonItem
+        for item in self.fills:
+            if item.scene() is not None:
+                item.scene().removeItem(item)
+        self.fills = []
+        colour = QColor(OVERLAY_COLOUR)
+        colour.setAlphaF(OVERLAY_FILL_ALPHA)
+        for corners in polygons:
+            item = QGraphicsPolygonItem(
+                QPolygonF([QPointF(float(x), float(y)) for x, y in corners]))
+            item.setPen(OVERLAY_EDGE_PEN)
+            item.setBrush(colour)
+            item.setParentItem(self.content)
+            item.stackBefore(self.shapes["preview"])    # the first outline drawn
+            self.fills.append(item)
 
     def draw(self, name: str, xs=None, ys=None) -> None:
         item = self.shapes[name]
@@ -2920,7 +2950,7 @@ class ROIManagerWindow(QMainWindow):
         Regions tab are shown -- in a colour of their own; none for a draft,
         which nothing has measured."""
         from ..regions import Region
-        xs, ys, px, py = [], [], [], []
+        xs, ys, px, py, polygons = [], [], [], [], []
         if roi is not None:
             for table in self.project.tables.values():
                 entry = table.entry(roi.id) if roi.id in table else None
@@ -2930,6 +2960,9 @@ class ROIManagerWindow(QMainWindow):
                         px += list(p[:, 0])
                         py += list(p[:, 1])
                         continue
+                    if shape["kind"] == "polygon":
+                        polygons.append(p)
+                        continue
                     if shape["kind"] == "circle":
                         ox, oy = Region.circle(p[0], shape["radius"]).outline()
                     else:
@@ -2938,6 +2971,7 @@ class ROIManagerWindow(QMainWindow):
                     ys += list(oy) + [np.nan]
         self.roi_pane.draw("overlay", xs, ys)
         self.roi_pane.draw("overlay_points", px, py)
+        self.roi_pane.fill_polygons(polygons)
 
     # ------------------------------------------------------------ geometry
     def show_geometry(self) -> None:

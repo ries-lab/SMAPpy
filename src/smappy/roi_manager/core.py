@@ -201,16 +201,23 @@ class Browse:
 
 
 #: shapes a run may draw over its region, and how many points in all: a
-#: picture to look at, so a few thousand are plenty
-OVERLAY_KINDS = ("line", "points", "circle")
+#: picture to look at, so a few thousand are plenty.  A plugin outside the
+#: package asks ``"polygon" in OVERLAY_KINDS`` before sending one (LocMoFit
+#: does), so the name stays and a kind is only ever added.
+OVERLAY_KINDS = ("line", "points", "circle", "polygon")
 MAX_OVERLAY_POINTS = 5000
 
 
 def overlay_shapes(shapes) -> List[Dict[str, Any]]:
     """`Result.overlays` checked and made plain: each a known kind with
-    finite ``points`` (``(n, 2)``, nm), a circle a positive ``radius``, an
-    optional ``label``.  A wrong one is refused, naming what is wrong, as a
-    value that is not a number is: an overlay is a promise of a picture."""
+    finite ``points`` (``(n, 2)``, nm), a circle a positive ``radius``, a
+    polygon at least three corners, an optional ``label``.  A wrong one is
+    refused, naming what is wrong, as a value that is not a number is: an
+    overlay is a promise of a picture.
+
+    A polygon is closed by the drawing, so a last corner repeating the
+    first is dropped: stored either way, the same polygon is the same
+    entry."""
     out, total = [], 0
     for k, shape in enumerate(shapes):
         kind = shape.get("kind") if isinstance(shape, dict) else None
@@ -219,6 +226,12 @@ def overlay_shapes(shapes) -> List[Dict[str, Any]]:
         p = np.asarray(shape.get("points", []), dtype=float).reshape(-1, 2)
         if not len(p) or not np.isfinite(p).all():
             raise ValueError(f"overlay {k} ({kind}) needs finite points, [[x, y], ...] in nm")
+        if kind == "polygon":
+            if len(p) > 1 and (p[-1] == p[0]).all():
+                p = p[:-1]
+            if len(p) < 3:
+                raise ValueError(f"overlay {k} (polygon) needs at least 3 corners, "
+                                 f"has {len(p)}")
         plain: Dict[str, Any] = {"kind": kind, "points": p.tolist()}
         if kind == "circle":
             r = float(shape.get("radius", 0) or 0)
