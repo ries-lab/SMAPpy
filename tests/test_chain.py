@@ -360,9 +360,19 @@ def test_one_evaluator_under_two_names_gives_two_sets_of_columns():
         and "b.n_locs" in rows[0]
 
 
-def test_a_steps_grouping_in_a_block_is_each_layers_own_and_cannot_be_chosen():
+def test_a_steps_grouping_in_a_block_is_each_layers_own_and_not_shown():
     cls = chain_class(spec(each_roi({"plugin": "Analysis/Measure/Localization Statistics", "label": "stats"})))
-    assert cls().describe(None, cls.Settings()).active["sites.stats.use_grouping"] is False
+    assert cls().describe(None, cls.Settings()).shown["sites.stats.use_grouping"] is False
+
+
+def test_merge_blinks_is_not_shown_for_a_step_whose_plugin_fixes_it():
+    from smappy import plugins
+    fixed = next(path for path, ref in plugins.refs().items()
+                 if ref.kind == "plugin" and not ref.chain_only
+                 and getattr(plugins.get(path), "grouping", None)
+                 and plugins.get(path).Settings is not None)
+    cls = chain_class(spec({"plugin": fixed, "label": "fixed"}))
+    assert cls().describe(None, cls.Settings()).shown["fixed.use_grouping"] is False
 
 
 def test_a_per_region_step_on_the_view_runs_once_and_keeps_nothing_with_the_rois():

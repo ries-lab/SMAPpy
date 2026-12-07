@@ -162,6 +162,29 @@ def forget_recent_files() -> None:
     set(RECENT_FILES, [])
 
 
+# ----------------------------------------------------------- recent plugins
+
+RECENT_PLUGINS = "recent_plugins"   # plugin paths run or added as steps, newest first
+RECENT_PLUGINS_MAX = 12
+
+
+def remember_plugin(path: str) -> None:
+    """Put the plugin at ``path`` at the top of the recently used: what a
+    right-click on a step list's *add...* offers, so the plugin one just
+    tried on the view is a click away as a step."""
+    if not path:
+        return
+    earlier = [p for p in get(RECENT_PLUGINS) or [] if isinstance(p, str)]
+    listed = [path] + [p for p in earlier if p != path]
+    if listed[:RECENT_PLUGINS_MAX] != earlier[:RECENT_PLUGINS_MAX]:
+        set(RECENT_PLUGINS, listed[:RECENT_PLUGINS_MAX])
+
+
+def recent_plugins() -> List[str]:
+    """The plugin paths last run or added as a step, newest first."""
+    return [p for p in get(RECENT_PLUGINS) or [] if isinstance(p, str)]
+
+
 # -------------------------------------------------------------- last folder
 
 def last_folder() -> Path | None:

@@ -4,19 +4,26 @@ What the evaluation window was -- the evaluators run over every ROI -- is now
 a block (`docs/regions.md`): steps run once in each region, the ROIs or the
 regions of an id column, with what each step measured kept as that region's
 row and the columns named in *write back* merged into the table.  The panel
-is the chain panel (`chain_panel.ChainPanel`) opened on that one block, so
-building it is the same as building a chain: under *build*, add a step,
-time it with *check*; on a step's title, rename, move or remove it; in the
-⋯ menu, open a saved list or keep this one as a chain file.
+is the chain panel (`chain_panel.ChainPanel`) opened on that one block:
+*add...* adds a step (a right click offers the plugins used last); on a
+step's title, rename, move or remove it; in the ⋯ menu, open a saved list or
+keep this one as a chain file.
 
-What differs from a chain's panel, and why: every step here is in the one
-block, so what it repeats over is a menu at the top (*for each*) and the
-block's own section is not shown -- its steps stand as the list; *write
-back* and *write values* are part of building it and sit under *build*; and
-what applies to all the steps -- Run, *Measure this ROI*, the ticks that
-measure and draw the ROI selected in the ROI manager -- is together at the
-top (`roi_tab.ROIHeader` adds its own there), with each step's title saying
-how its result stands for that ROI (`show_states`).
+What differs from a chain's panel, and why (2026-12): this is the ROI
+manager's list, so the steps repeat over the ROIs and nothing else -- the
+regions of an id attribute are a chain's block (`regions: cluster_id`) or
+*Region statistics*' one pass, and the menu that offered every integer
+column put a simulation's `emitter` and `copy` beside the ROIs.  A project
+saved with another *for each* says so, with a button back to the ROIs.
+The chain panel's *build* is not shown: *interface...* is a pinned chain's,
+*block...* a chain's, and *check* was one more button; *add...* stands at
+the top beside Run.  The block's own section is not shown -- its steps
+stand as the list -- and nor is a step's *merge blinks*: in a region every
+layer is cut as it is shown (`blocks.BlockPlugin.describe`).  What applies
+to all the steps -- Run, *Measure this ROI*, the ticks that measure and
+draw the ROI selected in the ROI manager -- is together at the top
+(`roi_tab.ROIHeader` adds its own there), with each step's title saying how
+its result stands for that ROI (`show_states`).
 
 It was a window of its own, opened from a button, and so a second editor
 beside the chain panel every pinned chain already has, for the one block
@@ -93,6 +100,15 @@ class RegionSteps(QWidget):
         self.run_button.clicked.connect(self._press_run)
         self.controls.addWidget(self.run_button)
         self.controls.addStretch(1)
+        # the panel's own *add...* is in its *build*, which is not shown here
+        self.add_button = QPushButton("add...")
+        self.add_button.setToolTip("add a plugin as a step; right-click: the "
+                                   "plugins used last")
+        self.add_button.clicked.connect(lambda: self.panel.add_step())
+        self.add_button.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.add_button.customContextMenuRequested.connect(
+            lambda at: self.panel.recent_menu().exec(self.add_button.mapToGlobal(at)))
+        self.controls.addWidget(self.add_button)
         layout.addLayout(self.controls)
         self.shared = QVBoxLayout()
         self.shared.setContentsMargins(0, 0, 0, 0)
@@ -101,15 +117,20 @@ class RegionSteps(QWidget):
         self.status.setWordWrap(True)
         self.status.setStyleSheet(note_style())
         layout.addWidget(self.status)
-        each = QHBoxLayout()
-        each.setContentsMargins(0, 0, 0, 0)
-        each.addWidget(QLabel("for each"))
-        self.for_each = QComboBox()
-        self.for_each.setToolTip("what the steps are repeated over: every ROI of the "
-                                 "ROI manager, or each region of an id attribute")
-        self.for_each.activated.connect(self._for_each_chosen)
-        each.addWidget(self.for_each, 1)
-        layout.addLayout(each)
+        # the steps repeat over the ROIs; a project saved repeating over an
+        # id attribute says so, and goes back to the ROIs on a click
+        self.over_box = QWidget()
+        over = QHBoxLayout(self.over_box)
+        over.setContentsMargins(0, 0, 0, 0)
+        self.over_note = QLabel("")
+        self.over_note.setWordWrap(True)
+        self.over_note.setStyleSheet(note_style())
+        over.addWidget(self.over_note, 1)
+        self.over_rois = QPushButton("over the ROIs")
+        self.over_rois.setToolTip("repeat the steps over the ROIs of the ROI manager")
+        self.over_rois.clicked.connect(lambda: self._block_field("regions", BLOCK_ROIS))
+        over.addWidget(self.over_rois)
+        layout.addWidget(self.over_box)
         self.panel = ChainPanel(self.instance, session, chain_class(spec, path=PATH),
                                 root=(0,))
         # The block's write-back is not offered here: what a step measures in
@@ -146,13 +167,12 @@ class RegionSteps(QWidget):
         writes.addRow("write back", self.write_back)
         writes.addRow("write values", self.write_values)
         writes.addRow("overlaps", self.overlaps)
-        self.panel.editor.layout().addWidget(self.writes_box)
-        # a block inside the block is for a chain; here the steps are the
-        # block's, and *for each* says what they repeat over
-        self.panel.block_button.hide()
+        # the chain panel's *build* is a chain's: *add...* is at the top
+        self.panel.build.hide()
         self._counted = (id(project), len(project.block.steps))
         self.panel.changed.connect(self._rewire)
         layout.addWidget(self.panel)
+        layout.addWidget(self.writes_box)
         self._project = project
         self._rebuild_timer = QTimer(self)
         self._rebuild_timer.setSingleShot(True)
@@ -290,6 +310,9 @@ class RegionSteps(QWidget):
             section._inner.setContentsMargins(0, 0, 0, 0)
             form = inner.form.fields[key]
             form.set_shown({name: False for name in BLOCK_FIELDS})
+        # nor the chain's *merge blinks* (under *more*): in a region every
+        # layer is cut as it is shown, the plugin's own need aside
+        inner.form.set_shown({"grouping": False})
         self._fill_block_fields()
         self.show_states(self._states)
         try:
@@ -303,16 +326,9 @@ class RegionSteps(QWidget):
 
     def _fill_block_fields(self) -> None:
         block = self.session.rois.block
-        self.for_each.blockSignals(True)
-        self.for_each.clear()
-        self.for_each.addItem("ROI", BLOCK_ROIS)
-        names = self.panel._id_columns()
-        if block.regions != BLOCK_ROIS and block.regions not in names:
-            names = [block.regions] + names          # kept, though the table lacks it
-        for name in names:
-            self.for_each.addItem(name, name)
-        self.for_each.setCurrentIndex(max(self.for_each.findData(block.regions), 0))
-        self.for_each.blockSignals(False)
+        self.over_box.setVisible(block.regions != BLOCK_ROIS)
+        self.over_note.setText(f"these steps repeat over each {block.regions}, "
+                               "as the project or chain was saved")
         self.overlaps.setCurrentIndex(max(self.overlaps.findData(block.merge), 0))
         for edit, values in ((self.write_back, block.write_back),
                              (self.write_values, block.write_values)):
@@ -325,9 +341,6 @@ class RegionSteps(QWidget):
     def _block_field(self, name: str, value: str) -> None:
         self.panel.panel.form.set_values({f"{self.block_key()}.{name}": value})
         self.store()
-
-    def _for_each_chosen(self, index: int) -> None:
-        self._block_field("regions", self.for_each.itemData(index))
 
     def show_states(self, states: Optional[Dict[str, str]]) -> None:
         """Each step's title with how its result stands for the ROI selected

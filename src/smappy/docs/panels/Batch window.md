@@ -277,7 +277,9 @@ into one row: per step, and for the whole chain under *more*.  The choices
 are *merged*, *not merged* and *auto* (the chain's) or, for the chain, *as
 each layer* (as the Render tab has it).  The rules are in
 `docs/batch.md` ("Grouping"): the plugin's own requirement wins, then the
-step's choice, then the chain's, then each layer's.
+step's choice, then the chain's, then each layer's.  A step whose plugin
+needs one or the other, and a step inside a block (which reads each layer
+as it is shown), has no *merge blinks* to choose.
 
 ### output
 Where the results go and what is written.

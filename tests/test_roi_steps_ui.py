@@ -228,17 +228,17 @@ def test_open_chain_takes_a_saved_chains_steps(app, tmp_path):
         "Analysis/Measure/Cluster shape", "Analysis/Measure/Localization Statistics"]
 
 
-def test_the_per_region_front_repeats_over_a_menu_and_marks_stale_steps(app):
+def test_the_per_region_front_repeats_over_the_rois_and_marks_stale_steps(app):
     from smappy.gui.roi_tab import ROIHeader
     session, project, window = track_window()
     header = ROIHeader(session)
     header.manager = window
     steps = header.steps
-    names = [steps.for_each.itemData(i) for i in range(steps.for_each.count())]
-    assert names[0] == "rois" and "track_id" in names and "frame" not in names
-    # Run and Measure this ROI side by side, at the top
+    # no menu of what to repeat over, no build: Run, Measure this ROI, add
+    assert steps.over_box.isHidden() and steps.panel.build.isHidden()
     assert steps.controls.indexOf(steps.run_button) == 0
     assert steps.controls.indexOf(header.measure_now) == 1
+    assert steps.controls.indexOf(steps.add_button) == steps.controls.count() - 1
     roi = next(iter(project.rois.values()))
     window.select(roi.id)
     header.measure_selected()
@@ -252,10 +252,44 @@ def test_the_per_region_front_repeats_over_a_menu_and_marks_stale_steps(app):
     steps.store()
     header._show_result()
     assert steps.panel.step_sections()[0][3].title.endswith("(stale)")
-    steps.for_each.setCurrentIndex(names.index("track_id"))
-    steps.for_each.activated.emit(names.index("track_id"))
-    assert project.block.regions == "track_id"
     window.close()
+
+
+def test_steps_saved_over_an_id_attribute_say_so_and_go_back_to_the_rois(app):
+    from smappy.gui.region_steps import RegionSteps
+    from smappy.session import Session
+    from test_roi_membership import crossing_tracks
+    session = Session(crossing_tracks())
+    steps = RegionSteps(session)
+    steps._block_field("regions", "track_id")           # as an older file kept it
+    steps._fill_block_fields()
+    assert not steps.over_box.isHidden() and "track_id" in steps.over_note.text()
+    steps.over_rois.click()
+    steps._fill_block_fields()
+    assert session.rois.block.regions == "rois" and steps.over_box.isHidden()
+
+
+def test_a_right_click_on_add_offers_the_per_region_plugins_used_last(app):
+    from smappy import config
+    from smappy.gui.region_steps import RegionSteps
+    from smappy.session import Session
+    from test_roi_membership import crossing_tracks
+    config.set(config.RECENT_PLUGINS, [])
+    for path in ("Analysis/Measure/Cluster shape", "Analysis/Drift/RCC",
+                 "Analysis/Measure/Localization Statistics", "Nowhere/Gone"):
+        config.remember_plugin(path)
+    session = Session(crossing_tracks())
+    steps = RegionSteps(session)
+    menu = steps.panel.recent_menu()
+    names = [a.text() for a in menu.actions() if a.text()]
+    # newest first, only what can run in a region and is installed; then the chooser
+    assert names == ["Localization Statistics", "Cluster shape", "Choose..."]
+    before = len(session.rois.block.steps)
+    menu.actions()[1].trigger()
+    assert session.rois.block.steps[-1].plugin == "Analysis/Measure/Cluster shape"
+    assert len(session.rois.block.steps) == before + 1
+    # and what was added moves to the top
+    assert config.recent_plugins()[0] == "Analysis/Measure/Cluster shape"
 
 
 def test_interface_opens_its_dialog_and_open_chain_asks_for_a_file(app, monkeypatch):
@@ -301,7 +335,7 @@ def test_the_steps_follow_another_files_project(app):
     session = Session(crossing_tracks())
     steps = RegionSteps(session)
     assert steps.run_button.text() == "Measure all"
-    assert steps.panel.block_button.isHidden()
+    assert steps.panel.build.isHidden()
     shown = [s.plugin for s in session.rois.block.steps]
     session._rois = None                  # what opening another file does
     assert not session.rois.block.steps

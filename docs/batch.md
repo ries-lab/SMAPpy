@@ -209,7 +209,11 @@ list: each a folded section of its settings with a tick in its title that
 switches it on or off, and rename, move up, move down and remove on a right
 click on that title.  **New chain** in a tab's add menu creates an empty one,
 with **build** open: *add...* (a plugin from the tree), *block...*,
-*interface...* and *check*.  The **⋯** menu in the section's title bar opens
+*interface...* and *check*; a right click on *add...* lists the plugins
+used last (`config.recent_plugins`: run from a panel or added as a step).
+The Regions tab's per-region steps are the same panel on one block without
+*build*: *add...* beside *Measure all*, the steps always over the ROIs
+(`gui/region_steps.py`).  The **⋯** menu in the section's title bar opens
 a saved chain, and **Save chain / Save as…** writes the `.chain.yaml`.  A chain that has
 not been saved lives in the workspace with its steps inline, like any pinned
 plugin's values, so nothing is lost on restart.  There is no separate chain
@@ -308,8 +312,9 @@ decided, lowest priority first, by:
 3. **the step** -- `grouping:` in the chain file, the user's choice for that
    plugin, on every layer.
 4. **the plugin** -- `Plugin.grouping = "grouped" | "ungrouped"` for a plugin
-   that can only work one way.  This wins, and the GUI greys the step's choice
-   out.
+   that can only work one way.  This wins, and the GUI does not show the
+   step's choice.  Nor does it in a block, where every layer is read as it is
+   shown.
 
 A plugin reads the result through `ctx.table(layer)`, which returns
 `(locs, selection)` for that layer with the grouping resolved -- the

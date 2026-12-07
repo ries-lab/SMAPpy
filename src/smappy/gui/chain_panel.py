@@ -9,7 +9,8 @@ they belong to.
 
 What builds the chain is folded away under **build**: *add...*, *block...*,
 *interface...* and *check*, with rename, move and remove on a right click on
-a step's title.  Opening and saving the chain are in a **⋯** menu with its
+a step's title; a right click on *add...* offers the plugins used last
+(`recent_menu`, `config.recent_plugins`).  Opening and saving the chain are in a **⋯** menu with its
 file name beside it, which the tab puts in the section's title bar
 (`title_widgets`), so they are there without unfolding *build*: using a
 chain and building one happen in the same place, and there is no separate
@@ -137,6 +138,10 @@ class ChainPanel(QWidget):
         self.add_button.setToolTip("add a plugin as a step, after the step last "
                                    "opened, or into it if it is a block")
         self.add_button.clicked.connect(lambda: self.add_step())
+        # a right click: the plugins used last, without the chooser
+        self.add_button.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.add_button.customContextMenuRequested.connect(
+            lambda at: self.recent_menu().exec(self.add_button.mapToGlobal(at)))
         self.block_button = QPushButton("block...")
         self.block_button.setToolTip("add a block: steps repeated in each ROI, or "
                                      "each region of an id attribute")
@@ -463,11 +468,13 @@ class ChainPanel(QWidget):
         if self._apply(spec):
             self.select(new)
 
-    def add_step(self) -> None:
+    def add_step(self, path: str = "") -> None:
+        """Add the plugin at ``path`` as a step, or the one the chooser picks."""
+        from .. import config
         from .chooser import choose_plugin
         # into a block -- the per-region steps -- an analysis, nearly always
-        path = choose_plugin(self.window(), opened="Analysis" if self.root else "",
-                             chain_steps=True)
+        path = path or choose_plugin(self.window(), opened="Analysis" if self.root else "",
+                                     chain_steps=True)
         if not path:
             return
         try:
@@ -475,6 +482,38 @@ class ChainPanel(QWidget):
         except Exception:
             version = ""
         self._insert(Step(plugin=path, version=version))
+        try:
+            config.remember_plugin(path)
+        except OSError:
+            pass                             # an unwritable config costs the list only
+
+    def recent_plugins(self) -> List[Tuple[str, str]]:
+        """``(path, name)`` of the plugins last run or added that can be a
+        step here: installed, and in the per-region steps (``root``) able to
+        run per region."""
+        from .. import config
+        installed = plugins.refs()
+        found = []
+        for path in config.recent_plugins():
+            ref = installed.get(path)
+            if ref is None or (self.root and not ref.per_region):
+                continue
+            found.append((path, ref.name))
+        return found
+
+    def recent_menu(self) -> QMenu:
+        """*add...*'s right-click menu: the recently used plugins, each added
+        as a step when chosen, and the chooser."""
+        menu = QMenu(self)
+        recent = self.recent_plugins()
+        for path, name in recent:
+            action = menu.addAction(name, lambda p=path: self.add_step(p))
+            action.setToolTip(path)
+        if not recent:
+            menu.addAction("no recently used plugins").setEnabled(False)
+        menu.addSeparator()
+        menu.addAction("Choose...", lambda: self.add_step())
+        return menu
 
     def add_block(self) -> None:
         """A block over the ROIs, or over an id column of the table."""

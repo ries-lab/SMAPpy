@@ -123,7 +123,7 @@ class BlockPlugin(ChainPlugin):
 
     def describe(self, ctx: Optional[Context], settings) -> FormState:
         """Its steps' own, and no grouping to choose: in a region every layer
-        is cut as it is shown.  *overlaps* is read only when something is
+        is cut as it is shown, so a step's *merge blinks* is not shown at all.  *overlaps* is read only when something is
         written, and *any* not for written values (`ANY_FOR_VALUES`)."""
         from .chain import GROUPING_FIELD
         from .plugins import Notice
@@ -131,7 +131,7 @@ class BlockPlugin(ChainPlugin):
         state = super().describe(ctx, settings)
         for key, step, cls in self.steps:
             if hasattr(getattr(settings, key), GROUPING_FIELD):
-                state.active[f"{key}.{GROUPING_FIELD}"] = False
+                state.shown[f"{key}.{GROUPING_FIELD}"] = False
         state.active["merge"] = bool(_columns(settings.write_back)
                                      or _columns(settings.write_values))
         said = []

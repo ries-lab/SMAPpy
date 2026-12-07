@@ -719,7 +719,8 @@ class ChainPlugin(Plugin):
         its lists -- told, as in `preflight`, which evaluations the steps
         before it will have made -- and its notice, saying whose it is and
         opening its window on the step's settings.  A step whose grouping
-        is fixed by its plugin has none to choose."""
+        is fixed by its plugin has none to choose, and its *merge blinks* is
+        not shown."""
         state = FormState()
         made: List[Tuple[str, str]] = []
         for key, step, cls in self.steps:
@@ -735,7 +736,7 @@ class ChainPlugin(Plugin):
             except Exception:
                 pass                       # best effort, like the panel's
             if cls.grouping and hasattr(sub, GROUPING_FIELD):
-                state.active[f"{key}.{GROUPING_FIELD}"] = False
+                state.shown[f"{key}.{GROUPING_FIELD}"] = False
         interface = self.interface()
         if interface:
             state.keys = interface

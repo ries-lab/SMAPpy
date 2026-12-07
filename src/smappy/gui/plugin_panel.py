@@ -675,7 +675,13 @@ class PluginPanel(QWidget):
         self._start("preview", "previewing...", **extra)
 
     def run(self) -> None:
-        self._start("run", "running...")
+        if self._start("run", "running...") and self.plugin.path:
+            # what a step list's *add...* offers on a right click
+            from .. import config
+            try:
+                config.remember_plugin(self.plugin.path)
+            except OSError:
+                pass                         # an unwritable config costs the list only
 
     def run_asked(self) -> bool:
         """Run, its questions already put to the user by whoever starts it --

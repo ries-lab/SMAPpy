@@ -145,10 +145,13 @@ region and return a row of numbers for it, such as Localization Statistics,
 the same plugin as on the whole view.  One row per ROI, the rows together
 are the *results table*, which the summaries such as Histogram on region results read.  The
 list is a *block*, as in a [chain](plugin:Panels/Glossary) (also called a
-pipeline or workflow: plugins run one after another as one): it can repeat
-over the [regions](plugin:Panels/Glossary) of an id attribute instead (a region
-is a set of localizations measured together -- an ROI, or a cluster that an
-attribute such as `cluster_id` names; *for each*).  *Measure all* measures every ROI
+pipeline or workflow: plugins run one after another as one), repeated over
+the ROIs of the ROI manager.  To measure the
+[regions](plugin:Panels/Glossary) of an id attribute instead -- every cluster
+that `cluster_id` names, every track -- use a chain with a block over that
+attribute (`plugin:Panels/Batch window`), or
+[Region statistics](plugin:Analysis/Measure/Region statistics) for the
+quick numbers of all of them at once.  *Measure all* measures every ROI
 (or, while several are selected in the ROI manager, those); with
 *measure the selected ROI* ticked, an ROI is also measured as soon as it is
 selected or added in the ROI manager, and its numbers appear under the
@@ -257,9 +260,9 @@ from its header's right click.  The ROI manager's list header offers it too.
 
 ### per-region steps
 Folded when the tab opens; unfold it to choose and run the steps.  At the
-top is what applies to every step: *Measure all*, *Measure this ROI*, and
-the ticks that measure and draw the ROI selected in the ROI manager.
-*Measure all* runs the steps in every ROI (or region) whose result is
+top is what applies to every step: *Measure all*, *Measure this ROI* and
+*add...*, and the ticks that measure and draw the ROI selected in the ROI
+manager.  *Measure all* runs the steps in every ROI whose result is
 missing or out of date, and carries the rest forward.  While two or more
 ROIs are selected in the ROI manager's list it says *Measure n selected*
 and runs them in those of them with *use* ticked; one selected ROI is only
@@ -270,7 +273,7 @@ statistics](plugin:Analysis/Measure/Region statistics) with *regions* set
 to *ROIs* takes a second where the steps take an ROI at a time.  While it measures,
 it is Stop: the ROI being measured is finished, the ones measured so far are
 kept, and the rest wait for the next *Measure all*.  The grey line under them says
-how far a run has got -- the share and number of ROIs (or regions)
+how far a run has got -- the share and number of ROIs
 measured, how many a second and about how long is left -- and, after a
 Stop or a failure, how many are still to measure.  A run that will take
 more than a minute says how long before it starts.
@@ -278,7 +281,10 @@ more than a minute says how long before it starts.
 Below them, the steps: each a folded section with a tick in its title.
 Ticked, the step runs; unticked, it stays in the list with its settings and
 is skipped.  Unfolding a step shows its settings, and a right click on its
-title renames, moves or removes it.  With an ROI selected in the ROI
+title renames, moves or removes it.  A step reads each layer as the Render
+tab shows it, blinks merged or not as that layer merges them -- unless the
+plugin needs one or the other, which it then gets; there is no choice to
+make here.  With an ROI selected in the ROI
 manager, a step's title says how its result for that ROI stands --
 *(stale)*, *(failed)* -- and says nothing when it is current.  A new list
 starts with the general measurements, once each, with their own defaults;
@@ -310,9 +316,7 @@ whose result is missing or out of date -- not the chain's other steps: no
 segmenting, no summary.  *Add to per-region steps* copies the chain's
 per-region steps, with their settings and names, into the steps above:
 from then on they are yours to edit, and the section no longer lists them.
-A step whose name the steps above already have is not added.  It is
-refused while *for each* is an id attribute, since the results are on the
-ROIs.
+A step whose name the steps above already have is not added.
 
 A result says which run made it.  A step of the steps above shows its
 results in its own title, never here; a step taken out of them leaves its
@@ -320,15 +324,15 @@ results as *earlier per-region steps*, and results whose run said nothing
 about who made it are *a script*'s.  Only the runs that made a result
 still on an ROI are saved with the file.
 
-### for each
-What the steps are repeated over: every ROI of the ROI manager, or each
-region of an id attribute of the table (`cluster_id`, `track_id`, `tid`).
+### add...
+Adds a plugin as a step, after the step last opened; the chooser offers
+the plugins that can measure an ROI.  A right click lists the plugins used
+last -- run from their panels or added as steps -- that can, newest first,
+so a measurement tried on the view becomes a step in one click.
 
-### build
-Folded: the tools that change the steps, but for *add...*, which stands in
-build's own title line and adds a plugin as a step, after the step last
-opened.  *check* times the steps in a few ROIs and says
-what the whole will take.
+A list saved by an earlier version repeating over an id attribute
+(`cluster_id`) says so above the steps, with a button *over the ROIs*
+that makes it repeat over the ROIs again.
 
 What a step measures in an ROI stays with that ROI, in the results table.
 To make a measured value one of the ROIs' own properties -- its angle, a
