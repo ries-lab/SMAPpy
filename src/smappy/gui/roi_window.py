@@ -17,6 +17,7 @@ list two thirds of it.
 """
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Optional
 
 import numpy as np
@@ -2407,6 +2408,7 @@ class ROIManagerWindow(QMainWindow):
         menu.addAction(f"Don't use{n}", lambda: self.set_use(ids, False))
         menu.addSeparator()
         menu.addAction(f"Remove{n}", self._remove)
+        menu.addAction(f"Save{n or ' ROI'} to a file...", lambda: self.save_rois(ids))
         # the keywords of the ROI clicked: a quick filter and sort on each,
         # without typing a condition into Filter ROIs or Sort ROIs
         keywords = self._keywords_of(clicked)
@@ -2440,6 +2442,11 @@ class ROIManagerWindow(QMainWindow):
         way, or back to the numbers; built but not shown."""
         from PySide6.QtWidgets import QMenu
         menu = QMenu(self)
+        # ROIs to a file and back, for another data set (`roi_manager.rois_file`): here and in the
+        # rows' menu rather than buttons of their own, the file's ROIs being saved with it anyway
+        menu.addAction("Save ROIs to a file...", lambda: self.save_rois(self.project.chosen()))
+        menu.addAction("Load ROIs from a file...", self.load_rois)
+        menu.addSeparator()
         for name, words in self.project.annotation_lists.items():
             sub = menu.addMenu(f"Sort by {name}")
             for word in words:
@@ -3043,6 +3050,47 @@ class ROIManagerWindow(QMainWindow):
         self.select(roi.id)
         self.changed.emit()
         self.status.showMessage(f"added the drawn {region.kind} as ROI {roi.number}")
+
+    def save_rois(self, ids, path: str = "") -> None:
+        """These ROIs to a .json file (`rois_file.write_rois`), asked for when ``path`` is empty."""
+        from PySide6.QtWidgets import QFileDialog
+        from . import folders
+        from ..roi_manager.rois_file import write_rois
+        if not path:
+            source = self.project.sources.get(self.current_file() or "")
+            start = str(Path(folders.data_start()) / f"{getattr(source, 'name', 'rois')}_rois.json")
+            path, _ = QFileDialog.getSaveFileName(self, "Save ROIs", start, "ROIs (*.json)")
+            if not path:
+                return
+        try:
+            written = write_rois(path, self.project, ids)
+        except (OSError, ValueError) as error:
+            self.status.showMessage(str(error))
+            return
+        self.status.showMessage(f"saved {len(ids)} ROIs to {written.name}")
+
+    def load_rois(self, path: str = "", replace: bool = False) -> None:
+        """ROIs from a file `save_rois` wrote, added to the file shown, in one undo step."""
+        from PySide6.QtWidgets import QFileDialog
+        from . import folders
+        from ..roi_manager.rois_file import add_rois, read_rois
+        file_id = self.current_file()
+        if file_id is None:
+            return
+        if not path:
+            path, _ = QFileDialog.getOpenFileName(self, "Load ROIs", str(folders.data_start()),
+                                                  "ROIs (*.json)")
+            if not path:
+                return
+        try:
+            added = add_rois(self.project, file_id, read_rois(path), replace=replace,
+                             label=f"Load ROIs from {Path(path).name}")
+        except (OSError, ValueError, KeyError) as error:
+            self.status.showMessage(str(error))
+            return
+        self.session.changed("rois")
+        self.changed.emit()
+        self.status.showMessage(f"added {len(added)} ROIs from {Path(path).name}")
 
     def showEvent(self, event) -> None:
         """The splitters sized once the window has its size: set before, Qt

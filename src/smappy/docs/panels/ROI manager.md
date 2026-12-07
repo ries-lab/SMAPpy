@@ -666,6 +666,11 @@ becomes an ROI of the file shown here, and is selected.  Useful for
 structures that are not round, or a region the automatic finder would not
 propose; the outline is kept as it is.
 
+To use ROIs on another data set, right-click the list: *Save ... to a file*
+on the selected ROIs, or on the list's header *Save ROIs to a file...* and
+*Load ROIs from a file...*, which adds them to the file shown
+([Save ROIs](plugin:File/Export/ROIs), [Load ROIs](plugin:File/Load/ROIs)).
+
 ### annotate
 What the selected ROI is, in the user's own words.  The keys work wherever
 the window has the keyboard, except in a text field, which keeps its own:
