@@ -1203,6 +1203,20 @@ class ExportImageLayer(Plugin):
                 state.hints["path"] = str(where)
         return state
 
+    def writes(self, ctx, settings: ExportImageLayerSettings):
+        """The TIFF, typed or on auto beside the localizations (`image_layer_path`): asked about
+        before it replaces one there (`overwrite`)."""
+        if settings.path:
+            return super().writes(ctx, settings)
+        from ..images import find_image
+        session = None if ctx is None else ctx.session
+        try:
+            image = find_image(session, settings.image) if session is not None else None
+        except ValueError:
+            return []
+        path = None if image is None else image_layer_path(session, image)
+        return [] if path is None else [("path", Path(path))]
+
     def run(self, ctx: Context, settings: ExportImageLayerSettings) -> Result:
         from ..images import find_image, save_tiff
         image = find_image(ctx.session, settings.image) if ctx.session else None

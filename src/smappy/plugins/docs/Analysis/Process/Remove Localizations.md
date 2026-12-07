@@ -228,7 +228,21 @@ screen and nothing else.
 ### region
 *the drawn ROI* needs an ROI in the render window, *all included ROIs* at
 least one used ROI in the ROI manager; the plugin refuses to run without
-them.
+them.  *an image above a threshold* takes an image layer as a mask -- a
+widefield picture, a cell outline -- each localization inside where the
+pixel it lies on is at or above the threshold; it is the same mask
+[Mark region](plugin:Analysis/Process/Mark region) writes as an attribute,
+and its page explains it.
+
+### image.image
+Empty takes the image the first image layer shows.
+
+### image.threshold
+Otsu's suits a picture with a clear background; type one for a picture
+whose bright part is small or uneven.  Preview says how many would go.
+
+### image.level
+In the image's own values, as the image layer's contrast shows them.
 
 ### edges.within_nm
 The default, a tenth of a camera pixel, is Picasso's and suits DNA-PAINT,

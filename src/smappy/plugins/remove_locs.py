@@ -51,6 +51,7 @@ from ..mathparse import remember
 from ..regions import Region
 from ..render import positions
 from . import layer_param, Context, FormState, Plugin, Result, param, register
+from .mark_region import ImageMaskSettings
 
 # What the flag means, and the bound a run opens the filter at.  0 and 1
 # rather than True/False: the table is numeric throughout, and a range filter
@@ -222,10 +223,12 @@ class RemoveSettings:
                         choices=(("roi", "the drawn ROI"),
                                  ("selection", "the selection (filter, ROI, slab)"),
                                  ("rois", "all included ROIs"),
+                                 ("image", "an image above a threshold"),
                                  ("edges", "binding-event edges")),
                         help="the drawn ROI on its own, everything that decides "
-                             "what is on screen, the ROI manager's used ROIs, or "
-                             "the first and last frame of each binding event")
+                             "what is on screen, the ROI manager's used ROIs, an "
+                             "image layer as a mask, or the first and last frame "
+                             "of each binding event")
     action: str = param("remove", label="action",
                         choices=(("remove", "remove them from the table"),
                                  ("hide", "keep them, flagged and filtered out")),
@@ -236,6 +239,8 @@ class RemoveSettings:
                        help="the attribute hiding writes: 1 visible, 0 hidden")
     edges: EdgeSettings = param(default_factory=EdgeSettings, label="binding events",
                                 help="how localizations are linked into events")
+    image: ImageMaskSettings = param(default_factory=ImageMaskSettings, label="image mask",
+                                     help="the image and its threshold")
 
 
 @register("Analysis/Process/Remove Localizations")
@@ -250,8 +255,15 @@ class RemoveLocalizations(Plugin):
     # 2: from all visible layers together, or the one *layer* names, where it read layer 1
 
     def describe(self, ctx, settings: RemoveSettings) -> FormState:
-        return FormState(active={"field": settings.action == "hide"},
-                         shown={"edges": settings.region == "edges"})
+        state = FormState(active={"field": settings.action == "hide",
+                                  "image.level": settings.image.threshold == "typed"},
+                          shown={"edges": settings.region == "edges",
+                                 "image": settings.region == "image"})
+        session = None if ctx is None else ctx.session
+        if session is not None:
+            from ..images import shown_images
+            state.choices["image.image"] = [(im.name, im.name) for im in shown_images(session)]
+        return state
 
     def _keep(self, ctx: Context, settings: RemoveSettings) -> Tuple[np.ndarray, str]:
         """Which localizations survive, and how to say what was done."""
@@ -265,6 +277,9 @@ class RemoveLocalizations(Plugin):
             inside, where = included_rois_mask(ctx)
         elif settings.region == "edges":
             inside, where = edges_mask(locs, settings.edges)
+        elif settings.region == "image":
+            from .mark_region import image_region
+            inside, where = image_region(ctx, settings.image, locs)
         else:
             roi = current_roi(ctx)
             if roi is None:
