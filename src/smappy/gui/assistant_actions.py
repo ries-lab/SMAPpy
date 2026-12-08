@@ -64,6 +64,7 @@ WINDOW_BUTTONS = {
     "open files": "File/Open",
     "add files": "File/Add",
     "psf calibration": "PSF calibration/State",       # and the window's other actions
+    "scanned beam calibration": "run_plugin",          # the same fit without the window
     "decode training": "open_window",
     "training hosts": "File/Preferences",
     "decode model": "describe_plugin",          # its notice: the model in a line, or how it differs

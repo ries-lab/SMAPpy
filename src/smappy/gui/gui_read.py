@@ -787,6 +787,7 @@ class GuiAccess:
                  "3D view": getattr(c, "view3d_window", None),
                  "ROI manager": getattr(roi_tab, "manager", None),
                  "PSF calibration": getattr(c, "psf_calibration_window", None),
+                 "Scanned beam calibration": getattr(c, "scanned_beam_window", None),
                  "batch window": getattr(c, "batch_window", None),
                  "DECODE training": getattr(c, "decode_training_window", None),
                  "microscope manager": getattr(c, "_microscope_manager", None),

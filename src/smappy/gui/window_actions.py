@@ -545,6 +545,9 @@ WINDOWS_WITHOUT_ACTIONS = {
     "help": "read_doc reads the same pages",
     "batch window": "run_chain on the session, the smappy-batch command over files; read_gui "
                     "reads the window, set_gui sets its fields",
+    "Scanned beam calibration": "run_plugin('Localize/Scanned beam calibration') fits a scan from the "
+                                "same settings without it, its numbers in the result and in <scan>_beam.json; "
+                                "read_gui reads its form, set_gui sets it",
     "DECODE training": "the training is `smappy-decode train FOLDER` without the window; "
                        "read_gui reads its forms, set_gui sets them",
     "microscope manager": "its entries are the user's database: read_gui reads them",

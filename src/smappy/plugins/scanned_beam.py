@@ -1,0 +1,721 @@
+"""Scanned beam calibration: a scanning microscope's excitation beam learnt from one bead scanned in 3-D, for
+characterising and aligning it (docs/uipsf/scanned-psfs.md §8a, step 3 of its plan).
+
+The fit is uipsf's (`uipsf.workflows.scan_beads`), the reading SMAPpy's (`calibrate.scanned`), the figures
+uipsf's (`uipsf.diagnostics.scan_figures`); this is the form over them.  A plugin of its own rather than a
+sample of the PSF calibration window (decided with Jonas, 2026-12-08): what it learns is the beam -- where it
+enters the objective, the SLM pattern's place, step and size, the aberrations -- not a PSF for a fitter; a scan
+holds one bead, no camera, no spline, and most of the window would be hidden for it.  As a plugin it runs in a
+chain, a batch and from the assistant as it does here.
+
+The defaults are the PhaseFLUX confocal's (the only scanning microscope with such scans yet): its scanner's
+calibration, the iris 45 mm before the SLM, the SLM ×4 to the back aperture, the APD as a 90 µm disc behind ×25.
+How each was found: `.claude/skills/scanned-beads/SKILL.md`.  Torch is imported in `run` only.
+"""
+from __future__ import annotations
+
+import dataclasses
+import json
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+
+import numpy as np
+
+from . import Context, FormState, Notice, Plot, Plugin, Result, Stopped, param, register
+
+TIFF_FILTER = "Image stacks (*.tif *.tiff *.ome.tif);;All files (*)"
+
+PATTERN_CHOICES = [("auto", "auto"), ("none", "none"), ("top-hat", "top-hat"), ("half-moon", "half-moon"),
+                   ("vortex", "vortex")]
+IRIS_CHOICES = [("shadow", "iris, shadow"), ("disc", "iris, disc"), ("overfilled", "objective")]
+POLARISATION_CHOICES = [("auto", "auto"), ("learnt", "learnt"), ("linear", "linear"),
+                        ("circular +", "circular, χ +45°"), ("circular -", "circular, χ −45°")]
+BEAM_FILTER = "Scanned beam results (*_beam.json);;All files (*)"
+#: a vortex half-wave retarder's order m, by Thorlabs' item prefixes
+RETARDER_CHOICES = [("none", "none"), ("m = 1", "m = 1 (WPV10L)"), ("m = 2", "m = 2 (WPV10)")]
+#: what the light into the plate is and what follows it: the two setups whose zero is dark
+SETUP_CHOICES = [("linear", "linear in"), ("circular + HWP", "circular in, HWP after")]
+#: what an empty value field says: the fit learns it
+LEARNT = "learnt"
+HELD = "empty: learnt; a value: held at it"
+
+#: what `describe` read of a file, by (path, modification time): it is asked after every edit
+_SEEN: Dict[Tuple[str, float], dict] = {}
+
+
+@dataclass
+class ScanPart:
+    nm_per_v_x: float = param(1324.0, label="scanner x", unit="nm/V", min=0.0,
+                              help="the scanner's calibration: what one volt of the scan moves the beam, in the "
+                                   "sample (PhaseFLUX: 1324 x, 1907 y)")
+    nm_per_v_y: float = param(1907.0, label="scanner y", unit="nm/V", min=0.0,
+                              help="the scanner's calibration in y")
+    step_nm: Optional[float] = param(None, label="scan step", unit="nm", min=0.0,
+                                     help="auto: the file's Confocal-StepX/Y times the scanner's calibration; "
+                                          "typed for a file that does not record it")
+    z_step_nm: Optional[float] = param(None, label="z step", unit="nm", min=0.0,
+                                       help="auto: each plane's stage z_pos from the file; typed, the planes are "
+                                            "centred on 0")
+    flip: bool = param(False, label="stage moves the sample",
+                       help="the stage moved the sample, not the objective: z is the other way")
+    z_range_um: float = param(0.0, label="z range", unit="± µm", min=0.0,
+                              help="only the planes within this of the stage's zero; 0 all")
+
+
+@dataclass
+class ObjectivePart:
+    na: float = param(1.45, label="NA", min=0.1, max=1.7, help="the objective's: the learnt NA's upper bound")
+    focal_mm: float = param(1.8, label="focal length", unit="mm", min=0.1,
+                            help="the objective's: with the NA, the back aperture's radius")
+    n_imm: float = param(1.518, label="immersion index", min=1.0, max=2.0, advanced=True,
+                         help="the immersion medium's refractive index")
+    n_med: float = param(1.33, label="sample index", min=1.0, max=2.0,
+                         help="the medium the bead is in")
+    bead_nm: float = param(100.0, label="bead diameter", unit="nm", min=0.0, help="the beads' size")
+
+
+@dataclass
+class BeamPart:
+    beam_from: str = param("", label="beam from", kind="open_file", file_filter=BEAM_FILTER,
+                           help="empty: learnt from this scan; a result (_beam.json): its NA, iris, fill and "
+                                "aberrations held, only the pattern, bead and detector learnt")
+    iris: str = param("shadow", label="what sets the NA", choices=IRIS_CHOICES,
+                      help="an overfilled iris sets the excitation NA: its Fresnel shadow (it stands before the SLM) or "
+                           "a disc in a pupil plane; or the objective's aperture cuts a wide beam")
+    iris_mm: float = param(45.0, label="iris to SLM", unit="mm", min=0.0,
+                           help="how far before the SLM the iris stands: its Fresnel shadow is what the pupil sees")
+    slm_to_bfp: float = param(4.0, label="SLM to pupil", unit="×", min=0.01,
+                              help="the relays' magnification from the SLM to the objective's back focal plane")
+    na: Optional[float] = param(None, label="excitation NA", min=0.5, max=1.7, help=HELD)
+    na_start: Optional[float] = param(None, label="NA to start from", min=0.5, max=1.7, advanced=True,
+                                      help="auto: 1.0 for a Gaussian beam, 1.2 with a pattern")
+    iris_x: Optional[float] = param(None, label="iris centre x", unit="pupil", min=-0.5, max=0.5,
+                                    help=HELD + "; in objective pupil radii")
+    iris_y: Optional[float] = param(None, label="iris centre y", unit="pupil", min=-0.5, max=0.5, help=HELD)
+    fill: str = param("gauss", label="fill", choices=[("gauss", "Gaussian"), ("flat", "flat")],
+                      help="the beam's profile on the iris: a Gaussian with its centre learnt, or flat with a "
+                           "fall-off to the rim learnt")
+    fill_width: Optional[float] = param(None, label="fill width", unit="pupil", min=0.05, max=20.0,
+                                        help=HELD + "; the Gaussian's 1/e field radius")
+    fall_off: Optional[float] = param(None, label="fall-off γ", min=0.0, max=1.99,
+                                      help=HELD + "; 0 flat to the rim")
+    polarisation: str = param("auto", label="polarisation", choices=POLARISATION_CHOICES,
+                              help="auto: linear for a half-moon, learnt otherwise")
+    angle_deg: Optional[float] = param(None, label="polarisation angle", unit="°", help=HELD)
+    modes: str = param("5-11", label="Zernike modes",
+                       help="the aberrations' Noll modes, learnt, e.g. 5-11 or 5-15,22; empty: none")
+
+
+@dataclass
+class PatternPart:
+    centre_x: Optional[float] = param(None, label="centre x", unit="pupil", min=-0.5, max=0.5,
+                                      help=HELD + "; in objective pupil radii, from the objective's axis")
+    centre_y: Optional[float] = param(None, label="centre y", unit="pupil", min=-0.5, max=0.5, help=HELD)
+    offset: Optional[float] = param(None, label="line offset", unit="pupil", min=-0.5, max=0.5,
+                                    help=HELD + "; the step line from the objective's axis, across it")
+    rotation_deg: Optional[float] = param(None, label="rotation", unit="°",
+                                          help=HELD + "; 0 the step line along x (an x donut)")
+    step: Optional[float] = param(None, label="phase step", unit="π", min=0.0, max=2.0, help=HELD)
+    radius: Optional[float] = param(None, label="radius", unit="pupil", min=0.2, max=0.98,
+                                    help=HELD + "; the top-hat's, objective pupil radii")
+    radius_start: float = param(0.7, label="radius to start from", unit="pupil", min=0.25, max=0.95,
+                                advanced=True, help="objective pupil radii")
+    delta: Optional[float] = param(None, label="other half", unit="rad", min=-3.2, max=3.2,
+                                   help=HELD + "; the phase of the half without the step, which moves the zero")
+    charge: int = param(1, label="charge", min=-10, max=10,
+                        help="the vortex's topological charge; its sign the handedness")
+    balance: bool = param(False, label="learn balance",
+                          help="the step region's field amplitude over the other's, learnt (off: held at 1): SLM "
+                               "pixels that reflect unalike, or light the SLM does not modulate")
+
+
+@dataclass
+class RetarderPart:
+    plate: str = param("none", label="plate", choices=RETARDER_CHOICES,
+                       help="a vortex half-wave retarder in the beam: a half-wave plate whose fast axis turns by "
+                            "m × 180° once round its centre (Thorlabs' zero-order vortex retarders)")
+    setup: str = param("linear", label="setup", choices=SETUP_CHOICES,
+                       help="linear light into the plate and nothing after it, or circular light and a half-wave "
+                            "plate after it; the input's ellipse is learnt in both")
+    rotation_deg: Optional[float] = param(None, label="plate rotation", unit="°",
+                                          help=HELD + "; its fast axis at φ = 0 (the three lines of a WPV10L), "
+                                                      "against the scan's x")
+    retardance: Optional[float] = param(None, label="retardance", unit="waves", min=0.25, max=0.75,
+                                        help=HELD + "; 0.5 a half-wave plate at its design wavelength")
+    centre_x: Optional[float] = param(None, label="centre x", unit="pupil", min=-0.5, max=0.5,
+                                      help=HELD + "; in objective pupil radii, from the objective's axis")
+    centre_y: Optional[float] = param(None, label="centre y", unit="pupil", min=-0.5, max=0.5, help=HELD)
+
+
+@dataclass
+class DetectorPart:
+    diameter_um: float = param(90.0, label="detector", unit="µm", min=0.0,
+                               help="the detector's (or pinhole's) diameter where it is; 0 an open detector "
+                                    "(PhaseFLUX: the APD acts as 90 µm behind ×25)")
+    magnification: float = param(25.0, label="sample to detector", unit="×", min=0.01,
+                                 help="the magnification from the sample to that plane (PhaseFLUX: ×25 to the "
+                                      "APD, ×83.3 to the pinhole)")
+    emission_nm: float = param(680.0, label="emission", unit="nm", min=300.0, max=1200.0,
+                               help="the beads' emission, for the detection's PSF")
+    offset: bool = param(True, label="learn its offset",
+                         help="the detector's offset from the beam, learnt; off: held centred")
+
+
+@dataclass
+class FitPart:
+    background: str = param("one", label="background",
+                            choices=[("one", "one"), ("per line", "per line"), ("line ends", "line ends")],
+                            help="one; per scan line and plane, learnt; or per line from its end columns: for stripes "
+                                 "or a background that changes between planes")
+    edge_columns: int = param(5, label="end columns", min=1, max=30,
+                              help="columns at each line's end the background is taken from")
+    photons: str = param("per plane", label="photons", choices=[("per plane", "per plane"),
+                                                                ("bleaching", "bleaching")],
+                         help="free per plane takes bleaching and laser drift whatever their course; or a bleaching "
+                              "curve")
+    starts: int = param(1, label="starts", min=1, max=10,
+                        help="fits from different starts, the best kept: 2-3 when one looks odd")
+    iterations: int = param(300, label="iterations", min=10, max=5000, advanced=True,
+                            help="L-BFGS iterations per round (two rounds)")
+    grid: int = param(64, label="pupil grid", min=16, max=256, advanced=True, help="pupil pixels across")
+    errors: bool = param(True, label="errors from the Hessian",
+                         help="Poisson errors and correlations: a gradient pair per free parameter")
+
+
+@dataclass
+class ScannedBeamSettings:
+    path: str = param("", label="bead scan", kind="open_file", file_filter=TIFF_FILTER,
+                      help="one bead's z stack from a scanning microscope (a Micro-Manager TIFF)")
+    pattern: str = param("auto", label="SLM pattern", choices=PATTERN_CHOICES,
+                         help="auto: from the SLM's label, and none for a file named 'bypass' or 'gauss'; top-hat a z "
+                              "donut, half-moon an x or y donut, vortex a 2-D donut")
+    excitation_nm: float = param(640.0, label="excitation", unit="nm", min=300.0, max=1200.0,
+                                 help="the laser's wavelength")
+    scan: ScanPart = param(default_factory=ScanPart, label="scan", collapsed=True)
+    objective: ObjectivePart = param(default_factory=ObjectivePart, label="objective", collapsed=True)
+    beam: BeamPart = param(default_factory=BeamPart, label="beam", collapsed=True)
+    mask: PatternPart = param(default_factory=PatternPart, label="pattern", collapsed=True)
+    retarder: RetarderPart = param(default_factory=RetarderPart, label="vortex retarder", collapsed=True)
+    detector: DetectorPart = param(default_factory=DetectorPart, label="detector", collapsed=True)
+    fit: FitPart = param(default_factory=FitPart, label="fit", collapsed=True)
+    save: bool = param(True, label="save the result",
+                       help="the numbers as <scan>_beam.json beside the scan, for comparing days and to take its "
+                            "beam into another scan's fit (beam from)")
+
+
+@register("Localize/Scanned beam calibration")
+class ScannedBeamCalibration(Plugin):
+    """A scanning microscope's excitation beam from one bead scanned in 3-D."""
+    description = ("learn a scanning microscope's excitation beam from one bead z stack -- its NA, where it "
+                   "enters the objective, the SLM pattern's place, step and size, the aberrations -- to "
+                   "characterise and align it")
+    changes_locs = False
+    Settings = ScannedBeamSettings
+    version = "1"
+
+    window = "scanned beam calibration"
+    form_in_window = True
+
+    def run(self, ctx: Context, settings: ScannedBeamSettings) -> Result:
+        from uipsf.solve.stop import Cancelled
+        if not settings.path:
+            raise ValueError("choose a bead scan")
+
+        def progress(fraction, text):
+            ctx.report(f"{text}: {fraction:.0%}")
+        try:
+            done = fit_one(settings, progress, ctx.stop, ctx.report)
+        except Cancelled:
+            raise Stopped() from None
+        for warning in done.warnings:
+            ctx.warn(warning)
+        fit = done.fit
+        return Result(text=done.text, settings=settings, data=dict(fit.row),
+                      plot=_plot(fit, "planes"), plots={name: _plot(fit, name) for name in FIGURES[1:]},
+                      title=done.name)
+
+    def describe(self, ctx: Optional[Context], settings: ScannedBeamSettings) -> FormState:
+        """What the file says -- planes, step, z range, the SLM's pattern --, which fields are read and shown,
+        and what each value field left empty does: learnt, from where."""
+        seen, problem = {}, None
+        if settings.path:
+            s = settings.scan
+            try:
+                seen = _seen(settings.path, (s.nm_per_v_x, s.nm_per_v_y))
+            except Exception as error:  # noqa: BLE001 -- any unreadable file: the form says why
+                problem = f"{Path(settings.path).name}: {error}"
+        pattern = settings.pattern if settings.pattern != "auto" else seen.get("pattern", "none")
+        state = _form_state(settings, pattern, seen.get("slm", ""))
+        if problem:
+            state.notice = Notice(problem, kind="warning")
+            return state
+        if not seen:
+            return state
+        s = settings.scan
+        if "step_nm" in seen:
+            state.hints["scan.step_nm"] = "{:.1f} x {:.1f}".format(*seen["step_nm"])
+        if "z_nm" in seen:
+            lo, hi = seen["z_nm"]
+            state.hints["scan.z_step_nm"] = f"{(hi - lo) / max(seen['planes'] - 1, 1):.0f}"
+        parts = [f"{seen['planes']} planes of {seen['shape'][0]} x {seen['shape'][1]}"]
+        if "step_nm" in seen and s.step_nm is None:
+            parts.append("step {:.1f} x {:.1f} nm".format(*seen["step_nm"]))
+        if "z_nm" in seen and s.z_step_nm is None:
+            parts.append(f"z {seen['z_nm'][0] / 1000:+.1f} to {seen['z_nm'][1] / 1000:+.1f} µm")
+        if seen.get("slm"):
+            parts.append(f"SLM {seen['slm']}")
+        parts.append(f"pattern: {pattern}")
+        missing = [what for what, key, typed in (("scan step", "step_nm", s.step_nm),
+                                                 ("z positions", "z_nm", s.z_step_nm))
+                   if key not in seen and not typed]
+        if missing:
+            state.notice = Notice(f"{', '.join(parts)}; the file does not record its {' or '.join(missing)}: type "
+                                  "them under scan", kind="warning")
+            return state
+        parts.append("a fit takes a few minutes")
+        state.notice = Notice(", ".join(parts), kind="info")
+        return state
+
+
+def _form_state(settings: ScannedBeamSettings, pattern: str, slm: str) -> FormState:
+    """What is shown, read and hinted for ``pattern``: a pattern's own fields only, the fill's for its kind, the
+    beam's greyed and showing the result's values when they come from another fit (*beam from*)."""
+    b, m = settings.beam, settings.mask
+    over = b.iris == "overfilled"
+    flat = over or b.fill == "flat"
+    shown = {"mask": pattern != "none",
+             "mask.centre_x": pattern in ("top-hat", "vortex"), "mask.centre_y": pattern in ("top-hat", "vortex"),
+             "mask.offset": pattern == "half-moon", "mask.rotation_deg": pattern == "half-moon",
+             "mask.delta": pattern == "half-moon", "mask.radius": pattern == "top-hat",
+             "mask.radius_start": pattern == "top-hat", "mask.charge": pattern == "vortex",
+             "mask.balance": pattern in ("top-hat", "half-moon"),
+             "beam.fill_width": not flat, "beam.fall_off": flat}
+    plate = settings.retarder.plate != "none"
+    for name in ("setup", "rotation_deg", "retardance", "centre_x", "centre_y"):
+        shown[f"retarder.{name}"] = plate
+    active = {"beam.iris_mm": b.iris == "shadow", "fit.edge_columns": settings.fit.background == "line ends",
+              "beam.fill": not over, "beam.na": not over, "beam.na_start": not over and b.na is None,
+              "beam.iris_x": not over, "beam.iris_y": not over, "mask.radius_start": m.radius is None,
+              "detector.offset": settings.detector.diameter_um > 0}
+    hints = {}
+    for key, value in (("beam.na", f"from {_na_start(pattern, b):g}"), ("beam.iris_x", "from 0"),
+                       ("beam.iris_y", "from 0"), ("beam.fill_width", "from 1"), ("beam.fall_off", "from 0.1"),
+                       ("beam.angle_deg", "from 0"), ("mask.centre_x", "from 0"), ("mask.centre_y", "from 0"),
+                       ("mask.offset", "from 0"), ("mask.rotation_deg", f"from {_rotation_start(m, slm):g}"),
+                       ("mask.step", "from 1"), ("mask.radius", f"from {m.radius_start:g}"),
+                       ("mask.delta", "from 0"), ("retarder.rotation_deg", "from 0"),
+                       ("retarder.retardance", "from 0.5"), ("retarder.centre_x", "from 0"),
+                       ("retarder.centre_y", "from 0")):
+        hints[key] = f"{LEARNT}, {value}"
+    if over:
+        hints["beam.na"] = f"the objective's, {settings.objective.na * OVERFILLED_NA:.3f}"
+        hints["beam.iris_x"] = hints["beam.iris_y"] = "0"
+    titles = {}
+    row = _beam_row(b.beam_from) if b.beam_from else None
+    if row is not None:
+        for key in ("beam.iris", "beam.iris_mm", "beam.na", "beam.na_start", "beam.iris_x", "beam.iris_y",
+                    "beam.fill", "beam.fill_width", "beam.fall_off", "beam.modes"):
+            active[key] = False
+        shown["beam.fill_width"] = row.get("fill_mode") != "flat"
+        shown["beam.fall_off"] = row.get("fill_mode") == "flat"
+        held = {"beam.na": f"{row['na']:.3f}", "beam.fall_off": f"{row.get('gamma', 0):.3f}"}
+        if row.get("iris_centre") is not None:
+            held["beam.iris_x"], held["beam.iris_y"] = (f"{c:+.3f}" for c in row["iris_centre"])
+        if row.get("fill") is not None:
+            held["beam.fill_width"] = f"{row['fill']:.3f}"
+        hints.update({k: f"held, {v}" for k, v in held.items()})
+        titles["beam"] = f"beam: from {Path(b.beam_from).name}"
+    held_mask = sum(getattr(m, name) is not None for name in ("centre_x", "centre_y", "offset", "rotation_deg",
+                                                                "step", "radius", "delta")
+                    if shown.get(f"mask.{name}"))
+    if pattern != "none":
+        titles["mask"] = f"pattern: {pattern}, " + (f"{held_mask} held" if held_mask else "all learnt")
+    r = settings.retarder
+    if plate:
+        held_plate = sum(getattr(r, name) is not None for name in ("rotation_deg", "retardance", "centre_x",
+                                                                  "centre_y"))
+        setup = dict(SETUP_CHOICES)[r.setup]
+        titles["retarder"] = f"vortex retarder: {r.plate}, {setup}, " + (f"{held_plate} held" if held_plate
+                                                                           else "all learnt")
+    return FormState(active=active, hints=hints, shown=shown, titles=titles)
+
+
+@dataclass
+class Fitted:
+    """One scan's fit as the plugin and the window show it: the fit (`scan_beads.ScanFit`), its key numbers as
+    text, the warnings, where it was saved, the settings it ran with."""
+    name: str
+    path: str
+    fit: object
+    text: str
+    warnings: List[str]
+    saved: Optional[Path]
+    settings: "ScannedBeamSettings"
+
+
+def fit_one(settings: ScannedBeamSettings, progress=None, cancel=None, report=None) -> Fitted:
+    """Read ``settings.path``, fit it (`scan_beads.fit_best`), say and save what it found: the plugin's run
+    and the window's *Fit*, without either.  ``progress(fraction, text)``; `uipsf.solve.stop.Cancelled` when
+    ``cancel`` is set."""
+    from uipsf.workflows.scan_beads import ScanData, fit_best
+
+    from ..calibrate.scanned import read_scan
+    s = settings.scan
+    scan = read_scan(settings.path, (s.nm_per_v_x, s.nm_per_v_y), s.step_nm, s.z_step_nm)
+    options = scan_options(settings, scan.slm, scan.name)
+    if report is not None:
+        report(f"{scan.name}: {scan.stack.shape[0]} planes of {scan.stack.shape[1]} x {scan.stack.shape[2]}, "
+               f"{options.mask if options.mask != 'none' else 'Gaussian'} beam")
+    fit = fit_best(ScanData(scan.stack, scan.step_nm, scan.z_nm, scan.slm, scan.name), options, progress, cancel)
+    row = fit.row
+    row["step_from"], row["z_from"] = scan.step_from, scan.z_from
+    if settings.beam.beam_from:
+        row["beam_from"] = Path(settings.beam.beam_from).name
+    lines = [f"{what}: {value}" for what, value in key_numbers(row)]
+    saved = None
+    if settings.save:
+        saved = save_result(settings.path, row, settings, fit.p)
+        lines.append(f"saved as {saved.name}")
+    return Fitted(scan.name, str(settings.path), fit, "\n".join(lines), judge(row), saved, settings)
+
+
+def open_saved(path, scan_path=None) -> Fitted:
+    """A saved result (`save_result`) drawn again from its parameters, without fitting: its scan read again
+    (``scan_path``, else where it was fitted, else beside the result) and the model built as the fit built it
+    (`scan_beads.model_for`)."""
+    import torch
+
+    from uipsf.workflows.scan_beads import DT, ScanData, model_for
+
+    from ..calibrate.scanned import read_scan
+    from . import settings_from
+    entry = json.loads(Path(path).read_text(encoding="utf-8"))
+    if "parameters" not in entry:
+        raise ValueError(f"{Path(path).name} holds no model parameters: fit the scan again")
+    settings = settings_from(ScannedBeamSettings, entry["settings"])
+    candidates = [scan_path, settings.path,
+                  str(Path(path).with_name(Path(path).name.replace("_beam.json", ".tif")))]
+    found = next((c for c in candidates if c and Path(c).exists()), None)
+    if found is None:
+        raise FileNotFoundError(f"the scan of {Path(path).name} is not where it was fitted ({settings.path})")
+    settings = dataclasses.replace(settings, path=str(found))
+    s = settings.scan
+    scan = read_scan(found, (s.nm_per_v_x, s.nm_per_v_y), s.step_nm, s.z_step_nm)
+    options = scan_options(settings, scan.slm, scan.name)
+    p = {k: torch.tensor(v, dtype=DT) for k, v in entry["parameters"].items()}
+    fit = model_for(ScanData(scan.stack, scan.step_nm, scan.z_nm, scan.slm, scan.name), options, p)
+    row = dict(entry["result"])
+    fit.row = row
+    lines = [f"{what}: {value}" for what, value in key_numbers(row)] + [f"opened from {Path(path).name}"]
+    return Fitted(scan.name, str(found), fit, "\n".join(lines), judge(row), Path(path), settings)
+
+
+#: the result's figures, by name, the first the main one
+FIGURES = ("planes", "sections", "tilt", "pupil", "alignment")
+_SIZES = {"planes": (14, 4.6), "sections": (15, 3.4), "tilt": (12, 6.4), "pupil": (16, 4.2), "alignment": (11, 5.5)}
+
+
+#: an overfilled objective's NA, as a share of the objective's: just inside the learnt NA's bound (the objective's
+#: times the pupil's margin, 1.51 / 1.50), where the aperture cuts and not the iris; the skill's 1.455 for 1.45
+OVERFILLED_NA = 1.455 / 1.45
+
+
+def _plot(fit, name: str) -> Plot:
+    from uipsf.diagnostics import scan_figures as sf
+    draw = {"planes": lambda f: sf.draw_planes(f, fit), "sections": lambda f: sf.draw_sections(f, fit),
+            "tilt": lambda f: sf.draw_tilt(f, fit), "pupil": lambda f: sf.draw_pupil(f, fit),
+            "alignment": lambda f: sf.draw_alignment(f, fit.row)}[name]
+    return Plot(draw, panels=2, size=_SIZES[name])
+
+
+def _na_start(pattern: str, beam: BeamPart) -> float:
+    if beam.na_start:
+        return float(beam.na_start)
+    return 1.0 if pattern == "none" else 1.2
+
+
+def _rotation_start(mask: PatternPart, slm: str) -> float:
+    from ..calibrate.scanned import pattern_rotation
+    return float(mask.rotation_deg) if mask.rotation_deg is not None else pattern_rotation(slm)
+
+
+def scan_options(settings: ScannedBeamSettings, slm: str = "", name: str = ""):
+    """The settings as `uipsf.workflows.scan_beads.ScanOptions`: the pattern resolved from the file, every value
+    field typed held (`ScanOptions.fixed`), an overfilled objective as the skill fits it (the iris held open and
+    centred, a flat fill), and the beam held at another fit's with *beam from*."""
+    import dataclasses
+
+    from uipsf.workflows.scan_beads import ScanOptions, beam_of, parse_modes
+
+    from ..calibrate.scanned import pattern_of
+    pattern = settings.pattern if settings.pattern != "auto" else pattern_of(slm, name)
+    b, m, o, d, f, s = settings.beam, settings.mask, settings.objective, settings.detector, settings.fit, settings.scan
+    overfilled = b.iris == "overfilled"
+    fixed: Dict[str, object] = {}
+    same: Dict[str, object] = {}
+    if b.beam_from:
+        row = _beam_row(b.beam_from)
+        if row is None:
+            raise ValueError(f"cannot read a scanned beam result from {b.beam_from}")
+        same, fixed = beam_of(row)
+    elif overfilled:                             # the objective's aperture cuts: an iris held open and centred
+        fixed.update(na=o.na * OVERFILLED_NA, iris_centre=[0.0, 0.0])
+    else:
+        if b.na is not None:
+            fixed["na"] = b.na
+        if b.iris_x is not None or b.iris_y is not None:
+            fixed["iris_centre"] = [b.iris_x, b.iris_y]
+    fill = same.get("fill", "flat" if overfilled else b.fill)
+    if not b.beam_from:
+        if fill == "gauss" and b.fill_width is not None:
+            fixed["fill"] = b.fill_width
+        if fill == "flat" and b.fall_off is not None:
+            fixed["gamma"] = b.fall_off
+    polarisation = b.polarisation if b.polarisation != "auto" else ("linear" if pattern == "half-moon"
+                                                                     else "learnt")
+    chi = {"linear": 0.0, "circular +": 45.0, "circular -": -45.0}.get(polarisation)
+    if chi is not None:
+        fixed["ellipticity_deg"] = chi
+    if b.angle_deg is not None:
+        fixed["angle_deg"] = b.angle_deg
+    for name_, value, kinds in (("mask_alpha", m.step, ("top-hat", "half-moon", "vortex")),
+                                ("mask_offset", m.offset, ("half-moon",)),
+                                ("mask_rotation_deg", m.rotation_deg, ("half-moon",)),
+                                ("mask_delta", m.delta, ("half-moon",)),
+                                ("mask_radius", m.radius, ("top-hat",))):
+        if value is not None and pattern in kinds:
+            fixed[name_] = value
+    if pattern in ("top-hat", "vortex") and (m.centre_x is not None or m.centre_y is not None):
+        fixed["mask_centre"] = [m.centre_x, m.centre_y]
+    if d.diameter_um and not d.offset:
+        fixed["detector_offset_nm"] = [0.0, 0.0]
+    r = settings.retarder
+    order = {"none": 0, "m = 1": 1, "m = 2": 2}[r.plate]
+    if order:
+        if r.rotation_deg is not None:
+            fixed["retarder_rotation_deg"] = r.rotation_deg
+        if r.retardance is not None:
+            fixed["retarder_retardance"] = r.retardance
+        if r.centre_x is not None or r.centre_y is not None:
+            fixed["retarder_centre"] = [r.centre_x, r.centre_y]
+    options = ScanOptions(
+        na=o.na, n_imm=o.n_imm, n_med=o.n_med, excitation_nm=settings.excitation_nm, emission_nm=d.emission_nm,
+        bead_radius_nm=o.bead_nm / 2, flip=s.flip, z_max_um=s.z_range_um, modes=parse_modes(b.modes),
+        na_start=_na_start(pattern, b), fill=fill, iris=True, iris_z_mm=b.iris_mm if b.iris == "shadow" else 0.0,
+        f_obj_mm=o.focal_mm, slm_to_bfp=b.slm_to_bfp, polarisation="linear" if chi == 0.0 else "elliptical",
+        mask=pattern, mask_radius=m.radius_start, mask_rotation_deg=_rotation_start(m, slm), mask_charge=m.charge,
+        balance=m.balance and pattern in ("top-hat", "half-moon"), retarder=order,
+        retarder_rotation_deg=r.rotation_deg or 0.0, retarder_hwp=bool(order) and r.setup == "circular + HWP",
+        apd_um=d.diameter_um,
+        pinhole_mag=d.magnification, per_plane=f.photons == "per plane", background=f.background,
+        edge_columns=f.edge_columns, fixed=fixed, grid=f.grid, iters=f.iterations, starts=f.starts,
+        correlations=f.errors)
+    return dataclasses.replace(options, **same)
+
+
+#: results read for *beam from*, by (path, modification time)
+_ROWS: Dict[Tuple[str, float], dict] = {}
+
+
+def _beam_row(path: str) -> Optional[dict]:
+    """The result line of a saved fit (`save_result`), or None when it cannot be read."""
+    p = Path(path)
+    try:
+        key = (str(p), p.stat().st_mtime)
+        if key not in _ROWS:
+            _ROWS.clear()
+            _ROWS[key] = json.loads(p.read_text(encoding="utf-8"))["result"]
+        return _ROWS[key]
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def _seen(path: str, nm_per_v) -> dict:
+    from ..calibrate.scanned import describe_scan
+    p = Path(path)
+    key = (f"{p}|{nm_per_v}", p.stat().st_mtime)
+    if key not in _SEEN:
+        _SEEN.clear()
+        _SEEN[key] = describe_scan(p, nm_per_v)
+    return _SEEN[key]
+
+
+def result_path(path) -> Path:
+    """Where a scan's result is saved: ``<scan>_beam.json`` beside it."""
+    return Path(path).with_name(Path(path).stem + "_beam.json")
+
+
+def save_result(path, row: dict, settings, parameters: Optional[dict] = None) -> Path:
+    """The result line, the settings and the model's parameters as ``<scan>_beam.json`` beside the scan: what a
+    log of the microscope's days reads (§8a step 5), what *beam from* takes, and what `open_saved` draws again
+    without fitting."""
+    where = result_path(path)
+    entry = {"plugin": "Localize/Scanned beam calibration", "version": ScannedBeamCalibration.version,
+             "settings": asdict(settings), "result": row}
+    if parameters is not None:
+        entry["parameters"] = {k: v.detach().cpu().numpy().tolist() for k, v in parameters.items()}
+    where.write_text(json.dumps(entry, indent=1, default=_jsonable), encoding="utf-8")
+    return where
+
+
+def _jsonable(value):
+    if isinstance(value, (np.floating, np.integer)):
+        return value.item()
+    if isinstance(value, np.ndarray):
+        return value.tolist()
+    return str(value)
+
+
+# ------------------------------------------------------------------------------------------- what is said
+
+def key_numbers(row: dict) -> List[Tuple[str, str]]:
+    """(what, value) for the result's text: the essentials in plain words, the alignment in µm at the back
+    aperture and at the SLM.  As the PhaseFLUX reports' first page (`confocal_report.py`)."""
+    from uipsf.workflows.scan_beads import (
+        na_sd,
+        offset,
+        overfilled,
+        pattern_offset,
+        pupil_um,
+        sigmoid_sd,
+    )
+    sd = row.get("std", {})
+    fixed = row.get("fixed") or {}
+    beam_from = row.get("beam_from")
+
+    def held(name):
+        return f" (from {beam_from})" if beam_from and name in ("na", "iris_centre") else \
+            " (held)" if name in fixed else ""
+
+    def pm(x, s, fmt):
+        sfmt = fmt.lstrip("+")
+        if s and s < 0.001:
+            sfmt = ".4f"
+        return f"{x:{fmt}} ± {s:{sfmt}}" if s else f"{x:{fmt}}"
+    out = [("fit quality, ½ deviance per scan position (1 = Poisson noise)",
+            f"{row['half_deviance'] / max(row['pixels'], 1):.2f}")]
+    if overfilled(row):
+        out.append(("excitation NA", f"the objective's ({row.get('objective_na', 1.45):g}): overfilled"))
+    else:
+        out.append(("excitation NA (set by the iris)", pm(row["na"], na_sd(row), ".3f") + held("na")))
+    lit = row.get("lit")
+    if lit:
+        lam = row.get("excitation_nm", 640.0)
+        big = sorted(lit["modes_waves"].items(), key=lambda kv: -abs(kv[1]))[:3]
+        out.append(("aberrations over the lit pupil", f"{lit['rms_waves']:.3f} waves RMS "
+                    f"({lit['rms_waves'] * lam:.0f} nm), Strehl {lit['strehl']:.2f}; largest: "
+                    + ", ".join(f"{k} {v:+.3f}" for k, v in big)
+                    + (f" (from {beam_from})" if beam_from else "")))
+    um = pupil_um(row)
+    k = row.get("slm_to_bfp", 4.0)
+
+    def at(o):
+        bfp = ", ".join(f"{v * um:+.0f} ± {max(e * um, 1):.0f}" for v, e in o)
+        slm = ", ".join(f"{v * um / k:+.0f}" for v, _ in o)
+        return f"{bfp} µm at the back aperture ({slm} at the SLM)"
+    if overfilled(row):
+        if row.get("fill_centre"):
+            out.append(("the Gaussian beam's centre vs the objective's axis (x, y)", at(offset(row, "fill_centre"))))
+    elif row.get("iris_centre") is not None:
+        out.append(("the beam (iris) vs the objective's axis (x, y)", at(offset(row, "iris_centre"))
+                    + held("iris_centre")))
+        if row.get("mask") == "half-moon":
+            v, e = pattern_offset(row)
+            out.append(("the SLM's step line vs the beam, across the line",
+                        f"{v * um:+.0f} ± {max(e * um, 1):.0f} µm at the back aperture ({v * um / k:+.0f} at the "
+                        "SLM)" + held("mask_offset")))
+        elif row.get("mask", "none") != "none":
+            out.append(("the SLM pattern vs the beam (x, y)", at(offset(row, "m_centre", "iris_centre"))
+                        + held("mask_centre")))
+    m = row.get("mask_params") or {}
+    if row.get("mask") == "top-hat":
+        rad_sd = sigmoid_sd(m["radius"], 0.2, 0.98, sd.get("m_radius", 0.0))
+        out += [("top-hat radius", f"{pm(m['radius'], rad_sd, '.3f')} objective pupil radii, "
+                 f"{m['radius'] * row.get('objective_na', 1.45) / row['na']:.2f} of the lit radius"),
+                ("top-hat phase step", f"{pm(m['alpha'], sd.get('m_alpha', 0), '.3f')} π" + held("mask_alpha"))]
+    elif row.get("mask") == "half-moon":
+        out.append(("half-moon phase step and step line's direction (0° along the scan's x)",
+                    f"{pm(m['alpha'], sd.get('m_alpha', 0), '.2f')} π{held('mask_alpha')}, "
+                    f"{np.degrees(m.get('rotation', 0.0)):+.1f}°{held('mask_rotation_deg')}"))
+    if "balance" in m:
+        out.append(("SLM balance, step region over the other", f"{m['balance']:.3f} in field, "
+                    f"{m['balance'] ** 2:.3f} in intensity"))
+    if row.get("mask") == "vortex":
+        out.append(("vortex phase step and charge",
+                    f"{pm(m['alpha'], sd.get('m_alpha', 0), '.3f')} π{held('mask_alpha')}, "
+                    f"charge {m.get('charge', 1):+d}"))
+    if row.get("retarder"):
+        out += _retarder_numbers(row, pm, held)
+    t = row.get("tilt")
+    if t:
+        on = t.get("beam on axis")
+
+        def three(i):
+            return f"{t['data'][i]:+.0f} / {t['model'][i]:+.0f}" + (f" / {on[i]:+.0f}" if on else "")
+        out.append(("tilt of the focus, nm per µm of z: data / model" + (" / beam on axis" if on else ""),
+                    f"x {three(0)}, y {three(1)}"))
+    if row.get("pinhole_offset_nm"):
+        off = row["pinhole_offset_nm"]
+        out.append(("detector offset (x, y)", f"{off[0]:+.0f}, {off[1]:+.0f} nm in the sample, "
+                    f"{off[0] * row['pinhole_mag'] / 1000:+.0f}, {off[1] * row['pinhole_mag'] / 1000:+.0f} µm "
+                    "at the detector"))
+    out.append(("bead at (x, y, z)", "{:+.0f}, {:+.0f}, {:+.0f} nm".format(*row["xyz"])))
+    return out
+
+
+def _retarder_numbers(row: dict, pm, held) -> List[Tuple[str, str]]:
+    """The vortex retarder's lines of `key_numbers`: its centre at the back aperture only, the plate being
+    wherever it stands and not at the SLM."""
+    from uipsf.workflows.scan_beads import offset, pupil_um, retarder_rotation_sd, sigmoid_sd
+    r, sd = row["retarder"], row.get("std", {})
+    w_sd = sigmoid_sd(r["retardance"], 0.25, 0.75, sd.get("r_retardance", 0.0))
+    um = pupil_um(row)
+    circular = abs(abs(row.get("ellipticity_deg", 0.0)) - 45.0) < 0.05 and "ellipticity_deg" in (row.get("fixed")
+                                                                                              or {})
+    phase = " (for circular light only a phase, seen where the retardance is off half a wave)" if circular else ""
+    after = ", HWP after" if r.get("hwp_after") else ""
+    out = [(f"vortex retarder (m = {r['order']}{after}): rotation, retardance",
+             f"{pm(r['rotation_deg'], retarder_rotation_sd(row), '.1f')}°{held('retarder_rotation_deg')}{phase}, "
+             f"{pm(r['retardance'], w_sd, '.3f')} waves{held('retarder_retardance')}"),
+            ("the retarder's centre vs the objective's axis (x, y)",
+             ", ".join(f"{v * um:+.0f} ± {max(e * um, 1):.0f}" for v, e in offset(row, "r_centre"))
+             + " µm at the back aperture" + held("retarder_centre")),
+            ("light into the plate, polarisation ellipse (ψ, χ; χ ±45° circular)",
+             f"{row['angle_deg']:+.1f}°{held('angle_deg')}, {row['ellipticity_deg']:+.1f}°"
+             f"{held('ellipticity_deg')}")]
+    if "zero_fill" in row:
+        out.append(("the zero in the focal plane over the peak, from the fitted beam", f"{row['zero_fill']:.3f}"))
+    if "azimuthal_share" in row:
+        out.append(("light polarised azimuthally (1: the dark zero of a 2-D donut; radial light fills it with E_z)",
+                    f"{row['azimuthal_share']:.3f}"))
+    return out
+
+
+def judge(row: dict) -> List[str]:
+    """What says the fit failed, from the skill's experience: a deviance of tens, the bead far out in z,
+    photons per plane that jump by orders of magnitude."""
+    out = []
+    per = row["half_deviance"] / max(row["pixels"], 1)
+    if per > 10:
+        out.append(f"½ deviance {per:.0f} per scan position: the model does not explain the scan -- look at the "
+                   "planes; stripes or a background changing between planes want *background* per scan line")
+    if abs(row["xyz"][2]) > 1500:
+        out.append(f"the bead was put {row['xyz'][2] / 1000:+.1f} µm from the focus: a failed start or an "
+                   "unmodelled background; try more *starts* or a background per scan line")
+    photons = np.asarray(row.get("photons") or [], float)
+    if len(photons) > 2 and photons.min() > 0 and photons.max() / photons.min() > 100:
+        out.append("the photons per plane jump by more than 100x: the fit likely failed")
+    if row.get("no_curvature"):
+        out.append("the likelihood does not see " + ", ".join(row["no_curvature"]) + ": their errors mean nothing")
+    r = row.get("retarder")
+    if r and r.get("hwp_after") and row.get("zero_fill", 0.0) > 0.05:
+        out.append(f"the zero is filled to {row['zero_fill']:.0%} of the peak: with a half-wave plate after the "
+                   "vortex retarder it is dark for any input ellipse, so look at the retardance (light left "
+                   "unconverted) and the plate's centre")
+    elif r and r["order"] == 1 and row.get("azimuthal_share", 1.0) < 0.9:
+        out.append(f"only {row['azimuthal_share']:.0%} of the light through the m = 1 retarder is azimuthal: its "
+                   "radial part puts E_z in the donut's zero.  Circular light comes out half radial whatever the "
+                   "plate's rotation; linear light at ψ is azimuthal with the plate's rotation at 45° + ψ/2")
+    return out
+

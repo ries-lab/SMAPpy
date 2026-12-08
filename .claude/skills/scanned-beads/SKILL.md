@@ -12,6 +12,26 @@ scanned in 3-D.  Not localisation.  The physics and the decisions behind the mod
 written on 2026-12-03 from four scans; check what you rely on against the scripts (the code wins) and correct
 this file when it is wrong.
 
+## In SMAPpy: the plugin and its window
+
+*Localize > Scanned beam calibration* (`src/smappy/plugins/scanned_beam.py`) runs the same fit as
+`confocal_gauss_stack.py` (both call `uipsf.workflows.scan_beads`), its defaults the PhaseFLUX's below.  Its
+button opens a window (`calibrate/scanned_window.py`): the day's scans in a list, fitted only on *Fit*, a table
+of their numbers, *Browse stacks*, *Open result* (a saved `<scan>_beam.json` drawn again).  Each beam and
+pattern parameter is a field: empty, learnt; typed, held (`ScanOptions.fixed`).  The pattern comes from the
+SLM label (a half-moon's rotation starts at 0° for `1Dx`, 90° for `1Dy`; its centre is the offset across the
+step line, which replaced `--hold m_centre:0=0`).  *Beam from* (the window's *Hold this beam in the others*)
+holds a Gaussian scan's NA, iris, fill and aberrations in the pattern scans' fits.  A vortex half-wave retarder
+(Thorlabs WPV10L, m = 1; WPV10, m = 2; on the PhaseFLUX a beam path of its own with its own iris, the plate
+removable for that path's Gaussian scan, *SLM pattern* none) is the form's *vortex retarder* part (`ScanOptions.retarder`,
+not in the scripts): its rotation, retardance and centre learnt, and the result says how much of the light is
+azimuthal -- circular light through an m = 1 plate is half radial, its zero filled by E_z.  Its *setup* is
+*linear in* (nothing after the plate) or *circular in, HWP after* (`ScanOptions.retarder_hwp`): the HWP makes the
+zero dark for any input ellipse, but linear light four spots; a polarizer after the plate leaves linear light two
+lobes.  The result's `zero_fill` is the fitted beam's zero over its peak.  Without the window --
+`run_plugin`, a chain, a batch -- the plugin fits the one scan in *bead scan*.  The PDF reports below are
+still the scripts'.
+
 ## The scripts (`benchmarks/uipsf/real/`)
 
 | script | does |
@@ -83,7 +103,7 @@ Per pattern:
 | --- | --- | --- |
 | Gaussian (SLM bypassed) | nothing | `--na-start 1.0` (it learns ~0.95) |
 | top-hat (`1Dz..`, z donut) | `--mask top-hat --mask-radius 0.7` | `--na-start 1.2` |
-| half-moon (`1Dx`, x donut) | `--mask half-moon --polarisation linear --hold m_centre:0=0` | `--na-start 1.2` |
+| half-moon (`1Dx`, x donut; `1Dy` y donut) | `--mask half-moon --polarisation linear` (`--mask-rotation 90` for `1Dy`) | `--na-start 1.2` |
 
 Situational:
 - `--line-background`: a background per plane and scan line plus a slope along x per plane, both turnaround

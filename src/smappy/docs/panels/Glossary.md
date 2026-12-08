@@ -86,6 +86,30 @@ papers and in other software.
 * **SAF** (supercritical-angle fluorescence): light that only a molecule
   within about a wavelength of the coverslip sends into the objective, at
   angles beyond the critical one; it makes those molecules brighter.
+* **pupil** (also called the back focal plane or back aperture): the disc of
+  light at the back of the objective; every point in it is one direction of
+  the light in the sample, and its phase and brightness there decide the
+  shape of the focus.
+* **NA** (numerical aperture): how wide a cone of light the objective -- or a
+  beam filling only part of its pupil -- takes or sends; the focus is
+  smaller the larger it is.
+* **aberrations** (also called wavefront errors): departures of the light's
+  phase across the pupil from a perfect focus -- from the optics, a
+  misalignment or the sample -- that blur or bend the focus.
+* **Zernike modes** (Noll's numbering: astigmatism 5-6, coma 7-8, trefoil
+  9-10, spherical 11): the standard shapes aberrations are written as a sum
+  of, each with its amount in radians, waves or nm.
+* **Strehl ratio**: the peak of the aberrated focus over a perfect one's;
+  above 0.8 is usually called diffraction-limited.
+* **scanning microscope** (a confocal, MINFLUX or STED microscope): one that
+  focuses a laser beam into the sample and moves it point by point, a
+  detector counting the light from each point, instead of imaging a field
+  onto a camera.
+* **SLM** (spatial light modulator): a pixelated mirror that writes a phase
+  pattern into a beam, in a plane imaged onto the pupil.
+* **donut** (also called a doughnut beam): a beam with a zero of light at its
+  centre, made by a phase pattern in the pupil -- a vortex, a top-hat (a zero
+  along z) or a half-moon (a zero along x or y).
 * **neural network** (also called a deep-learning model): a function with
   millions of adjustable numbers, adjusted -- **trained** -- on examples
   whose answer is known, here frames simulated with the microscope's PSF,

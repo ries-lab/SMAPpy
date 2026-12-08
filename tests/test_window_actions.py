@@ -25,13 +25,13 @@ def control(app, tmp_path):
     a.output.mkdir()
     a.mode = "act"
     yield window, a
-    for w in (window.psf_calibration_window,):
+    for w in (window.psf_calibration_window, window.scanned_beam_window):
         # a job's thread is still winding down after its `done`: one destroyed running aborts
         thread = getattr(w, "_thread", None)
         if thread is not None:
             thread.quit()
             thread.wait()
-    for w in (window.psf_calibration_window, render, window):
+    for w in (window.psf_calibration_window, window.scanned_beam_window, render, window):
         if w is not None:
             w.close()
 

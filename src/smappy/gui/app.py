@@ -459,6 +459,7 @@ class ControlWindow(QMainWindow):
         view = _add_menu(self.menuBar(), "View", self)
         self.view3d_window = None
         self.psf_calibration_window = None
+        self.scanned_beam_window = None
         self.decode_training_window = None
         # who opened it last, settings and how to set its fields: *Use this model*'s model goes there
         self._training_asker = None
@@ -497,6 +498,9 @@ class ControlWindow(QMainWindow):
         # *PSF calibration*: uipsf's pupil model, a window of its own (`calibrate.psf_window`)
         session.window_openers["psf calibration"] = \
             lambda settings=None: self.open_psf_calibration()
+        # *Scanned beam calibration*: a scanning microscope's bead scans (`calibrate.scanned_window`)
+        session.window_openers["scanned beam calibration"] = \
+            lambda settings=None: self.open_scanned_beam(settings)
         # *Train DECODE* and the DECODE fitter's *Train a model...* (`gui/train_window.py`): handed the
         # fitter's settings, its movie, camera and calibration the start of a job
         # The fitter or workflow that asked is told which model *Use this model* chose (``sets_values``)
@@ -716,6 +720,7 @@ class ControlWindow(QMainWindow):
                 "3D view": lambda roi_id=None: self.show_3d(),
                 "batch window": lambda roi_id=None: self.open_batch(),
                 "PSF calibration": lambda roi_id=None: self.open_psf_calibration(),
+                "Scanned beam calibration": lambda roi_id=None: self.open_scanned_beam(),
                 "DECODE training": lambda roi_id=None: self.open_decode_training(),
                 "microscope manager": lambda roi_id=None: self.open_microscope_manager(),
                 "camera editor": lambda roi_id=None: self.open_camera_editor(),
@@ -2464,6 +2469,17 @@ class ControlWindow(QMainWindow):
             self.psf_calibration_window.open_manager = self.open_microscope_manager
         self.psf_calibration_window.show()
         self.psf_calibration_window.raise_()
+
+    def open_scanned_beam(self, settings=None) -> None:
+        """The scanned beam calibration window, made once and opened as it was left; the plugin's settings,
+        when its button opened it, into its form and its scan into the list."""
+        from ..calibrate.scanned_window import ScannedBeamWindow
+        if self.scanned_beam_window is None:
+            self.scanned_beam_window = ScannedBeamWindow(settings, parent=self)
+        elif settings is not None:
+            self.scanned_beam_window.take_settings(settings)
+        self.scanned_beam_window.show()
+        self.scanned_beam_window.raise_()
 
     def open_decode_training(self, settings=None, set_values=None) -> None:
         """The DECODE training window, made once and opened as it was left; a model it is asked to use
