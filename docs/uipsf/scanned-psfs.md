@@ -582,12 +582,22 @@ localisation from raster scans.
    pupil plane); the benchmark's fit as `workflows/scan_beads.py` -- photons and bleaching per plane, the
    detector as a disc, the Hessian's errors, the core's tilt, the alignment in µm at any plane the path
    names; recovered to the CRLB on simulated scans, then the four scans' numbers above again.
+   *Built (2026-12-08)*: `model/iris.py`, `workflows/scan_beads.py`, `diagnostics/scan_figures.py`; each
+   parameter learnt or held at a physical value (`ScanOptions.fixed`), a half-moon's centre as its offset
+   across the step line, the vortex, and a beam held from another scan's fit (`beam_of`), the first step
+   towards 7.  Recovered on simulated scans (`tests/uipsf_tests/test_scan_beads.py`); the top-hat scan's
+   numbers above again, to the digit.
 3. **SMAPpy: *scanned* as a source in the PSF calibration window**, the form below switching to its samples
    (a bead z stack, a single plane) and methods (open detector, confocal), the other modes' forms
    untouched; Qt-free entries in `calibrate/psf_methods.py` as the others are, so a run without the window
    (a chain, a script) is the same.  If it would crowd the window, a plugin of its own on the same
    entries.  Reading: Micro-Manager TIFFs with the scanner's volts-to-nm and the SLM's label from the
-   microscope entry, `.msr` through `io/msr.py`.
+   microscope entry, `.msr` through `io/msr.py`.  *Built (2026-12-08) as the plugin of its own*: *Scanned
+   beam calibration* (`plugins/scanned_beam.py`) and its window (`calibrate/scanned_window.py`), shaped as
+   the PSF calibration window but with a scan list and a table of fits, since a day is several scans to
+   compare; the reading in `calibrate/scanned.py`, the scanner's volts-to-nm still typed (the database
+   entry is step 1's).  A saved result (`<scan>_beam.json`) holds the parameters and is drawn again without
+   fitting: the start of steps 4 and 5.
 4. **The report**: the PDF's pages as the window's results (fit quality; the pupil map in µm at the back
    aperture and at the SLM, ÷4, and after the f250-f500 relay ÷2; planes and side views; the tilt; the
    pupil and its Zernikes), exported as a PDF.

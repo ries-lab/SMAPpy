@@ -3267,3 +3267,38 @@ through the pinhole.
   image linear in one pupil field.  A fit of 6 beads in one plane takes 5 s on the CPU.
 - **Not yet:** paths that differ after the dichroic, a pinhole's diameter learnt, a blur of the product (scan
   jitter), the scan's geometry and reading real scans (C2), the report (C4).
+
+## One bead scanned in 3-D: the beam learnt for alignment (December 2026; `workflows/scan_beads.py`, §8a of `docs/uipsf/scanned-psfs.md`)
+
+The PhaseFLUX confocal's bead scans fitted with `ConfocalPSF` (or `ScannedBeamPSF`, open) behind an iris
+(`model/iris.py`: `IrisPupil`, a disc in a pupil plane, and `FresnelIris`, its Fresnel shadow from a distance
+before the SLM, by the angular spectrum on a 20 µm grid), the SLM's pattern (top-hat, half-moon, vortex), a
+Gaussian or flat fill, the polarisation, photons per plane or a bleaching curve, and one background, one per
+scan line, or one held from each line's ends.
+- **Its own coordinates, outside the solver**, as the benchmark had them (the NA through a sigmoid, xyz in
+  100 nm, logs), optimised by L-BFGS on the CPU in float64: the iris and the line background are no
+  component's yet.  The solver takes over when several scans share parameters (§8a step 7).
+- **Learnt or held:** `ScanOptions.fixed` holds any of `FIXABLE` at a physical value (an axis of a centre
+  alone, a mode of the phase alone) by zeroing its gradient; `beam_of` turns another fit's result into such
+  holds, the beam of a Gaussian scan for its day's pattern scans.  A half-moon's centre is one number, its
+  offset across the step line: along it the likelihood sees nothing.
+- **A vortex retarder** (`model/excitation.RetarderSpec`, `ScanOptions.retarder`): a half-wave plate whose fast
+  axis turns as θ = (m/2)φ + δ (Thorlabs' WPV10L m = 1, WPV10 m = 2), a Jones map M(φ) = cos(Δ/2) − i sin(Δ/2)
+  Q(mφ + 2δ) after the input's polarisation in `ExcitationBeam.jones`, its rotation, retardance and centre
+  learnt or held.  The plate's rotation and the input's angle are learnt as 2δ − ψ and ψ (only 2δ − ψ is seen
+  through a half wave; as δ and ψ L-BFGS stopped in their valley), from either handedness when the
+  ellipticity is learnt (`handedness_starts`); the result says w ≤ ½ (w at δ is 1 − w at δ + 90°), the ellipse
+  with |χ| ≤ 45° (`canonical_ellipse`), the share of azimuthal light (`ExcitationBeam.azimuthal_share`) and the
+  zero's depth in the focal plane (`zero_fill`).  Two setups (`ScanOptions.retarder_hwp`): linear light and
+  nothing after the plate, or circular light and a half-wave plate after it (`RetarderSpec.hwp_after`, its axis
+  held along x: any other is the same beam at ψ − 2c, δ − 2c), whose rotator R(−mφ − 2δ) leaves the zero dark
+  for any input ellipse and turns linear light into four spots.
+- **What it reports:** the aberration refitted over the lit disc (`lit_disc`), the core's tilt with z and
+  variants of the model that say what causes it (`tilt`), errors and correlations from the Hessian.  Figures
+  in `diagnostics/scan_figures.py` (no pyplot), SMAPpy's *Scanned beam calibration* the GUI over it.
+- **Checks** (`tests/uipsf_tests/test_scan_beads.py`): the shadow at the SLM is the disc; a y half-moon's
+  rotation and offset, a vortex's centre, a held value staying put, a top-hat learnt on a held Gaussian beam,
+  and the SLM's balance, each recovered from a simulated scan; a vortex retarder's rotation, retardance and
+  centre with linear and elliptical light, and its physics in `test_excitation.py` (linear light azimuthal or
+  radial as the plate turns, circular light half radial, dark again behind an HWP, linear light four spots
+  there), and circular light's retardance and ellipse through the plate and an HWP.

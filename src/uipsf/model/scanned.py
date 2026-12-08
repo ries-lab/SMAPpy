@@ -101,7 +101,7 @@ class ScannedBeamPSF(VectorPSF):
                                      else grid)
         self.sample_weights = torch.as_tensor(weights, dtype=torch.float64)
         self.amplitudes = torch.sqrt(self.sample_weights).to(device=grid.device, dtype=grid.dtype)[:, None, None]
-        start = {s.name: s.init for s in beam.specs() if s.name.startswith("beam.")}
+        start = {s.name: s.init for s in beam.specs() if s.name.startswith(("beam.", "retarder."))}
         self._set_fields(self._beam_fields(start))
         # The beam's normalisation (`ExcitationBeam`): Σ_aperture |h_x|², not the fields' own energy, so that the
         # weights and the polarisation change the image's height as they change what the emitter absorbs
@@ -119,7 +119,8 @@ class ScannedBeamPSF(VectorPSF):
 
     def _beam_fields(self, p) -> torch.Tensor:
         """[3, P, P]: the polarisation's (E_x, E_y, E_z) per pupil sample, each times √w_d, mirrored (k → −k)."""
-        J = self.beam.jones({k: torch.as_tensor(p[k]) for k in ("beam.angle", "beam.ellipticity") if k in p})
+        J = self.beam.jones({k: torch.as_tensor(p[k]) for k in p
+                             if k in ("beam.angle", "beam.ellipticity") or k.startswith("retarder.")})
         F = (J[0] * self.beam.hx + J[1] * self.beam.hy) * self.amplitudes
         return F.flip(-2, -1)
 
@@ -151,7 +152,7 @@ class ScannedBeamPSF(VectorPSF):
             raise ValueError("a scanned beam does not learn the sample's index yet")
         # from p every time, held or free: a held ellipticity given another value (the other handedness) is
         # honoured, and three [P, P] fields cost nothing beside the DFTs
-        if "beam.angle" in p:
+        if "beam.angle" in p or "retarder.rotation" in p:
             self._set_fields(self._beam_fields(p))
         return self.fields, self._fields_re, self._fields_im, self.weight, self.grid.kz_med
 

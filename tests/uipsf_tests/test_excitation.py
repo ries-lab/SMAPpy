@@ -186,3 +186,94 @@ def test_beam_parameters_are_held_unless_freed_and_refused_where_they_mean_nothi
         BeamSpec(fill=None, free=("centre",))
     with pytest.raises(ValueError):
         BeamSpec(free=("tilt",))
+
+
+# ------------------------------------------------------------------------------------- a vortex retarder
+
+def _through_plate(polarisation, order, rotation_deg, retardance=0.5, centre=(0.0, 0.0), hwp_after=False, **beam):
+    from uipsf.model import RetarderSpec
+    b, p = make_beam(P=64, polarisation=polarisation, fill=None, **beam,
+                     retarder=RetarderSpec(order=order, rotation=math.radians(rotation_deg), retardance=retardance,
+                                           centre=centre, hwp_after=hwp_after))
+    I = b.intensity(p, (41, 41), (20.0, 20.0), [0.0])[0]
+    return b, p, I
+
+
+def test_linear_light_through_an_m1_plate_is_azimuthal_or_radial_as_the_plate_is_turned():
+    """θ = φ/2 + δ: x light comes out at φ + 2δ, radial at δ = 0 and azimuthal at 45°.  Azimuthal is the dark
+    zero of a 2-D donut; radial focuses to a bright E_z on the axis, the brightest point of the focus."""
+    b, p, I = _through_plate("x", 1, 45.0)
+    assert b.azimuthal_share(p) == pytest.approx(1.0, abs=1e-9)
+    assert float(I[20, 20] / I.max()) < 1e-6
+    b, p, I = _through_plate("x", 1, 0.0)
+    assert b.azimuthal_share(p) == pytest.approx(0.0, abs=1e-9)
+    assert float(I[20, 20]) == pytest.approx(float(I.max()))
+
+
+def test_circular_light_through_an_m1_plate_is_half_radial_and_the_plates_rotation_only_a_phase():
+    """e^{iφ}(1, −i) = r̂ − iφ̂: half the light radial, whatever the plate's rotation, so the zero is filled."""
+    b, p, I0 = _through_plate("circular", 1, 0.0)
+    assert b.azimuthal_share(p) == pytest.approx(0.5, abs=1e-6)
+    assert float(I0[20, 20] / I0.max()) > 0.5
+    _, _, I1 = _through_plate("circular", 1, 37.0)
+    assert torch.allclose(I0, I1, rtol=1e-9, atol=1e-12 * float(I0.max()))
+
+
+def test_a_retardance_of_w_is_the_plate_of_1_minus_w_turned_by_90_degrees():
+    """M = cos(Δ/2) − i sin(Δ/2) Q(2θ): Δ → 2π − Δ with θ → θ + 90° is −M, the fast and slow axes swapped."""
+    _, _, I0 = _through_plate("x", 1, 20.0, retardance=0.44)
+    _, _, I1 = _through_plate("x", 1, 110.0, retardance=0.56)
+    assert torch.allclose(I0, I1, rtol=1e-9, atol=1e-12 * float(I0.max()))
+
+
+def test_a_retardance_off_half_a_wave_leaks_light_into_the_zero_and_a_decentred_plate_moves_it():
+    _, _, I = _through_plate("x", 1, 45.0, retardance=0.45)
+    assert float(I[20, 20] / I.max()) > 0.02
+    _, _, I = _through_plate("x", 1, 45.0, centre=(0.1, 0.0))
+    assert float(I[20, 20] / I.max()) > 0.01
+
+
+def test_after_an_m1_plate_and_a_half_wave_plate_the_zero_is_dark_for_any_input_ellipse():
+    """Q(0)·Q(φ + 2δ) = R(−φ − 2δ), a rotator: each circular component a vortex of its own handedness, whose zero
+    stays dark at high NA, so circular light (half radial through the plate alone) and an ellipse alike."""
+    for polarisation, beam in (("circular", {}), ("elliptical", dict(angle=0.3, ellipticity=math.radians(25.0)))):
+        b, p, I = _through_plate(polarisation, 1, 37.0, hwp_after=True, **beam)
+        assert float(I[20, 20] / I.max()) < 1e-6
+        assert b.zero_fill(p) < 1e-6
+    b, p, _ = _through_plate("circular", 1, 37.0)
+    assert b.zero_fill(p) > 0.5
+
+
+def test_linear_light_through_an_m1_plate_and_a_half_wave_plate_focuses_to_four_spots():
+    """The rotator turns linear light into polarisation that turns against the azimuth, not round with it: four
+    spots round a dark zero, on the diagonals with the plate at 45°, on the axes with it at 0°."""
+    def peaks(I):                                    # the brightest along a diagonal and along x
+        k = torch.arange(21)
+        return float(I[20 + k, 20 + k].max()), float(I[20, 20 + k].max())
+    b, p, I = _through_plate("x", 1, 45.0, hwp_after=True)
+    assert float(I[20, 20] / I.max()) < 1e-6
+    diagonal, axis = peaks(I)
+    assert diagonal > 1.5 * axis
+    diagonal, axis = peaks(_through_plate("x", 1, 0.0, hwp_after=True)[2])
+    assert axis > 1.5 * diagonal
+
+
+def test_a_half_wave_plate_at_another_axis_is_the_same_beam_at_another_input_angle_and_plate_rotation():
+    """Q(2c)·M_δ·E(ψ) = Q(0)·M_{δ−2c}·E(ψ − 2c): so the HWP's axis is held along x."""
+    from uipsf.model import RetarderSpec
+    c = math.radians(20.0)
+    b, p = make_beam(P=64, polarisation="elliptical", fill=None, angle=0.4, ellipticity=0.2,
+                     retarder=RetarderSpec(order=1, rotation=math.radians(30.0), retardance=0.45))
+    J = b.jones(p)
+    q = torch.tensor([[math.cos(2 * c), math.sin(2 * c)], [math.sin(2 * c), -math.cos(2 * c)]], dtype=J.dtype)
+    turned = torch.einsum("ij,j...->i...", q, J)
+    b2, p2 = make_beam(P=64, polarisation="elliptical", fill=None, angle=0.4 - 2 * c, ellipticity=0.2,
+                       retarder=RetarderSpec(order=1, rotation=math.radians(30.0) - 2 * c, retardance=0.45,
+                                             hwp_after=True))
+    assert torch.allclose(b2.jones(p2), turned, atol=1e-12)
+
+
+def test_a_retarder_of_another_order_is_refused():
+    from uipsf.model import RetarderSpec
+    with pytest.raises(ValueError, match="order 1 or 2"):
+        RetarderSpec(order=3)

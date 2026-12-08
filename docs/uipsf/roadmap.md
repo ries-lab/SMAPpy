@@ -178,6 +178,12 @@ multi-channel machinery carry over; the forward model and the data's geometry ch
   emission PSF at λ_em through a pinhole (diameter in Airy units, offset learnable), one optical path for both
   wavelengths, fitted by JVPs through the whole model.  For beam characterisation (scanned-psfs.md §9); next
   reading scans with typed settings (C2).
+- **Built (December 2026, C2-C3 on the PhaseFLUX):** one bead scanned in 3-D, `workflows/scan_beads.py` -- the
+  iris and its Fresnel shadow (`model/iris.py`), the SLM pattern, each parameter learnt or held, a Gaussian
+  scan's beam held in the pattern scans' fits, a vortex retarder (a q-plate) in the beam -- and SMAPpy's
+  *Scanned beam calibration* with its window.
+  Next (scanned-psfs.md §8a): the optical path in the microscope database, the report and the log of days,
+  several scans in one fit.
 - **Confocal and ISM:** the focused excitation field (reversed apodisation; the input beam's fill,
   decentration and polarisation; a known phase mask such as a vortex, a top-hat or the SLM pattern; an
   incoherent floor ε), times detection convolved with the pinhole.  For SPAD-array ISM and ISM-FLUX each
