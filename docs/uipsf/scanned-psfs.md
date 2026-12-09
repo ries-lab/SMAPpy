@@ -578,6 +578,35 @@ localisation from raster scans.
    for the report and for discussions, and keeps, with the entry's dated versions, a record of each
    re-alignment.  Worth having only if it does not slow the work: it is the first step because the numbers
    above check it (×4, 0.45 mm per NA, ×83.3, ×25), and the rest does not wait for it.
+   *The PhaseFLUX's path (2026-12-09, with Jonas)*: the lab keeps it in a Google sheet, "Beam Path - Optical
+   Components" (docs.google.com/spreadsheets/d/1K72mXO9I2PiCWsO9Mr2S2Vu95V2Mc1r4JY1Vgz1wLHc), a column per
+   excitation branch (the SLM's, the vortex plate's) and the detection path, elements in order with their
+   numbers.  What it settles: the iris stands **65 mm before the SLM, measured** (45 mm was an estimate, and
+   the fits' default); the SLM branch's iris is motorised, its diameter (1.1-1.2 mm) to be read from the motor and later written
+   into the files, and the bypass (Gaussian) branch has a manual iris of its own, its diameter only estimated --
+   so the bypass Gaussian's NA (~0.95) is its own iris's, not the SLM branch's; the scanner sits in the scan lens's focus, aligned conjugate to the back focal plane (so the beam does not
+   walk across the pupil as it scans, and the fit's one pupil serves every scan position), and the detection pinhole, a wheel of
+   sizes, in the pinhole lens's; the vortex-plate branch has its own manual iris ~20 mm before the plate, no
+   spatial filter, and shares the SLM branch's f250 and f500.  New beside the 2026-12-03 proposal: the
+   **light's source** -- a Toptica iChrome MLE (405-640 nm) through one polarisation-maintaining single-mode
+   fibre for every line, a collimator f 15 mm (NA 0.16), a spatial filter f75 / 30 µm / f150 (the mode
+   cleaner; no other is planned) -- from which the beam's width at the iris, so the fill, can be predicted rather than
+   learnt.  The fibre is Coherent/Nufern's PM-S405-XP+ (by the iChrome MLE's listing): 400-680 nm, core NA 0.11,
+   mode field diameter 3.5 ± 0.5 µm at 405 nm and 7.5 ± 1.0 µm at 630 nm.  The spatial filter images the mode ×5
+   (f75 / f15) onto its 30 µm pinhole: a 17.5 µm spot (1/e² diameter) at 405 nm, ~38 µm at 640 nm.  So it passes
+   99.7 % at 405 nm and, centred, 71 % at 640 nm at the nominal mode (63-82 % over its tolerance; the lab measures
+   ~80 %, a mode near 6.5 µm).  At 640 nm it is a cut more than a filter: it flattens the beam over a 1.1 mm iris
+   to ~94 % at the edge (79 % without the cut; the beam ~3.2 mm wide after the filter), leaves the light flat in
+   phase whatever came before it (0.1 waves RMS each of astigmatism and coma before it leave 1.5 mλ over the iris;
+   a ripple of 0.4 mm period, nothing), and turns pointing drift before it into power, not beam walk.  A pinhole
+   off centre only loses light (the far field of a real field is symmetric), and the f150 1 mm out of
+   collimation is 7 nm of wavefront at the iris's edge (computed 2026-12-09).  Without it -- the
+   vortex-plate branch -- the 640 nm beam is ~2.8 mm and the iris's edge at ~74 %, so there the fill matters;
+   and the **polarisation chain** -- a Glan-Taylor polariser at 45°, EOM 1 at 0°, a half-wave plate
+   before the SLM (which modulates one polarisation only), a quarter-wave plate and EOM 2 at 45° after it --
+   which the path's elements must hold as the model's Jones elements; the dichroic comes after EOM 2, before the
+   scanner, in the collimated beam (so it adds no aberration, only its retardance to the polarisation).  The objective is an Olympus (a 180 mm tube lens: f 1.8 mm, as the fits assume).  The sheet is the
+   information the database entry is filled from; the entry is the record.  What the EOMs do is still to be asked.
 2. **uipsf**: the iris shadow as a component of the excitation beam (an aperture at a distance before a
    pupil plane); the benchmark's fit as `workflows/scan_beads.py` -- photons and bleaching per plane, the
    detector as a disc, the Hessian's errors, the core's tilt, the alignment in µm at any plane the path

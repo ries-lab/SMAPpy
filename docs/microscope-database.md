@@ -911,6 +911,25 @@ entry, so the paths over time are kept with their dates.
 Also the scanner's volts to nm (the PhaseFLUX's 1324 / 1907 nm per V) and the SLM's label device belong to
 the entry, beside the path.
 
+**Refined against the PhaseFLUX's own record (2026-12-09).**  The lab keeps its path as a sheet: elements in
+order with their numbers, a column per branch, and one distance measured where it matters (the iris 65 mm
+before the SLM).  So a path is entered as that table -- positions optional, a distance given only where it
+counts (an aperture before a pupil plane, a relay that is not 4f), rows pasted from such a sheet -- and the
+derived numbers shown beside it as it is typed.  Three things the proposal lacked:
+
+* **the source**: `fibre` (single mode, its mode field diameter per wavelength, polarisation-maintaining or
+  not), `collimator` (f, NA), `pinhole` in a spatial filter -- the beam's 1/e² width at every plane, so the
+  fill at the iris, predicted rather than learnt;
+* **the polarisation**: `polariser` (angle), `waveplate` (retardance, angle), `eom` (axis; its state a
+  device it follows), the SLM's modulated polarisation, a vortex `plate` -- the Jones chain the scanned
+  model takes as its polarisation and retarder;
+* **branches that share elements**: the PhaseFLUX's vortex-plate branch shares the SLM branch's relays; a
+  branch names the elements it shares, and which branch a scan used is a device's state (the bypass mirror,
+  the SLM's label).
+
+The sheet is information to fill the entry from (Jonas, 2026-12-09): **the entry is the record**, the sheet a
+starting point.
+
 ## Next
 
 * Manual elements, when needed (above).
