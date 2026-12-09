@@ -608,7 +608,11 @@ localisation from raster scans.
    pages; the hand-written observations of that script's `observations.json` have no place in it.
 5. **A log per microscope**: each day's numbers -- iris and pattern offsets, step, radius, coma and
    spherical on a fixed disc, the detector's offset -- over time, marked at the entry's versions, so drift
-   shows before a measurement suffers.
+   shows before a measurement suffers.  *Built, light (2026-12-09)*: every fit appends a line to
+   `scanned_beam_log.jsonl` (`scanned_beam.log_fit`) -- date, scan and stack, result file, the key numbers
+   as numbers (`log_numbers`), a 12-character hash of the settings -- in the configuration directory or a
+   shared *log folder*.  No viewer yet; `microscope` and `microscope_version` are written as null until
+   step 1's database entry names them.
 6. **Export**: a model file as the widefield one (`export/model_file.py`) with a modality field, the beam's
    parameters and the path; SimuFLUX reads it later.
 7. **Several scans in one fit**: the objective's phase shared, a term per path (bypass, SLM), as the

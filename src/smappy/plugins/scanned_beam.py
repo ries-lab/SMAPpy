@@ -206,6 +206,9 @@ class ScannedBeamSettings:
     report: bool = param(True, label="report", beside=True,
                          help="a PDF beside the scan, <scan>_beam.pdf: the key numbers, the warnings, the settings "
                               "changed from the defaults and the five figures")
+    log: str = param("", label="log folder", kind="dir", advanced=True,
+                     help="empty: the configuration directory; a shared lab folder instead.  Every fit adds a line "
+                          "to scanned_beam_log.jsonl there")
 
 
 @register("Localize/Scanned beam calibration")
@@ -383,6 +386,10 @@ def fit_one(settings: ScannedBeamSettings, progress=None, cancel=None, report=No
         saved = save_result(settings.path, row, settings, fit.p)
         lines.append(f"saved as {saved.name}")
     done = Fitted(scan.name, str(settings.path), fit, "\n".join(lines), judge(row), saved, settings)
+    try:
+        log_fit(done)
+    except OSError as error:                            # a shared folder away: said, the fit kept
+        done.warnings.append(f"not logged: {error}")
     if settings.report:
         written = write_report([done], report_path(settings.path))
         done.text += f"\nreport: {written.name}"
@@ -787,6 +794,83 @@ def _jsonable(value):
     if isinstance(value, np.ndarray):
         return value.tolist()
     return str(value)
+
+
+# ------------------------------------------------------------------------------------------- the log
+
+#: the log's file name, in *log folder* or the configuration directory
+LOG_NAME = "scanned_beam_log.jsonl"
+
+
+def log_path(settings: "ScannedBeamSettings") -> Path:
+    """Where fits are logged: *log folder*'s ``scanned_beam_log.jsonl``, the configuration directory's when
+    it is empty."""
+    from ..config import config_dir
+    folder = Path(settings.log).expanduser() if settings.log.strip() else config_dir()
+    return folder / LOG_NAME
+
+
+def settings_hash(settings: "ScannedBeamSettings") -> str:
+    """A short hash of what the fit ran with -- every setting but the scan, where it is written and what is
+    written -- so that a log's lines fitted alike group together."""
+    import hashlib
+    values = asdict(settings)
+    for name in ("path", "save", "report", "log"):
+        values.pop(name, None)
+    text = json.dumps(values, sort_keys=True, default=str)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
+
+
+def log_numbers(row: dict) -> Dict[str, object]:
+    """The row's key numbers as numbers, for a log read over months (§8a step 5): what `key_numbers` says,
+    without its words -- the alignment in µm at the back aperture."""
+    from uipsf.workflows.scan_beads import offset, overfilled, pattern_offset, pupil_um
+    um = pupil_um(row)
+    out: Dict[str, object] = {"pattern": row.get("mask", "none"),
+                              "half_deviance_per_position": row["half_deviance"] / max(row["pixels"], 1),
+                              "na": row.get("na"), "bead_xyz_nm": row.get("xyz")}
+    if row.get("iris_centre") is not None and not overfilled(row):
+        out["beam_vs_axis_um"] = [v * um for v, _ in offset(row, "iris_centre")]
+    elif row.get("fill_centre"):
+        out["beam_vs_axis_um"] = [v * um for v, _ in offset(row, "fill_centre")]
+    mask = row.get("mask", "none")
+    if mask == "half-moon":
+        out["pattern_across_line_um"] = pattern_offset(row)[0] * um
+    elif mask != "none" and row.get("iris_centre") is not None:
+        out["pattern_vs_beam_um"] = [v * um for v, _ in offset(row, "m_centre", "iris_centre")]
+    m = row.get("mask_params") or {}
+    for key in ("alpha", "radius", "balance"):
+        if key in m:
+            out[f"pattern_{key}"] = m[key]
+    lit = row.get("lit")
+    if lit:
+        out.update(rms_waves=lit["rms_waves"], strehl=lit["strehl"], zernike_waves=lit["modes_waves"])
+    if (row.get("tilt") or {}).get("data"):
+        out["tilt_nm_per_um"] = row["tilt"]["data"]
+    if row.get("pinhole_offset_nm"):
+        out["detector_offset_nm"] = row["pinhole_offset_nm"]
+    if row.get("retarder"):
+        out["retarder"] = {k: row["retarder"][k] for k in ("order", "rotation_deg", "retardance", "centre")
+                           if k in row["retarder"]}
+    return out
+
+
+def log_fit(fitted: "Fitted") -> Path:
+    """One line appended to the log (`log_path`) for a fit: when, which scan (and stack), where its result
+    went, its key numbers (`log_numbers`) and the settings' hash.  ``microscope`` and its database entry's
+    ``version`` stay None until the optical path (§8a step 1) names them, so lines written now read alike
+    later."""
+    row = fitted.fit.row
+    entry = {"date": row.get("fitted") or datetime.now().isoformat(timespec="seconds"),
+             "scan": str(fitted.path), "stack": row.get("stack"),
+             "result": str(fitted.saved) if fitted.saved is not None else None,
+             "numbers": log_numbers(row), "settings": settings_hash(fitted.settings),
+             "plugin_version": ScannedBeamCalibration.version, "microscope": None, "microscope_version": None}
+    path = log_path(fitted.settings)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(entry, default=_jsonable) + "\n")
+    return path
 
 
 # ------------------------------------------------------------------------------------------- what is said

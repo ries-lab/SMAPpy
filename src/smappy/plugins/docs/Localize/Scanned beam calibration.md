@@ -1,6 +1,6 @@
 ---
 version: "1"
-covers: [uipsf.workflows.scan_beads.fit_scan, uipsf.workflows.scan_beads.fit_best, uipsf.workflows.scan_beads.build, uipsf.workflows.scan_beads.tilt, uipsf.workflows.scan_beads.lit_disc, uipsf.workflows.scan_beads.correlations, uipsf.workflows.scan_beads.simulate_scan, uipsf.model.iris.FresnelIris, uipsf.model.iris.IrisPupil, uipsf.diagnostics.scan_figures.draw_alignment, smappy.calibrate.scanned.read_scan, smappy.calibrate.scanned.pattern_of, smappy.plugins.scanned_beam.scan_options, smappy.plugins.scanned_beam.key_numbers, smappy.plugins.scanned_beam.judge, smappy.plugins.scanned_beam.fit_one, smappy.plugins.scanned_beam.save_result, smappy.plugins.scanned_beam.write_report, smappy.plugins.scanned_beam.changed_settings, uipsf.workflows.scan_beads.beam_of, uipsf.workflows.scan_beads.fixed_coordinates, uipsf.workflows.scan_beads.pattern_offset, smappy.calibrate.scanned.pattern_rotation, uipsf.model.excitation.ExcitationBeam.retarded, uipsf.model.excitation.ExcitationBeam.azimuthal_share, uipsf.model.excitation.ExcitationBeam.zero_fill, uipsf.workflows.scan_beads.retarder_row, uipsf.workflows.scan_beads.canonical_ellipse, uipsf.workflows.scan_beads.handedness_starts]
+covers: [uipsf.workflows.scan_beads.fit_scan, uipsf.workflows.scan_beads.fit_best, uipsf.workflows.scan_beads.build, uipsf.workflows.scan_beads.tilt, uipsf.workflows.scan_beads.lit_disc, uipsf.workflows.scan_beads.correlations, uipsf.workflows.scan_beads.simulate_scan, uipsf.model.iris.FresnelIris, uipsf.model.iris.IrisPupil, uipsf.diagnostics.scan_figures.draw_alignment, smappy.calibrate.scanned.read_scan, smappy.calibrate.scanned.pattern_of, smappy.plugins.scanned_beam.scan_options, smappy.plugins.scanned_beam.key_numbers, smappy.plugins.scanned_beam.judge, smappy.plugins.scanned_beam.fit_one, smappy.plugins.scanned_beam.save_result, smappy.plugins.scanned_beam.write_report, smappy.plugins.scanned_beam.changed_settings, smappy.plugins.scanned_beam.log_fit, smappy.plugins.scanned_beam.log_numbers, uipsf.workflows.scan_beads.beam_of, uipsf.workflows.scan_beads.fixed_coordinates, uipsf.workflows.scan_beads.pattern_offset, smappy.calibrate.scanned.pattern_rotation, uipsf.model.excitation.ExcitationBeam.retarded, uipsf.model.excitation.ExcitationBeam.azimuthal_share, uipsf.model.excitation.ExcitationBeam.zero_fill, uipsf.workflows.scan_beads.retarder_row, uipsf.workflows.scan_beads.canonical_ellipse, uipsf.workflows.scan_beads.handedness_starts]
 ---
 
 ## What it does
@@ -410,6 +410,12 @@ default.  Untick it in a batch over many scans when only the numbers are
 wanted; the window's *Save report...* writes one later from the saved
 results.
 
+### log
+A folder on a shared lab drive gathers everyone's fits of one microscope
+in one file.  Each line is written whole at the end of a fit, so two
+people fitting at once do not mix their lines.  When the folder cannot be
+reached, the fit is kept and a warning says it was not logged.
+
 ### fit.background
 Look at the planes of a first fit: horizontal stripes or a background that
 changes between planes want one per scan line.  Without it such a scan fails
@@ -426,6 +432,14 @@ settings changed from the defaults (by their labels here; the rest are the
 PhaseFLUX's defaults), then the five figures, drawn as the window draws
 them.  The window's *Save report...* puts several fits in one PDF, their
 comparison table first.
+
+Every fit also adds one line to a log, `scanned_beam_log.jsonl`, in the
+configuration directory or in *log folder*: when, which scan, where its
+result went, its key numbers as numbers (the alignment in µm at the back
+aperture, the NA, the pattern's step and radius, the aberrations, the tilt)
+and a short hash of the settings, so that fits made alike are grouped.  Read
+over weeks, it shows a beam that drifts before a measurement suffers.  There
+is no viewer yet; any program that reads JSON lines reads it.
 
 * **½ deviance per scan position**: 0.7-1 is the noise; 1-4 is a good fit of
   a bright scan; tens mean the fit failed (a warning says so) -- look at the

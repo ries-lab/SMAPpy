@@ -153,6 +153,33 @@ def test_the_report_names_the_settings_changed_from_the_defaults_by_their_labels
                                    ("pattern › phase step (π)", "1.0")]
 
 
+def test_the_log_goes_to_the_configuration_directory_or_the_folder_given_and_hashes_only_the_fit(tmp_path):
+    from smappy.config import config_dir
+    from smappy.plugins.scanned_beam import log_path, settings_hash
+    s = ScannedBeamSettings(path="a.tif")
+    assert log_path(s) == config_dir() / "scanned_beam_log.jsonl"
+    s.log = str(tmp_path / "lab")
+    assert log_path(s) == tmp_path / "lab" / "scanned_beam_log.jsonl"
+    other = ScannedBeamSettings(path="b.tif", save=False, report=False)
+    assert settings_hash(s) == settings_hash(other) and len(settings_hash(s)) == 12
+    other.objective.bead_nm = 80.0
+    assert settings_hash(other) != settings_hash(s)
+
+
+@pytest.mark.slow
+def test_every_fit_appends_one_line_to_the_log(tmp_path):
+    pytest.importorskip("torch")
+    from smappy.plugins.scanned_beam import fit_one
+    path = _simulated_tophat(tmp_path)
+    s = _quick(path)
+    s.save, s.report, s.log = False, False, str(tmp_path / "lab")
+    fit_one(s)
+    fit_one(s)
+    lines = [json.loads(x) for x in (tmp_path / "lab" / "scanned_beam_log.jsonl").read_text().splitlines()]
+    assert len(lines) == 2 and lines[0]["settings"] == lines[1]["settings"] and lines[0]["result"] is None
+    assert lines[0]["microscope"] is None and "beam_vs_axis_um" in lines[0]["numbers"]
+
+
 def _pdf_pages(path) -> int:
     """A PDF's page count, without a PDF library: matplotlib writes one page object per page."""
     import re
@@ -188,6 +215,11 @@ def test_a_scan_is_fitted_saved_and_drawn_again_from_its_file(tmp_path):
     assert row["mask_params"]["centre"] == pytest.approx([0.05, 0.0], abs=0.01)
     assert done.saved == tmp_path / "tophat_beam.json" and "top-hat radius" in done.text
     assert _pdf_pages(tmp_path / "tophat_beam.pdf") == 6           # the text and the five figures
+    from smappy.config import config_dir
+    lines = (config_dir() / "scanned_beam_log.jsonl").read_text().splitlines()
+    logged = json.loads(lines[-1])
+    assert logged["scan"] == str(path) and logged["result"] == str(done.saved)
+    assert logged["numbers"]["na"] == pytest.approx(row["na"]) and logged["numbers"]["pattern_radius"] > 0
     again = open_saved(done.saved)
     assert np.allclose(again.fit.mu, done.fit.mu, rtol=1e-6)
     assert again.fit.row["na"] == row["na"]
