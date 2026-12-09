@@ -507,7 +507,7 @@ Module by module, as a sketch for discussion:
 ### What was measured
 
 The lab's custom PhaseFLUX confocal, which records no optics in its files (Micro-Manager TIFFs: the scan step
-as galvo volts, `Confocal-StepX/Y`, times 1324 / 1907 nm per V; each plane's stage `z_pos`; the SLM's label,
+as the xy piezo scanner's volts, `Confocal-StepX/Y`, times 1324 / 1907 nm per V; each plane's stage `z_pos`; the SLM's label,
 `KopinSLM-Label`).  Excitation 640 nm: laser - iris Ø 1.1 mm - SLM - f250 - f500 - scanner - scan lens f100 -
 tube lens f200 - objective f1.8, NA 1.45 oil.  Detection: objective - tube lens - scan lens - scanner,
 dichroic - f75 - pinhole (Ø 2 mm, open) - f100 - f30 - APD Ø 180 µm.  So SLM to back aperture ×4 (1 NA unit
@@ -584,7 +584,7 @@ localisation from raster scans.
    numbers.  What it settles: the iris stands **65 mm before the SLM, measured** (45 mm was an estimate, and
    the fits' default); the SLM branch's iris is motorised, its diameter (1.1-1.2 mm) to be read from the motor and later written
    into the files, and the bypass (Gaussian) branch has a manual iris of its own, its diameter only estimated --
-   so the bypass Gaussian's NA (~0.95) is its own iris's, not the SLM branch's; the scanner sits in the scan lens's focus, aligned conjugate to the back focal plane (so the beam does not
+   so the bypass Gaussian's NA (~0.95) is its own iris's, not the SLM branch's; the scanner, an xy piezo scanner (not galvos), sits in the scan lens's focus, aligned conjugate to the back focal plane (so the beam does not
    walk across the pupil as it scans, and the fit's one pupil serves every scan position), and the detection pinhole, a wheel of
    sizes, in the pinhole lens's; the vortex-plate branch has its own manual iris ~20 mm before the plate, no
    spatial filter, and shares the SLM branch's f250 and f500.  New beside the 2026-12-03 proposal: the

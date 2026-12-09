@@ -63,7 +63,7 @@ for every line (Coherent PM-S405-XP+: mode field 3.5 µm at 405 nm, 7.5 µm at 6
 spatial filter (the mode cleaner) f75, 30 µm pinhole, f150 (×2; ~80 % passed at 640 nm, where the pinhole cuts the
 ~38 µm spot and flattens the beam over the iris) - motorised iris Ø ~1.1-1.2 mm
 (approximate; the motor's reading, not yet in the files) **65 mm before the SLM (measured; 45 mm was an estimate)**
-in the collimated beam - SLM (Kopin LCoS) - f250 - f500 - quarter-wave plate - EOM 2 (45°) - dichroic (in the collimated beam) - scanner (galvos, in
+in the collimated beam - SLM (Kopin LCoS) - f250 - f500 - quarter-wave plate - EOM 2 (45°) - dichroic (in the collimated beam) - scanner (an xy piezo scanner, not galvos, in
 the scan lens's focus, aligned conjugate to the back focal plane so the scan does not vignette) - scan lens f100 - tube lens f200 - objective (Olympus, f1.8, NA 1.45 oil).  A mirror can bypass the SLM
 (a Gaussian beam) through a manual iris of its own, its diameter only estimated (so its NA, ~0.95, is not the
 SLM branch's); **its position is in no file** -- the SLM's label stays at the last pattern -- so take it from
