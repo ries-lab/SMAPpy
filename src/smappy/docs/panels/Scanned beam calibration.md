@@ -89,7 +89,8 @@ How far the focus moves sideways with z, in the data and in the model, and
 the fit's deviance per plane.
 
 ### Pupil
-The excitation pupil as the beam sees it, and the aberration over the lit
+The excitation pupil's magnitude (the iris, the fill, γ) and its phase,
+the SLM pattern shown in the phase only; then the aberration over the lit
 disc with its Zernike modes.
 
 ### Alignment

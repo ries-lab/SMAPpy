@@ -489,8 +489,14 @@ refractive indices, and the intensity around the focus on a 3-D grid.
 
 The figures: *planes* (data, model and residual, every few planes),
 *sections* (xz and yz through the bead), *tilt* (as above, with the deviance
-per plane), *pupil* (the excitation pupil's magnitude and phase, the
+per plane), *pupil* (the excitation pupil's magnitude -- the iris, the fill
+and γ, without the SLM pattern -- and its phase with the pattern, the
 aberration over the lit disc and its Zernikes), *alignment* (as above).
+The pattern is left out of the magnitude because a pupil pixel its sharp
+step crosses holds the step's mean over the pixel, near 0 where the step
+halves it: that is what keeps the donut's zero as dark on the fit's grid as
+on a fine one, not light the beam loses, and drawn as a magnitude it looked
+like a dark ring.
 Residuals that repeat across planes are something the model misses; stripes
 along lines are background.
 

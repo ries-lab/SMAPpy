@@ -111,18 +111,25 @@ def draw_tilt(figure, fit: ScanFit, deviance: bool = True) -> None:
 
 
 def draw_pupil(figure, fit: ScanFit) -> None:
-    """The excitation pupil's magnitude and phase as the beam sees them (shadow and mask included), and the
-    aberration over the lit disc without the shadow's phase, with its Zernikes."""
+    """The excitation pupil's magnitude without the mask, its phase with it (shadow included), and the
+    aberration over the lit disc without the shadow's phase, with its Zernikes.
+
+    The magnitude leaves the mask out because the mask's magnitude is not the beam's: a pupil pixel its step
+    crosses holds the mean of exp(iαΦ) over the pixel (`model.mask`, ``supersample``), near 0 where the step
+    halves it -- the exact integral of a sharp step over the pixel, which keeps a donut's zero as dark as a fine
+    grid's, but drawn as a magnitude it read as a dark ring of light lost (2026-12-09, Jonas).  The phase shows
+    the mask; its step pixels, real, read as 0 or π."""
     from matplotlib.ticker import MaxNLocator
     psf, p = fit.psf, fit.p
+    beam = psf.beam
     with torch.no_grad():
-        field = psf.beam.objective(p) * psf.beam.amplitude(p)
-    field = field.numpy()
-    mag = np.abs(field)
+        field = (beam.objective(p) * beam.amplitude(p)).numpy()
+        magnitude, _ = beam.pupil(p)                 # the iris (its shadow), γ: no mask
+        mag = (magnitude * beam.amplitude(p)).abs().numpy()
     lit_shown = "iris.na" in p
     axes = figure.subplots(1, 4 if lit_shown else 2)
     im = axes[0].imshow(mag / mag.max(), cmap="gray")
-    axes[0].set_title("excitation pupil magnitude:\niris × fill × γ (× mask)", fontsize=9)
+    axes[0].set_title("excitation pupil magnitude:\niris × fill × γ", fontsize=9)
     figure.colorbar(im, ax=axes[0])
     lit_any = mag > 0.05 * mag.max()
     im = axes[1].imshow(np.where(lit_any, np.angle(field), np.nan), cmap="twilight", vmin=-np.pi, vmax=np.pi)
