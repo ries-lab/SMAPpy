@@ -1,6 +1,6 @@
 ---
 version: "1"
-covers: [uipsf.workflows.scan_beads.fit_scan, uipsf.workflows.scan_beads.fit_best, uipsf.workflows.scan_beads.build, uipsf.workflows.scan_beads.tilt, uipsf.workflows.scan_beads.lit_disc, uipsf.workflows.scan_beads.correlations, uipsf.workflows.scan_beads.simulate_scan, uipsf.model.iris.FresnelIris, uipsf.model.iris.IrisPupil, uipsf.diagnostics.scan_figures.draw_alignment, smappy.calibrate.scanned.read_scan, smappy.calibrate.scanned.pattern_of, smappy.plugins.scanned_beam.scan_options, smappy.plugins.scanned_beam.key_numbers, smappy.plugins.scanned_beam.judge, smappy.plugins.scanned_beam.fit_one, smappy.plugins.scanned_beam.save_result, uipsf.workflows.scan_beads.beam_of, uipsf.workflows.scan_beads.fixed_coordinates, uipsf.workflows.scan_beads.pattern_offset, smappy.calibrate.scanned.pattern_rotation, uipsf.model.excitation.ExcitationBeam.retarded, uipsf.model.excitation.ExcitationBeam.azimuthal_share, uipsf.model.excitation.ExcitationBeam.zero_fill, uipsf.workflows.scan_beads.retarder_row, uipsf.workflows.scan_beads.canonical_ellipse, uipsf.workflows.scan_beads.handedness_starts]
+covers: [uipsf.workflows.scan_beads.fit_scan, uipsf.workflows.scan_beads.fit_best, uipsf.workflows.scan_beads.build, uipsf.workflows.scan_beads.tilt, uipsf.workflows.scan_beads.lit_disc, uipsf.workflows.scan_beads.correlations, uipsf.workflows.scan_beads.simulate_scan, uipsf.model.iris.FresnelIris, uipsf.model.iris.IrisPupil, uipsf.diagnostics.scan_figures.draw_alignment, smappy.calibrate.scanned.read_scan, smappy.calibrate.scanned.pattern_of, smappy.plugins.scanned_beam.scan_options, smappy.plugins.scanned_beam.key_numbers, smappy.plugins.scanned_beam.judge, smappy.plugins.scanned_beam.fit_one, smappy.plugins.scanned_beam.save_result, smappy.plugins.scanned_beam.write_report, smappy.plugins.scanned_beam.changed_settings, uipsf.workflows.scan_beads.beam_of, uipsf.workflows.scan_beads.fixed_coordinates, uipsf.workflows.scan_beads.pattern_offset, smappy.calibrate.scanned.pattern_rotation, uipsf.model.excitation.ExcitationBeam.retarded, uipsf.model.excitation.ExcitationBeam.azimuthal_share, uipsf.model.excitation.ExcitationBeam.zero_fill, uipsf.workflows.scan_beads.retarder_row, uipsf.workflows.scan_beads.canonical_ellipse, uipsf.workflows.scan_beads.handedness_starts]
 ---
 
 ## What it does
@@ -404,6 +404,12 @@ A pinhole smaller than the detector's image is the one that counts: the
 PhaseFLUX's 200 µm pinhole at ×83.3 (2.4 µm in the sample) is smaller than
 its APD at ×25 (3.6 µm effective).
 
+### report
+A report takes a few seconds beside a fit of minutes, so it is on by
+default.  Untick it in a batch over many scans when only the numbers are
+wanted; the window's *Save report...* writes one later from the saved
+results.
+
 ### fit.background
 Look at the planes of a first fit: horizontal stripes or a background that
 changes between planes want one per scan line.  Without it such a scan fails
@@ -413,7 +419,13 @@ silently: the bead runs off in z and the photons jump.
 
 The text gives the essentials; the result's numbers (`data`) hold all of
 them, and with *save the result* they are written as `<scan>_beam.json` beside
-the scan.
+the scan.  With *report* ticked, every fit -- from the window, a chain or a
+script -- also writes `<scan>_beam.pdf` beside it: a page with the scan's
+name, when it was fitted, the key numbers below, the warnings and the
+settings changed from the defaults (by their labels here; the rest are the
+PhaseFLUX's defaults), then the five figures, drawn as the window draws
+them.  The window's *Save report...* puts several fits in one PDF, their
+comparison table first.
 
 * **½ deviance per scan position**: 0.7-1 is the noise; 1-4 is a good fit of
   a bright scan; tens mean the fit failed (a warning says so) -- look at the

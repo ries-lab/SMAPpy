@@ -29,15 +29,17 @@ azimuthal -- circular light through an m = 1 plate is half radial, its zero fill
 *linear in* (nothing after the plate) or *circular in, HWP after* (`ScanOptions.retarder_hwp`): the HWP makes the
 zero dark for any input ellipse, but linear light four spots; a polarizer after the plate leaves linear light two
 lobes.  The result's `zero_fill` is the fitted beam's zero over its peak.  Without the window --
-`run_plugin`, a chain, a batch -- the plugin fits the one scan in *bead scan*.  The PDF reports below are
-still the scripts'.
+`run_plugin`, a chain, a batch -- the plugin fits the one scan in *bead scan*.  **The PDF report is the
+plugin's**: with *report* on (the default) every fit writes `<scan>_beam.pdf` beside its `_beam.json`, and the
+window's *Save report...* writes one PDF of the selected rows (results reopened with *Open result...* too), the
+comparison table first.  Without the window: `scanned_beam.write_report([open_saved(p) for p in results], out)`.
 
 ## The scripts (`benchmarks/uipsf/real/`)
 
 | script | does |
 | --- | --- |
 | `confocal_gauss_stack.py` | the fit: one stack, one result line (JSON) to `--out`, figures and the parameters (`<tag>_params.pt`) to `--figures` |
-| `confocal_report.py REPORT_DIR` | one PDF per entry of `REPORT_DIR/observations.json`, from `fits.jsonl` and `figures/` |
+| `confocal_report.py REPORT_DIR` | superseded by the plugin's report (above); kept for the old reports with hand-written observations |
 | `confocal_aberrations.py REPORT_DIR PSF_DIR` | every fit's phase on common pupil discs (`SCANS` lists the scans), `aberrations.json` and a figure |
 | `tophat_iris_study.py` | simulation: the top-hat's zero against the iris's distance from the SLM |
 | `confocal_beam_path.py OUT.png` | the unfolded beam path with its magnifications |
@@ -156,14 +158,15 @@ misses; stripes along lines are background.
 
 ## The report
 
-`REPORT_DIR` (e.g. `reports/scanned_psf_2026-12/`, not in git) holds `fits.jsonl`, `figures/` and
-`observations.json`: per tag `file` (the TIFF's name, matching the result line), `title`, `about` (one line:
-planes, pattern, wavelength, pinhole, iris, date), 4-5 `observations` (short; numbers from the fit, each
-claim checked against the result line), `model` (one line), `figures` captions for `planes`, `tilt`,
-`pupil`.  Copy an existing entry's captions.  `python3 benchmarks/uipsf/real/confocal_report.py REPORT_DIR`
-writes `<tag>.pdf` for every entry: page 1 summary and key numbers, the pupil map (µm at the back aperture and
-the SLM), planes with side views, tilt, pupil.  Render a page or two to PNG (`fitz`, 60-70 dpi) and look
-before sending.  Keep it concise: the essentials, not every parameter.
+Fit the scans in the window (or `fit_one` with *report* on): each fit's `<scan>_beam.pdf` holds its name, date,
+key numbers, warnings, the settings changed from the defaults and the five figures.  For a day's scans, select
+their rows and press *Save report...* (or call `scanned_beam.write_report`): one PDF, the comparison table
+first.  Render a page or two to PNG (`fitz`, 60-70 dpi) and look before sending.  What a scan says beyond the
+numbers -- the observations the old reports had -- goes into the message that sends it, or into §8a when it
+changes what is known.
+
+The old reports (`REPORT_DIR` with `fits.jsonl`, `figures/` and a hand-written `observations.json`) are
+`benchmarks/uipsf/real/confocal_report.py`'s; use it only to rebuild one of those.
 
 ## What is known (2026-12-03)
 

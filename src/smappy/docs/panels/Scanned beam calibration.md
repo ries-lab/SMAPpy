@@ -2,7 +2,7 @@
 title: Scanned beam calibration
 summary: Fits a scanning microscope's bead scans -- a Gaussian beam's, a top-hat's, a half-moon's, a vortex's -- with a model of its excitation beam, one after another on Fit, and sets their numbers side by side -- the NA, where the beam enters the objective, where the SLM pattern sits, the aberrations.
 widget: smappy.calibrate.scanned_window.ScannedBeamWindow
-covers: [smappy.calibrate.scanned_window.ScannedBeamWindow, smappy.calibrate.scanned_window.table_row, smappy.plugins.scanned_beam.fit_one, smappy.plugins.scanned_beam.open_saved, smappy.plugins.scanned_beam.save_result, uipsf.workflows.scan_beads.beam_of, uipsf.workflows.scan_beads.model_for, smappy.calibrate.stack_browser.StackBrowser, smappy.calibrate.stack_view.StackViewer]
+covers: [smappy.calibrate.scanned_window.ScannedBeamWindow, smappy.plugins.scanned_beam.table_row, smappy.plugins.scanned_beam.write_report, smappy.plugins.scanned_beam.fit_one, smappy.plugins.scanned_beam.open_saved, smappy.plugins.scanned_beam.save_result, uipsf.workflows.scan_beads.beam_of, uipsf.workflows.scan_beads.model_for, smappy.calibrate.stack_browser.StackBrowser, smappy.calibrate.stack_view.StackViewer]
 ---
 
 ## What it does
@@ -61,7 +61,8 @@ learnt; with a value typed in, the fit holds them at it.
 ### Fit
 Fits the selected scans one after another (all of them when none is
 selected), each shown as soon as it is done, with the time left.  With *save
-the result* on, each fit is written as `<scan>_beam.json` beside its scan.
+the result* on, each fit is written as `<scan>_beam.json` beside its scan,
+and with *report* on its PDF report as `<scan>_beam.pdf`.
 
 ### Stop
 Stops after the current step.  The scans already fitted are kept.
@@ -108,3 +109,11 @@ fitting another day's Gaussian scan.
 A saved `_beam.json` drawn again with its scan, without fitting: last week's
 fits beside today's.  The scan must be where it was fitted or beside the
 result.
+
+### Save report...
+One PDF of the fits selected in the table (all of them when none is
+selected; Shift- or Ctrl-click selects several): the comparison table first,
+the table under the pages as it is, then each scan's page -- its name, when
+it was fitted, the key numbers, the warnings, the settings changed from the
+defaults -- and its five figures.  Results opened with *Open result...* go in
+as fitted ones do: a week's scans in one report.

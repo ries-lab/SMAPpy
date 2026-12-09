@@ -144,6 +144,21 @@ def test_a_filled_zero_behind_a_half_wave_plate_is_warned_about_and_azimuthal_li
     assert judge(row) == []
 
 
+def test_the_report_names_the_settings_changed_from_the_defaults_by_their_labels():
+    from smappy.plugins.scanned_beam import changed_settings
+    s = ScannedBeamSettings(path="elsewhere.tif", save=False)
+    assert changed_settings(s) == []
+    s.objective.bead_nm, s.mask.step, s.excitation_nm = 80.0, 1.0, 561.0
+    assert changed_settings(s) == [("excitation (nm)", "561.0"), ("objective › bead diameter (nm)", "80.0"),
+                                   ("pattern › phase step (π)", "1.0")]
+
+
+def _pdf_pages(path) -> int:
+    """A PDF's page count, without a PDF library: matplotlib writes one page object per page."""
+    import re
+    return len(re.findall(rb"/Type\s*/Page\b", path.read_bytes()))
+
+
 def _simulated_tophat(tmp_path):
     from uipsf.workflows.scan_beads import ScanOptions, simulate_scan
     options = ScanOptions(grid=32, apd_um=0.0, iris_z_mm=0.0, mask="top-hat")
@@ -172,9 +187,25 @@ def test_a_scan_is_fitted_saved_and_drawn_again_from_its_file(tmp_path):
     assert row["mask_params"]["radius"] == pytest.approx(0.7, abs=0.01)
     assert row["mask_params"]["centre"] == pytest.approx([0.05, 0.0], abs=0.01)
     assert done.saved == tmp_path / "tophat_beam.json" and "top-hat radius" in done.text
+    assert _pdf_pages(tmp_path / "tophat_beam.pdf") == 6           # the text and the five figures
     again = open_saved(done.saved)
     assert np.allclose(again.fit.mu, done.fit.mu, rtol=1e-6)
     assert again.fit.row["na"] == row["na"]
+
+
+@pytest.mark.slow
+def test_a_report_of_saved_results_has_the_comparison_then_each_scans_pages(tmp_path):
+    pytest.importorskip("torch")
+    from smappy.plugins.scanned_beam import fit_one, open_saved, write_report
+    path = _simulated_tophat(tmp_path)
+    s = _quick(path)
+    s.report = False
+    done = fit_one(s)
+    assert not (tmp_path / "tophat_beam.pdf").exists()
+    again = open_saved(done.saved)
+    assert again.fit.row["fitted"] == done.fit.row["fitted"]
+    report = write_report([done, again], tmp_path / "both.pdf")
+    assert _pdf_pages(report) == 1 + 2 * 6
 
 
 @pytest.mark.slow
@@ -196,6 +227,8 @@ def test_the_window_fits_on_fit_and_holds_a_fits_beam_in_the_others(app, tmp_pat
         assert "top-hat radius" in window.numbers.toPlainText()
         window.hold_beam()
         assert window.form.value().beam.beam_from == str(tmp_path / "tophat_beam.json")
+        assert window.save_report(str(tmp_path / "report.pdf")) == tmp_path / "report.pdf"
+        assert _pdf_pages(tmp_path / "report.pdf") == 6
     finally:
         if window._thread is not None:
             window._thread.quit()

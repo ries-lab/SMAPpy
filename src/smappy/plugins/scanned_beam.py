@@ -17,6 +17,7 @@ from __future__ import annotations
 import dataclasses
 import json
 from dataclasses import asdict, dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
@@ -202,6 +203,9 @@ class ScannedBeamSettings:
     save: bool = param(True, label="save the result",
                        help="the numbers as <scan>_beam.json beside the scan, for comparing days and to take its "
                             "beam into another scan's fit (beam from)")
+    report: bool = param(True, label="report", beside=True,
+                         help="a PDF beside the scan, <scan>_beam.pdf: the key numbers, the warnings, the settings "
+                              "changed from the defaults and the five figures")
 
 
 @register("Localize/Scanned beam calibration")
@@ -370,6 +374,7 @@ def fit_one(settings: ScannedBeamSettings, progress=None, cancel=None, report=No
     fit = fit_best(ScanData(scan.stack, scan.step_nm, scan.z_nm, scan.slm, scan.name), options, progress, cancel)
     row = fit.row
     row["step_from"], row["z_from"] = scan.step_from, scan.z_from
+    row["fitted"] = datetime.now().isoformat(timespec="seconds")
     if settings.beam.beam_from:
         row["beam_from"] = Path(settings.beam.beam_from).name
     lines = [f"{what}: {value}" for what, value in key_numbers(row)]
@@ -377,7 +382,11 @@ def fit_one(settings: ScannedBeamSettings, progress=None, cancel=None, report=No
     if settings.save:
         saved = save_result(settings.path, row, settings, fit.p)
         lines.append(f"saved as {saved.name}")
-    return Fitted(scan.name, str(settings.path), fit, "\n".join(lines), judge(row), saved, settings)
+    done = Fitted(scan.name, str(settings.path), fit, "\n".join(lines), judge(row), saved, settings)
+    if settings.report:
+        written = write_report([done], report_path(settings.path))
+        done.text += f"\nreport: {written.name}"
+    return done
 
 
 def open_saved(path, scan_path=None) -> Fitted:
@@ -421,12 +430,21 @@ _SIZES = {"planes": (14, 4.6), "sections": (15, 3.4), "tilt": (12, 6.4), "pupil"
 OVERFILLED_NA = 1.455 / 1.45
 
 
+def _draw(name: str):
+    def draw(figure, fit):
+        from uipsf.diagnostics import scan_figures as sf
+        if name == "alignment":
+            return sf.draw_alignment(figure, fit.row)
+        return getattr(sf, f"draw_{name}")(figure, fit)
+    return draw
+
+
+#: each figure's drawing, ``draw(figure, fit)``: the plugin's result, the window's pages and the report
+_DRAW = {name: _draw(name) for name in FIGURES}
+
+
 def _plot(fit, name: str) -> Plot:
-    from uipsf.diagnostics import scan_figures as sf
-    draw = {"planes": lambda f: sf.draw_planes(f, fit), "sections": lambda f: sf.draw_sections(f, fit),
-            "tilt": lambda f: sf.draw_tilt(f, fit), "pupil": lambda f: sf.draw_pupil(f, fit),
-            "alignment": lambda f: sf.draw_alignment(f, fit.row)}[name]
-    return Plot(draw, panels=2, size=_SIZES[name])
+    return Plot(lambda f: _DRAW[name](f, fit), panels=2, size=_SIZES[name])
 
 
 def _na_start(pattern: str, beam: BeamPart) -> float:
@@ -557,6 +575,210 @@ def save_result(path, row: dict, settings, parameters: Optional[dict] = None) ->
         entry["parameters"] = {k: v.detach().cpu().numpy().tolist() for k, v in parameters.items()}
     where.write_text(json.dumps(entry, indent=1, default=_jsonable), encoding="utf-8")
     return where
+
+
+def report_path(path) -> Path:
+    """Where a scan's report is written: ``<scan>_beam.pdf`` beside it."""
+    return Path(path).with_name(Path(path).stem + "_beam.pdf")
+
+
+# ------------------------------------------------------------------------------------------- the report
+
+#: the comparison table's columns: the window's results table and the report's first page
+COLUMNS = ("scan", "pattern", "½ dev / position", "NA", "beam vs axis, µm", "pattern vs beam, µm", "step, π",
+           "Strehl", "tilt x / y, nm/µm", "seconds")
+#: A4, portrait, in inches: the text pages
+_A4 = (8.27, 11.69)
+
+
+def table_row(fitted) -> list:
+    """A fitted scan's numbers for the comparison table (`COLUMNS`), in the microscope's units."""
+    from uipsf.workflows.scan_beads import offset, overfilled, pattern_offset, pupil_um
+    row = fitted.fit.row
+    um, mask = pupil_um(row), row.get("mask", "none")
+    beam = pattern = step = ""
+    if row.get("iris_centre") is not None and not overfilled(row):
+        beam = ", ".join(f"{v * um:+.0f}" for v, _ in offset(row, "iris_centre"))
+    elif row.get("fill_centre"):
+        beam = ", ".join(f"{v * um:+.0f}" for v, _ in offset(row, "fill_centre"))
+    if mask == "half-moon":
+        pattern = f"{pattern_offset(row)[0] * um:+.0f} across"
+    elif mask != "none" and row.get("iris_centre") is not None:
+        pattern = ", ".join(f"{v * um:+.0f}" for v, _ in offset(row, "m_centre", "iris_centre"))
+    if mask != "none":
+        step = f"{row['mask_params'].get('alpha', float('nan')):.3f}"
+    tilt = (row.get("tilt") or {}).get("data")
+    lit = row.get("lit") or {}
+    return [fitted.name, mask, f"{row['half_deviance'] / max(row['pixels'], 1):.2f}", f"{row['na']:.3f}", beam,
+            pattern, step, f"{lit['strehl']:.2f}" if lit else "",
+            f"{tilt[0]:+.0f} / {tilt[1]:+.0f}" if tilt else "", f"{row.get('seconds', '')}"]
+
+
+def changed_settings(settings: ScannedBeamSettings) -> List[Tuple[str, str]]:
+    """(name, value) of every setting that differs from the plugin's defaults, by its dotted name: what the
+    report says the fit ran with, the rest being the defaults (the PhaseFLUX's)."""
+    from ..presets import flatten
+    now, default = flatten(asdict(settings)), flatten(asdict(ScannedBeamSettings()))
+    labels = _labels(ScannedBeamSettings)
+    skip = {"path", "save", "report"}
+    return [(labels.get(k, k), "empty: learnt" if v is None else str(v)) for k, v in now.items()
+            if k not in skip and v != default.get(k)]
+
+
+def _labels(cls, prefix: str = "", title: str = "") -> Dict[str, str]:
+    """Every field's dotted name -> its label as the form shows it, under its part's: "objective › NA"."""
+    from ..params import _META
+    out = {}
+    for f in dataclasses.fields(cls):
+        info = f.metadata.get(_META)
+        label = (info.label if info is not None and info.label else f.name)
+        if isinstance(f.default_factory, type) and dataclasses.is_dataclass(f.default_factory):
+            out.update(_labels(f.default_factory, f"{prefix}{f.name}.", f"{title}{label} › "))
+        else:
+            unit = f" ({info.unit})" if info is not None and info.unit else ""
+            out[prefix + f.name] = f"{title}{label}{unit}"
+    return out
+
+
+def fitted_when(fitted) -> str:
+    """When a fit was made: its row's date, a saved result's file time for one fitted before rows kept it."""
+    when = fitted.fit.row.get("fitted")
+    if when:
+        return when.replace("T", " ")
+    if fitted.saved is not None and Path(fitted.saved).exists():
+        return datetime.fromtimestamp(Path(fitted.saved).stat().st_mtime).isoformat(sep=" ", timespec="seconds")
+    return ""
+
+
+class _TextPages:
+    """Lines put down an A4 page after another, a new page when one is full: the report's text, which is as
+    long as the warnings and the settings make it."""
+
+    def __init__(self, pdf):
+        from matplotlib.figure import Figure
+        self.pdf, self.Figure = pdf, Figure
+        self.figure, self.y = Figure(figsize=_A4), 0.95
+
+    @staticmethod
+    def height(size: float) -> float:
+        return size / 72 / _A4[1] * 1.35
+
+    def room(self, h: float) -> None:
+        if self.y - h < 0.05:
+            self.pdf.savefig(self.figure)
+            self.figure, self.y = self.Figure(figsize=_A4), 0.95
+
+    def put(self, text: str, size: float = 10, weight: str = "normal", width: int = 95, gap: float = 0.006,
+            x: float = 0.07, color: str = "black") -> None:
+        import textwrap
+        for line in textwrap.wrap(text, width) or [""]:
+            self.room(self.height(size))
+            self.figure.text(x, self.y, line, fontsize=size, weight=weight, va="top", color=color)
+            self.y -= self.height(size)
+        self.y -= gap
+
+    def pairs(self, pairs, size: float = 8.8) -> None:
+        """(what, value) in two columns, each wrapped in its own."""
+        import textwrap
+        for what, value in pairs:
+            w = textwrap.wrap(what, 52) or [""]
+            v = [x for part in str(value).split("\n") for x in textwrap.wrap(part, 44)] or [""]
+            n = max(len(w), len(v))
+            self.room(n * self.height(size))
+            for k in range(n):
+                if k < len(w):
+                    self.figure.text(0.07, self.y, w[k], fontsize=size, va="top", color="0.25")
+                if k < len(v):
+                    self.figure.text(0.56, self.y, v[k], fontsize=size, va="top")
+                self.y -= self.height(size)
+            self.y -= 0.004
+
+    def close(self) -> None:
+        self.pdf.savefig(self.figure)
+
+
+def _comparison_page(pdf, fitted_list) -> None:
+    """The comparison table (`COLUMNS`), a row per scan, on a landscape A4 page."""
+    from matplotlib.figure import Figure
+    figure = Figure(figsize=(_A4[1], _A4[0]))
+    figure.text(0.04, 0.95, f"Scanned beam calibration: {len(fitted_list)} scans", fontsize=14, weight="bold",
+                va="top")
+    rows = []
+    for f in fitted_list:
+        try:
+            values = [str(v) for v in table_row(f)]
+            values[0] = ("⚠ " if f.warnings else "") + values[0]
+            rows.append(values)
+        except Exception as error:                      # noqa: BLE001 -- a row that cannot be read: said in it
+            rows.append([f.name, f"{type(error).__name__}: {error}"] + [""] * (len(COLUMNS) - 2))
+    ax = figure.add_axes((0.03, 0.08, 0.94, 0.8))
+    ax.set_axis_off()
+    table = ax.table(cellText=rows, colLabels=list(COLUMNS), loc="upper center", cellLoc="left")
+    table.auto_set_font_size(False)
+    table.set_fontsize(7)
+    table.auto_set_column_width(list(range(len(COLUMNS))))
+    figure.text(0.04, 0.04, "positions in µm at the back aperture; ⚠: the fit has warnings, on its own page",
+                fontsize=7, color="0.3")
+    pdf.savefig(figure)
+
+
+def _scan_pages(pdf, fitted) -> None:
+    """One scan's pages: its name, date, key numbers, warnings and changed settings, then the five figures."""
+    from matplotlib.figure import Figure
+    text = _TextPages(pdf)
+    text.put(fitted.name, 16, "bold", width=60, gap=0.004)
+    text.put(str(fitted.path), 8, width=125, color="0.3")
+    when = fitted_when(fitted)
+    text.put(("fitted " + when if when else "") + (f"; saved as {Path(fitted.saved).name}" if fitted.saved
+                                                   else ""), 9, width=120, gap=0.02)
+    text.put("Key numbers", 12, "bold")
+    text.pairs(key_numbers(fitted.fit.row))
+    text.y -= 0.01
+    if fitted.warnings:
+        text.put("Warnings", 12, "bold", color="#c06000")
+        for warning in fitted.warnings:
+            text.put("⚠ " + warning, 9.5, width=100)
+        text.y -= 0.01
+    changed = changed_settings(fitted.settings)
+    text.put("Settings changed from the defaults", 12, "bold")
+    if changed:
+        text.pairs(changed)
+    else:
+        text.put("none: the PhaseFLUX confocal's defaults", 9.5)
+    text.y -= 0.01
+    text.put("±: Poisson uncertainty, a lower bound.  Pupil positions in µm at the objective's back aperture and, "
+             f"÷{fitted.fit.row.get('slm_to_bfp', 4.0):g}, at the SLM.", 8, width=125, color="0.3")
+    text.close()
+    for name in FIGURES:
+        figure = Figure(figsize=_SIZES[name], layout="tight")
+        try:
+            _DRAW[name](figure, fitted.fit)
+        except Exception as error:                      # noqa: BLE001 -- one figure that fails: said in its place
+            figure.clear()
+            figure.text(0.05, 0.5, f"{name}: {type(error).__name__}: {error}", fontsize=10)
+        figure.suptitle(f"{fitted.name}: {name}", fontsize=9, x=0.01, ha="left")
+        pdf.savefig(figure)
+
+
+def write_report(fitted_list, path) -> Path:
+    """A PDF of the fits in ``fitted_list`` (`Fitted`, from `fit_one` or `open_saved`): for several, the
+    comparison table first; then each scan's text page and its five figures, drawn by the window's functions
+    at the plugin's sizes (`FIGURES`, `_SIZES`).  Agg figures, never pyplot: written from a worker, a chain or
+    a script alike."""
+    from matplotlib.backends.backend_pdf import PdfPages
+    fitted_list = list(fitted_list)
+    if not fitted_list:
+        raise ValueError("no fit to report")
+    path = Path(path)
+    with PdfPages(path) as pdf:
+        if len(fitted_list) > 1:
+            _comparison_page(pdf, fitted_list)
+        for fitted in fitted_list:
+            _scan_pages(pdf, fitted)
+        info = pdf.infodict()
+        info["Title"] = "Scanned beam calibration: " + ", ".join(f.name for f in fitted_list)
+        info["Creator"] = "smappy"
+    return path
 
 
 def _jsonable(value):

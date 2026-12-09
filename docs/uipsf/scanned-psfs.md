@@ -600,7 +600,12 @@ localisation from raster scans.
    fitting: the start of steps 4 and 5.
 4. **The report**: the PDF's pages as the window's results (fit quality; the pupil map in µm at the back
    aperture and at the SLM, ÷4, and after the f250-f500 relay ÷2; planes and side views; the tilt; the
-   pupil and its Zernikes), exported as a PDF.
+   pupil and its Zernikes), exported as a PDF.  *Built (2026-12-09)*: `scanned_beam.write_report`, Qt-free
+   (`PdfPages` on Agg figures): per scan a page of its name, date, key numbers, warnings and the settings
+   changed from the defaults, then the window's five figures at the plugin's sizes; several scans begin with
+   the comparison table.  Written beside every fit with *report* (`<scan>_beam.pdf`), and of the selected
+   rows, opened results among them, by the window's *Save report...*.  It replaces `confocal_report.py`'s
+   pages; the hand-written observations of that script's `observations.json` have no place in it.
 5. **A log per microscope**: each day's numbers -- iris and pattern offsets, step, radius, coma and
    spherical on a fixed disc, the detector's offset -- over time, marked at the entry's versions, so drift
    shows before a measurement suffers.

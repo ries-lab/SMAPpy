@@ -54,18 +54,15 @@ from ..gui.params import SettingsForm
 from ..gui.widgets import CollapsibleSection
 from ..plugins.scanned_beam import (
     BEAM_FILTER,
+    COLUMNS,
     FIGURES,
     TIFF_FILTER,
     ScannedBeamSettings,
+    table_row,
 )
 
 #: the figure pages' tab titles, by figure
 TITLES = {name: name.capitalize() for name in FIGURES}
-#: the results table's columns
-COLUMNS = ("scan", "pattern", "½ dev / position", "NA", "beam vs axis, µm", "pattern vs beam, µm", "step, π",
-           "Strehl", "tilt x / y, nm/µm", "seconds")
-
-
 class _Worker(QObject):
     done = Signal(str, object)
     progress = Signal(object)
@@ -84,29 +81,6 @@ class _Worker(QObject):
             value, self.kind = error, "error"
         release_memory()
         self.done.emit(self.kind, value)
-
-
-def table_row(fitted) -> list:
-    """A fitted scan's numbers for the results table (`COLUMNS`), in the microscope's units."""
-    from uipsf.workflows.scan_beads import offset, overfilled, pattern_offset, pupil_um
-    row = fitted.fit.row
-    um, mask = pupil_um(row), row.get("mask", "none")
-    beam = pattern = step = ""
-    if row.get("iris_centre") is not None and not overfilled(row):
-        beam = ", ".join(f"{v * um:+.0f}" for v, _ in offset(row, "iris_centre"))
-    elif row.get("fill_centre"):
-        beam = ", ".join(f"{v * um:+.0f}" for v, _ in offset(row, "fill_centre"))
-    if mask == "half-moon":
-        pattern = f"{pattern_offset(row)[0] * um:+.0f} across"
-    elif mask != "none" and row.get("iris_centre") is not None:
-        pattern = ", ".join(f"{v * um:+.0f}" for v, _ in offset(row, "m_centre", "iris_centre"))
-    if mask != "none":
-        step = f"{row['mask_params'].get('alpha', float('nan')):.3f}"
-    tilt = (row.get("tilt") or {}).get("data")
-    lit = row.get("lit") or {}
-    return [fitted.name, mask, f"{row['half_deviance'] / max(row['pixels'], 1):.2f}", f"{row['na']:.3f}", beam,
-            pattern, step, f"{lit['strehl']:.2f}" if lit else "",
-            f"{tilt[0]:+.0f} / {tilt[1]:+.0f}" if tilt else "", f"{row.get('seconds', '')}"]
 
 
 class ScannedBeamWindow(QMainWindow):
@@ -166,7 +140,7 @@ class ScannedBeamWindow(QMainWindow):
         self.table.setHorizontalHeaderLabels(list(COLUMNS))
         self.table.verticalHeader().setVisible(False)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.table.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setMinimumHeight(120)
         self.table.itemSelectionChanged.connect(self._row_chosen)
@@ -189,7 +163,11 @@ class ScannedBeamWindow(QMainWindow):
         self.open_button = QPushButton("Open result...")
         self.open_button.setToolTip("a saved result (_beam.json) drawn again with its scan, without fitting")
         self.open_button.clicked.connect(lambda: self.open_result())
-        for button in (self.browse_button, self.hold_button, self.open_button):
+        self.report_button = QPushButton("Save report...")
+        self.report_button.setToolTip("one PDF of the selected rows, all when none is: the comparison table, "
+                                      "then each scan's numbers, warnings, settings and figures")
+        self.report_button.clicked.connect(lambda: self.save_report())
+        for button in (self.browse_button, self.hold_button, self.open_button, self.report_button):
             row.addWidget(button)
         row.addStretch(1)
         blayout.addLayout(row)
@@ -381,6 +359,7 @@ class ScannedBeamWindow(QMainWindow):
         has = self.shown is not None
         self.browse_button.setEnabled(has)
         self.hold_button.setEnabled(has and not self.busy)
+        self.report_button.setEnabled(bool(self.results) and not self.busy)
 
     def _work(self, kind: str, function) -> None:
         if self.busy:
@@ -532,6 +511,36 @@ class ScannedBeamWindow(QMainWindow):
             if path != self.shown:
                 self.show_result(path)
 
+    def chosen_results(self) -> list:
+        """The fits of the table's selected rows, in its order; all of them when none is selected."""
+        order = list(self.results)
+        rows = sorted({index.row() for index in self.table.selectedIndexes()})
+        return [self.results[order[r]] for r in rows if r < len(order)] or list(self.results.values())
+
+    def save_report(self, path: Optional[str] = None) -> Optional[Path]:
+        """One PDF of the selected rows (`scanned_beam.write_report`): the comparison table, then each scan's
+        pages.  Asks where unless ``path`` is given; written here, a few seconds a scan."""
+        chosen = self.chosen_results()
+        if not chosen:
+            self.error(ValueError("fit or open a scan first"))
+            return None
+        if path is None:
+            from ..plugins.scanned_beam import report_path
+            start = report_path(chosen[0].path) if len(chosen) == 1 else \
+                Path(chosen[0].path).with_name("scanned_beam_report.pdf")
+            path, _ = QFileDialog.getSaveFileName(self, "Save a scanned beam report", str(start),
+                                                  "PDF (*.pdf)")
+            if not path:
+                return None
+        from ..plugins.scanned_beam import write_report
+        try:
+            written = write_report(chosen, path)
+        except Exception as error:                       # said, never fatal
+            self.error(error)
+            return None
+        self.status_bar.showMessage(f"report of {len(chosen)} scan{'s' if len(chosen) != 1 else ''}: {written}")
+        return written
+
     def show_result(self, path: str) -> None:
         """The fit of ``path`` on the pages: its numbers at once, its figures when their page is in front."""
         self.shown = path
@@ -553,15 +562,12 @@ class ScannedBeamWindow(QMainWindow):
         name = self._page_in_front()
         if self.shown is None or name not in self.canvases or self.drawn.get(name):
             return
-        from uipsf.diagnostics import scan_figures as sf
+        from ..plugins.scanned_beam import _DRAW
         fit = self.results[self.shown].fit
         figure, canvas = self.canvases[name]
-        draw = {"planes": lambda f: sf.draw_planes(f, fit), "sections": lambda f: sf.draw_sections(f, fit),
-                "tilt": lambda f: sf.draw_tilt(f, fit), "pupil": lambda f: sf.draw_pupil(f, fit),
-                "alignment": lambda f: sf.draw_alignment(f, fit.row)}[name]
         try:
             figure.clear()
-            draw(figure)
+            _DRAW[name](figure, fit)
         except Exception as error:
             self.status_bar.showMessage(f"could not draw {name}: {type(error).__name__}: {error}")
             return
