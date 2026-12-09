@@ -1,5 +1,5 @@
 ---
-version: "1"
+version: "2"
 covers: [uipsf.workflows.scan_beads.fit_scan, uipsf.workflows.scan_beads.fit_best, uipsf.workflows.scan_beads.build, uipsf.workflows.scan_beads.tilt, uipsf.workflows.scan_beads.lit_disc, uipsf.workflows.scan_beads.correlations, uipsf.workflows.scan_beads.simulate_scan, uipsf.model.iris.FresnelIris, uipsf.model.iris.IrisPupil, uipsf.diagnostics.scan_figures.draw_alignment, smappy.calibrate.scanned.read_scan, smappy.calibrate.scanned.pattern_of, smappy.plugins.scanned_beam.scan_options, smappy.plugins.scanned_beam.key_numbers, smappy.plugins.scanned_beam.judge, smappy.plugins.scanned_beam.fit_one, smappy.plugins.scanned_beam.save_result, smappy.plugins.scanned_beam.write_report, smappy.plugins.scanned_beam.changed_settings, smappy.plugins.scanned_beam.log_fit, smappy.plugins.scanned_beam.export_model, uipsf.export.scanned_model.save_scanned_model, smappy.plugins.scanned_beam.log_numbers, uipsf.workflows.scan_beads.beam_of, uipsf.workflows.scan_beads.fixed_coordinates, uipsf.workflows.scan_beads.pattern_offset, smappy.calibrate.scanned.pattern_rotation, uipsf.model.excitation.ExcitationBeam.retarded, uipsf.model.excitation.ExcitationBeam.azimuthal_share, uipsf.model.excitation.ExcitationBeam.zero_fill, uipsf.workflows.scan_beads.retarder_row, uipsf.workflows.scan_beads.canonical_ellipse, uipsf.workflows.scan_beads.handedness_starts]
 ---
 
@@ -212,8 +212,8 @@ beam a distance $z$ before the SLM.  Its field at the SLM is the disc
 propagated by the angular spectrum, its Fourier transform times
 $H(f) = \exp(-i \pi \lambda z f^2)$, on a grid of 20 µm pixels at least 256
 wide.  The field's magnitude multiplies the pupil's and its phase adds.  At
-the PhaseFLUX's 45 mm the Fresnel number $a^2 / (\lambda z)$ is about 10 and
-the edge is blurred over $\sqrt{\lambda z} \approx 0.17$ mm.  One unit of NA
+the PhaseFLUX's 65 mm the Fresnel number $a^2 / (\lambda z)$ is about 7 and
+the edge is blurred over $\sqrt{\lambda z} \approx 0.20$ mm.  One unit of NA
 at the SLM is the objective's focal length over *SLM to back aperture*.
 
 **The parameters** are fitted in coordinates of their own: the NA through a
@@ -339,8 +339,14 @@ disc.  Choose *objective* when no iris is in the beam and the objective's
 aperture cuts a wide beam.
 
 ### beam.iris_mm
-45 mm fitted the PhaseFLUX scans clearly better than a disc at the SLM
-(*iris, disc*).
+Measure it; the PhaseFLUX's motorised iris stands 65 mm before its SLM.  The
+shadow at any such distance fitted its scans clearly better than a disc at
+the SLM (*iris, disc*).  The distance itself is weakly determined: an
+earlier estimate of 45 mm fitted a top-hat scan marginally better, yet the
+two models differed by at most 1.4 % of the peak, half a Poisson standard
+deviation at any pixel.  What a wrong distance moves is the learnt NA
+(1.21 at 45 mm, 1.26 at 65 mm, the same iris) and, a little, the
+aberrations.
 
 ### beam.modes
 5-11 (astigmatism to first spherical) is enough for a bead scan of ±1 µm;

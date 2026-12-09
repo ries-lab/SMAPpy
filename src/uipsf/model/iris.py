@@ -7,9 +7,10 @@ things about it the data decided (four bead scans, December 2026):
 * **It need not be centred on the objective's pupil.**  Off centre it sends the light in at an angle: the focus
   tilts with z (0.17-0.22 mm off axis at the back aperture gave +92 nm/µm in y, as measured), and the defocused
   rings turn lopsided in a way no centred aperture gives.  So its centre is learnt.
-* **It is not in a pupil plane.**  40-50 mm before the SLM its Fresnel number is a² / (λ z) ≈ 10, so the SLM
-  (and the objective's pupil, ×4) sees its shadow with fringes, the edge blurred over √(λ z) ≈ 0.17 mm, a third
-  of its radius.  The shadow at +45 mm won every scan against a hard disc and against −45 mm; its phase is
+* **It is not in a pupil plane.**  65 mm before the SLM (measured) its Fresnel number is a² / (λ z) ≈ 7, so the SLM
+  (and the objective's pupil, ×4) sees its shadow with fringes, the edge blurred over √(λ z) ≈ 0.2 mm, a third of
+  its radius.  The shadow (at the estimate +45 mm then) won every scan against a hard disc and against −45 mm;
+  between 45 and 65 mm the models differ by under half a Poisson sd per pixel, the learnt NA by 0.05; its phase is
   0.015 waves RMS, mostly defocus, which left out would be read as aberration.
 
 Both wrap a pupil (`MinimalPupil`), as a mask does, and leave it unchanged where the parameters hold no
@@ -57,7 +58,7 @@ class FresnelIris(IrisPupil):
     then sampled onto the pupil grid: its magnitude multiplies the pupil's, its phase adds.  ``mm_per_na`` is
     one NA unit at the SLM, the objective's focal length over the SLM-to-back-aperture magnification (1.8 / 4 =
     0.45 mm on the PhaseFLUX).  With uipsf's exp(2πi k_z z) a positive z is an iris before the SLM: +45 mm fitted
-    the PhaseFLUX scans, −45 mm did not."""
+    the PhaseFLUX scans, −45 mm did not (the iris is 65 mm before it, measured)."""
 
     DX = 0.020                          # the propagation grid's pixel, mm
 

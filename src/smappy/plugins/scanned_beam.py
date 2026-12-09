@@ -9,7 +9,7 @@ holds one bead, no camera, no spline, and most of the window would be hidden for
 chain, a batch and from the assistant as it does here.
 
 The defaults are the PhaseFLUX confocal's (the only scanning microscope with such scans yet): its scanner's
-calibration, the iris 45 mm before the SLM, the SLM ×4 to the back aperture, the APD as a 90 µm disc behind ×25.
+calibration, the iris 65 mm before the SLM (measured), the SLM ×4 to the back aperture, the APD as a 90 µm disc behind ×25.
 How each was found: `.claude/skills/scanned-beads/SKILL.md`.  Torch is imported in `run` only.
 """
 from __future__ import annotations
@@ -84,7 +84,7 @@ class BeamPart:
     iris: str = param("shadow", label="what sets the NA", choices=IRIS_CHOICES,
                       help="an overfilled iris sets the excitation NA: its Fresnel shadow (it stands before the SLM) or "
                            "a disc in a pupil plane; or the objective's aperture cuts a wide beam")
-    iris_mm: float = param(45.0, label="iris to SLM", unit="mm", min=0.0,
+    iris_mm: float = param(65.0, label="iris to SLM", unit="mm", min=0.0,
                            help="how far before the SLM the iris stands: its Fresnel shadow is what the pupil sees")
     slm_to_bfp: float = param(4.0, label="SLM to pupil", unit="×", min=0.01,
                               help="the relays' magnification from the SLM to the objective's back focal plane")
@@ -222,7 +222,7 @@ class ScannedBeamCalibration(Plugin):
                    "characterise and align it")
     changes_locs = False
     Settings = ScannedBeamSettings
-    version = "1"
+    version = "2"
 
     window = "scanned beam calibration"
     form_in_window = True

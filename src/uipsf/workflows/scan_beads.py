@@ -103,7 +103,7 @@ class ScanOptions:
     fill: str = "gauss"                 # "flat" (γ takes the fall-off) or "gauss" (a fill and its centre)
     hold_gamma: bool = False            # γ = 0: a flat magnitude
     iris: bool = True                   # an iris (NA, centre) inside the objective's aperture
-    iris_z_mm: float = 45.0             # the iris this far before the SLM: its Fresnel shadow; 0 a disc there
+    iris_z_mm: float = 65.0             # the iris this far before the SLM: its Fresnel shadow; 0 a disc there
     f_obj_mm: float = 1.8               # the objective's focal length
     slm_to_bfp: float = 4.0             # SLM to back focal plane magnification
     polarisation: str = "elliptical"    # or "linear"
@@ -775,6 +775,7 @@ def beam_of(row: dict) -> tuple[dict, dict]:
         fixed["gamma"] = row.get("gamma", 0.0)
     else:
         fixed["fill"], fixed["fill_centre"] = row["fill"], list(row["fill_centre"])
+    # a row without a distance was fitted when 45 mm was the default (before 2026-12-09)
     same = {"modes": modes, "fill": "flat" if flat else "gauss", "iris_z_mm": row.get("iris_z_mm", 45.0),
             "iris": bool(row.get("iris", True))}
     return same, fixed
