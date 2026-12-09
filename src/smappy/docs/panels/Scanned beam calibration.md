@@ -2,7 +2,7 @@
 title: Scanned beam calibration
 summary: Fits a scanning microscope's bead scans -- a Gaussian beam's, a top-hat's, a half-moon's, a vortex's -- with a model of its excitation beam, one after another on Fit, and sets their numbers side by side -- the NA, where the beam enters the objective, where the SLM pattern sits, the aberrations.
 widget: smappy.calibrate.scanned_window.ScannedBeamWindow
-covers: [smappy.calibrate.scanned_window.ScannedBeamWindow, smappy.plugins.scanned_beam.table_row, smappy.plugins.scanned_beam.write_report, smappy.plugins.scanned_beam.fit_one, smappy.plugins.scanned_beam.open_saved, smappy.plugins.scanned_beam.save_result, uipsf.workflows.scan_beads.beam_of, uipsf.workflows.scan_beads.model_for, smappy.calibrate.stack_browser.StackBrowser, smappy.calibrate.stack_view.StackViewer]
+covers: [smappy.calibrate.scanned_window.ScannedBeamWindow, smappy.plugins.scanned_beam.table_row, smappy.plugins.scanned_beam.write_report, smappy.plugins.scanned_beam.export_model, smappy.plugins.scanned_beam.fit_one, smappy.plugins.scanned_beam.open_saved, smappy.plugins.scanned_beam.save_result, uipsf.workflows.scan_beads.beam_of, uipsf.workflows.scan_beads.model_for, smappy.calibrate.stack_browser.StackBrowser, smappy.calibrate.stack_view.StackViewer]
 ---
 
 ## What it does
@@ -117,3 +117,10 @@ the table under the pages as it is, then each scan's page -- its name, when
 it was fitted, the key numbers, the warnings, the settings changed from the
 defaults -- and its five figures.  Results opened with *Open result...* go in
 as fitted ones do: a week's scans in one report.
+
+### Export model...
+The selected fit as a model file (`_beam.h5`): its settings, its
+parameters with their errors, the beam's field at the back aperture and its
+intensity around the focus.  uipsf builds the beam again from it, and
+SimuFLUX reads the field to simulate a MINFLUX measurement with this
+microscope's beam.

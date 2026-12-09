@@ -33,9 +33,12 @@ calibrations, which its global fitter reads: each channel sampled with
 channel's share), the secondary's spline in the camera's orientation, and
 `LearnedPSF.transform(1)` as its ``transformation``.
 
-**Versions.**  A file is written as `VERSION`, and read up to it.  7: a pupil's phase mask (a pupil entry's
-``mask``, `model.mask.config` with the objective's ``aperture_na``; its parameters ``mask.centre``, ...).
-6: a minimal pupil's held γ and h
+**Versions.**  A file is written as `VERSION`, and read up to it.  8: a scanned beam's model, attribute
+``modality = "scanned beam"`` at the root (`scanned_model`: a bead scan's fit, `workflows.scan_beads`, with its
+description, its parameters and their σ, the input field at the back aperture and the focal intensity); a PSF
+file has no ``modality``, and this module's readers refuse one that has (`model_group`).  7: a pupil's phase
+mask (a pupil entry's ``mask``, `model.mask.config` with the objective's ``aperture_na``; its parameters
+``mask.centre``, ...).  6: a minimal pupil's held γ and h
 (``held_gamma``, ``held_ring_h``: in situ holds a bead model's γ), and the options (`BeadSettings`) with the
 PSF model's choices nested (``psf``, `PSFModelSettings`).  5: the minimal pupil
 (`model.MinimalPupil`: a pupil entry ``kind = "minimal"`` with the objective's ``na``, the parameters
@@ -92,7 +95,7 @@ from ..model.mask import make_mask
 from ..optics import Optics, PupilGrid
 
 FORMAT = "uipsf-model"
-VERSION = 7
+VERSION = 8
 #: the coverslip's entries of the optics, left out where they are the defaults so that a version-2 reader
 #: still builds the optics of a model that does not need them
 _COVERSLIP = {"d_cov_nm": 170_000.0, "d_cov_design_nm": 170_000.0}
@@ -526,7 +529,7 @@ def model_group(f):
     """Where a model is in the open HDF5 file ``f``: the file itself (a model file), the `EMBEDDED` group
     (a SMAPpy calibration that carries its model), or None."""
     if f.attrs.get("format") == FORMAT:
-        return f
+        return f if f.attrs.get("modality") is None else None    # a scanned beam's: `scanned_model`
     inner = f.get(EMBEDDED)
     if isinstance(inner, h5py.Group) and inner.attrs.get("format") == FORMAT:
         return inner
@@ -552,6 +555,9 @@ def load_model(path, device=None, dtype=torch.float32, group: str | None = None)
             f = inner if isinstance(inner, h5py.Group) and inner.attrs.get("format") == FORMAT else None
         else:
             f = model_group(root)
+        if f is None and root.attrs.get("modality") is not None:
+            raise ValueError(f"{path} is a {root.attrs['modality']}'s model file, not a PSF's: "
+                             "uipsf.export.scanned_model.load_scanned_model reads it")
         if f is None:
             raise ValueError(f"{path} is not a uipsf model file and carries no model"
                              + (f" in {group}" if group is not None else ""))

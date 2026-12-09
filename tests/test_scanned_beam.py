@@ -231,9 +231,13 @@ def test_a_report_of_saved_results_has_the_comparison_then_each_scans_pages(tmp_
     from smappy.plugins.scanned_beam import fit_one, open_saved, write_report
     path = _simulated_tophat(tmp_path)
     s = _quick(path)
-    s.report = False
+    s.report, s.model_file = False, True
     done = fit_one(s)
     assert not (tmp_path / "tophat_beam.pdf").exists()
+    from uipsf.export.scanned_model import load_scanned_model
+    model = load_scanned_model(tmp_path / "tophat_beam.h5")
+    assert np.allclose(model.fit().mu, done.fit.mu, rtol=1e-10)
+    assert model.row["na"] == done.fit.row["na"] and float(model.std["iris.na"]) > 0
     again = open_saved(done.saved)
     assert again.fit.row["fitted"] == done.fit.row["fitted"]
     report = write_report([done, again], tmp_path / "both.pdf")
@@ -261,6 +265,7 @@ def test_the_window_fits_on_fit_and_holds_a_fits_beam_in_the_others(app, tmp_pat
         assert window.form.value().beam.beam_from == str(tmp_path / "tophat_beam.json")
         assert window.save_report(str(tmp_path / "report.pdf")) == tmp_path / "report.pdf"
         assert _pdf_pages(tmp_path / "report.pdf") == 6
+        assert window.export_model(str(tmp_path / "exported.h5")) == tmp_path / "exported.h5"
     finally:
         if window._thread is not None:
             window._thread.quit()

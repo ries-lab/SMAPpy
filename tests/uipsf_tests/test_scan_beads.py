@@ -219,3 +219,50 @@ def test_circular_light_and_a_half_wave_plate_after_the_retarder_give_back_the_r
     assert row["retarder"]["centre"] == pytest.approx([0.05, -0.03], abs=0.005)
     assert row["retarder"]["hwp_after"] and "azimuthal_share" not in row
     assert 0.0 < row["zero_fill"] < 0.1
+
+
+def _modelled_tophat():
+    """A top-hat scan's model at known parameters, without a fit (`model_for` on `simulate_scan`'s truth)."""
+    from uipsf.workflows.scan_beads import model_for
+    options = ScanOptions(mask="top-hat", **QUICK)
+    truth = dict(TRUTH, **{"mask.centre": [0.04, 0.0], "mask.radius": 0.7})
+    data, p = simulate_scan(options, truth, shape=(15, 15), step_nm=(60.0, 60.0))
+    return model_for(data, options, p)
+
+
+def test_a_scanned_beams_model_file_reads_back_and_builds_the_same_scan_and_focus(tmp_path):
+    from uipsf.export.model_file import has_model, load_model
+    from uipsf.export.scanned_model import is_scanned_model, load_scanned_model, save_scanned_model
+    fit = _modelled_tophat()
+    path = tmp_path / "beam.h5"
+    save_scanned_model(fit, path, focus_grid=(21, 40.0, 11, 200.0))
+    assert is_scanned_model(path) and not has_model(path)
+    with pytest.raises(ValueError, match="load_scanned_model"):
+        load_model(path)
+    model = load_scanned_model(path)
+    assert model.options.mask == "top-hat" and model.options.modes == fit.options.modes
+    assert float(model.params["mask.radius"]) == pytest.approx(0.7)
+    assert np.allclose(model.fit().mu, fit.mu, rtol=1e-12, atol=0)
+    again = model.beam().intensity(model.params, (21, 21), (40.0, 40.0), model.focus["z_nm"]).numpy()
+    assert np.allclose(again, model.focus["intensity"], rtol=1e-12)
+    # the stored input field is the beam's own: a flat beam's unit power over the lit pupil, inside the iris
+    Ex, Ey = model.field["Ex"], model.field["Ey"]
+    u = model.field["pupil"]
+    r = np.hypot(*np.meshgrid(u - 0.03, u + 0.02))         # about the iris's centre, objective pupil radii
+    lit = np.abs(Ex) ** 2 + np.abs(Ey) ** 2
+    assert lit[r > 1.2 / 1.45 + 0.1].max() < 1e-3 * lit.max()
+    assert model.field["wavelength_nm"] == 640.0 and model.field["objective_na"] == 1.45
+
+
+def test_the_hessians_errors_are_put_into_the_parameters_units():
+    from uipsf.workflows.scan_beads import POS, physical_std
+    p = {"emitter.xyz": torch.zeros(1, 3, dtype=torch.float64), "mask.radius": torch.tensor(0.59, dtype=torch.float64),
+         "beam.fill": torch.tensor(2.0, dtype=torch.float64), "pupil.phase": torch.zeros(2, dtype=torch.float64),
+         "iris.centre": torch.zeros(2, dtype=torch.float64)}
+    row = {"std": {"xyz[2]": 0.5, "m_radius": 0.1, "lnfill": 0.05, "astig 0": 0.01, "iris_centre[1]": 0.002}}
+    sd = physical_std(row, p, [5, 6])
+    assert sd["emitter.xyz"][0, 2] == pytest.approx(0.5 * POS) and np.isnan(sd["emitter.xyz"][0, 0])
+    assert float(sd["mask.radius"]) == pytest.approx(0.1 * 0.78 * 0.5 * 0.5)      # at the sigmoid's middle
+    assert float(sd["beam.fill"]) == pytest.approx(0.1)
+    assert np.isnan(sd["pupil.phase"][0]) and sd["pupil.phase"][1] == pytest.approx(0.01)
+    assert sd["iris.centre"][1] == pytest.approx(0.002) and np.isnan(sd["iris.centre"][0])

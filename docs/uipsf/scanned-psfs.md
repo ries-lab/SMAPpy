@@ -614,7 +614,15 @@ localisation from raster scans.
    shared *log folder*.  No viewer yet; `microscope` and `microscope_version` are written as null until
    step 1's database entry names them.
 6. **Export**: a model file as the widefield one (`export/model_file.py`) with a modality field, the beam's
-   parameters and the path; SimuFLUX reads it later.
+   parameters and the path; SimuFLUX reads it later.  *Built (2026-12-09)* without the path (step 1's):
+   `uipsf/export/scanned_model.py`, model-file version 8 with ``modality = "scanned beam"`` -- the
+   `ScanOptions` and the scan's description, every parameter in physical units with its Hessian σ, enough for
+   `model_for` to build the model again; for readers without uipsf the input field Ex, Ey at the back aperture
+   on a grid in NA and in objective pupil radii, with the wavelength, NA and indices, and the focal intensity on
+   a 3-D grid.  Leutenegger's library runs its pupil's x against uipsf's u (the oracle's finding), so SimuFLUX
+   reads the map at u = −x.  Written by the plugin's *model file* tick (`<scan>_beam.h5`) and the window's
+   *Export model...*; read by `load_scanned_model`.  SimuFLUX's reader is still to write: its library takes
+   the input field as modifier functions of (r, p), so a modifier that interpolates this map is the step.
 7. **Several scans in one fit**: the objective's phase shared, a term per path (bypass, SLM), as the
    comparison above asks.
 

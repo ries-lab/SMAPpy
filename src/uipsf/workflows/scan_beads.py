@@ -1022,6 +1022,67 @@ def offset(row, a, b=None):
     return out
 
 
+def physical_std(row: dict, p: dict, modes) -> dict:
+    """The Hessian's σ (``row["std"]``, in the fit's coordinates) in the physical units of the parameters ``p``
+    (``modes`` the phase's Noll indices in its order, `ScanFit.modes`),
+    by name and shaped as they are: NaN where a value was held or not seen.  Each coordinate's map is the one
+    `fit_scan` puts it through -- linear for the phases (rad), centres (objective pupil radii) and angles (rad),
+    × `POS` for positions, exp for the fill, background and balance, the bounded sigmoids for the NA, γ, the
+    top-hat's radius and the retardance -- so a σ is the delta method's, first order; the photons' are left out
+    (the per-plane counts are the Hessian's nuisances)."""
+    sd = row.get("std") or {}
+    out = {name: np.full(np.shape(_np64(t)), np.nan) for name, t in p.items() if name != "line.background"}
+
+    def put(name, value, index=None):
+        if name not in out or value is None:
+            return
+        if index is None or out[name].ndim == 0:
+            out[name] = np.asarray(float(value)) if out[name].ndim == 0 else np.full(out[name].shape, float(value))
+        else:
+            out[name].reshape(-1)[index] = float(value)
+
+    def value(name):
+        return float(_np64(p[name]).reshape(-1)[0])
+
+    na_name = "iris.na" if "iris.na" in p else "pupil.na"
+    if "na" in sd:
+        put(na_name, na_sd(row))
+    for i, j in enumerate(modes):
+        put("pupil.phase", sd.get(NOLL.get(j, f"Z{j}")), i)
+    linear = {"iris_centre": "iris.centre", "centre": "beam.centre", "m_centre": "mask.centre",
+              "r_centre": "retarder.centre", "angle": "beam.angle", "ellipticity": "beam.ellipticity",
+              "m_alpha": "mask.alpha", "m_rotation": "mask.rotation", "m_delta": "mask.delta",
+              "r_rotation": "retarder.rotation"}
+    scaled = {"xyz": ("emitter.xyz", POS), "ph_off": ("pinhole.offset", POS)}
+    for label, s in sd.items():
+        coord, _, rest = label.partition("[")
+        index = int(rest.rstrip("]")) if rest else None
+        if coord in linear:
+            put(linear[coord], s, index)
+        elif coord in scaled:
+            put(scaled[coord][0], s * scaled[coord][1], index)
+    if "lnfill" in sd and "beam.fill" in p:
+        put("beam.fill", value("beam.fill") * sd["lnfill"])
+    if "lnb" in sd and "emitter.background" in p:
+        put("emitter.background", value("emitter.background") * sd["lnb"])
+    if "m_lnbalance" in sd and "mask.balance" in p:
+        put("mask.balance", value("mask.balance") * sd["m_lnbalance"])
+    if "gamma" in sd and "pupil.gamma" in p:
+        g = value("pupil.gamma")
+        put("pupil.gamma", sd["gamma"] * g * (1 - g / 2))
+    if "m_radius" in sd and "mask.radius" in p:
+        put("mask.radius", sigmoid_sd(value("mask.radius"), 0.2, 0.98, sd["m_radius"]))
+    if "r_retardance" in sd and "retarder.retardance" in p:
+        put("retarder.retardance", sigmoid_sd(value("retarder.retardance"), 0.25, 0.75, sd["r_retardance"]))
+    if "r_turn" in sd and "retarder.rotation" in p:
+        put("retarder.rotation", np.radians(retarder_rotation_sd(row)))
+    return out
+
+
+def _np64(t) -> np.ndarray:
+    return t.detach().cpu().double().numpy() if isinstance(t, torch.Tensor) else np.asarray(t, float)
+
+
 def pupil_um(row) -> float:
     """One objective pupil radius at the back aperture, µm: the focal length times the NA."""
     return row.get("f_obj_mm", 1.8) * row.get("objective_na", 1.45) * 1000.0

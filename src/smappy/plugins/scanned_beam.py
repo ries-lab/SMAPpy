@@ -206,6 +206,9 @@ class ScannedBeamSettings:
     report: bool = param(True, label="report", beside=True,
                          help="a PDF beside the scan, <scan>_beam.pdf: the key numbers, the warnings, the settings "
                               "changed from the defaults and the five figures")
+    model_file: bool = param(False, label="model file", beside=True,
+                             help="the model as <scan>_beam.h5 beside the scan: its parameters and errors, the input "
+                                  "field at the back aperture and the focal intensity, for SimuFLUX and uipsf")
     log: str = param("", label="log folder", kind="dir", advanced=True,
                      help="empty: the configuration directory; a shared lab folder instead.  Every fit adds a line "
                           "to scanned_beam_log.jsonl there")
@@ -393,6 +396,9 @@ def fit_one(settings: ScannedBeamSettings, progress=None, cancel=None, report=No
     if settings.report:
         written = write_report([done], report_path(settings.path))
         done.text += f"\nreport: {written.name}"
+    if settings.model_file:
+        written = export_model(done, model_path(settings.path))
+        done.text += f"\nmodel file: {written.name}"
     return done
 
 
@@ -589,6 +595,21 @@ def report_path(path) -> Path:
     return Path(path).with_name(Path(path).stem + "_beam.pdf")
 
 
+def model_path(path) -> Path:
+    """Where a scan's model file is written: ``<scan>_beam.h5`` beside it."""
+    return Path(path).with_name(Path(path).stem + "_beam.h5")
+
+
+def export_model(fitted, path) -> Path:
+    """The fit as uipsf's scanned-beam model file (`uipsf.export.scanned_model`, model-file version 8): its
+    description and parameters with their errors, for uipsf to build it again, and the input field at the back
+    aperture and the focal intensity, for SimuFLUX in MATLAB (``h5read``)."""
+    from uipsf.export.scanned_model import save_scanned_model
+    path = Path(path)
+    save_scanned_model(fitted.fit, path)
+    return path
+
+
 # ------------------------------------------------------------------------------------------- the report
 
 #: the comparison table's columns: the window's results table and the report's first page
@@ -627,7 +648,7 @@ def changed_settings(settings: ScannedBeamSettings) -> List[Tuple[str, str]]:
     from ..presets import flatten
     now, default = flatten(asdict(settings)), flatten(asdict(ScannedBeamSettings()))
     labels = _labels(ScannedBeamSettings)
-    skip = {"path", "save", "report"}
+    skip = {"path", "save", "report", "model_file", "log"}
     return [(labels.get(k, k), "empty: learnt" if v is None else str(v)) for k, v in now.items()
             if k not in skip and v != default.get(k)]
 
@@ -815,7 +836,7 @@ def settings_hash(settings: "ScannedBeamSettings") -> str:
     written -- so that a log's lines fitted alike group together."""
     import hashlib
     values = asdict(settings)
-    for name in ("path", "save", "report", "log"):
+    for name in ("path", "save", "report", "model_file", "log"):
         values.pop(name, None)
     text = json.dumps(values, sort_keys=True, default=str)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]

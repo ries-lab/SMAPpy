@@ -668,6 +668,15 @@ MPS, atlas deviance 1.377, σ (66.96, 74.81) nm.  `--slow -n auto`: 132 passed, 
   default; a spline should be sampled with more. Tests: `tests/uipsf_tests/test_model_file.py` (round trip, the
   same model from the description for every component, the sampled PSF is the model's, one photon
   over a wide region, x along columns, sub-sampling converges, the bead only on request).
+- **A scanned beam's model file** (December 2026, `export/scanned_model.py`, version 8): the same family,
+  told apart by the root's `modality = "scanned beam"`, which `model_group` and so `has_model` and `load_model`
+  refuse.  `save_scanned_model(fit, path)` writes a `scan_beads.ScanFit`: `/model` its `ScanOptions` and the
+  scan's description (planes' z, step, shape), every parameter in physical units and its σ from the Hessian
+  (`scan_beads.physical_std`); `/fit` the result row; `/field` the input field Ex, Ey at the back aperture on
+  the pupil grid's axes (NA and objective pupil radii), real and imaginary parts apart for MATLAB's `h5read`;
+  `/focus` the excitation intensity on a 3-D grid.  `load_scanned_model` returns a `ScannedBeamModel`, whose
+  `fit()` builds the model again (`model_for`) and `beam()` its `ExcitationBeam`.  Tests:
+  `tests/uipsf_tests/test_scan_beads.py` (the same scan and focus from the file, the field inside the iris).
 - `from_description(description, optics, roi_px, ...)` (November 2026) is a `LearnedPSF` without a file:
   the one-channel model a PSF's hand-over description (`VectorPSF.describe`, what SMAPpy keeps with a
   microscope) stands for, with the optics it is drawn in -- the emission, the pixel, the immersion, the

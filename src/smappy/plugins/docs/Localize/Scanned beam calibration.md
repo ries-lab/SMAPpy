@@ -1,6 +1,6 @@
 ---
 version: "1"
-covers: [uipsf.workflows.scan_beads.fit_scan, uipsf.workflows.scan_beads.fit_best, uipsf.workflows.scan_beads.build, uipsf.workflows.scan_beads.tilt, uipsf.workflows.scan_beads.lit_disc, uipsf.workflows.scan_beads.correlations, uipsf.workflows.scan_beads.simulate_scan, uipsf.model.iris.FresnelIris, uipsf.model.iris.IrisPupil, uipsf.diagnostics.scan_figures.draw_alignment, smappy.calibrate.scanned.read_scan, smappy.calibrate.scanned.pattern_of, smappy.plugins.scanned_beam.scan_options, smappy.plugins.scanned_beam.key_numbers, smappy.plugins.scanned_beam.judge, smappy.plugins.scanned_beam.fit_one, smappy.plugins.scanned_beam.save_result, smappy.plugins.scanned_beam.write_report, smappy.plugins.scanned_beam.changed_settings, smappy.plugins.scanned_beam.log_fit, smappy.plugins.scanned_beam.log_numbers, uipsf.workflows.scan_beads.beam_of, uipsf.workflows.scan_beads.fixed_coordinates, uipsf.workflows.scan_beads.pattern_offset, smappy.calibrate.scanned.pattern_rotation, uipsf.model.excitation.ExcitationBeam.retarded, uipsf.model.excitation.ExcitationBeam.azimuthal_share, uipsf.model.excitation.ExcitationBeam.zero_fill, uipsf.workflows.scan_beads.retarder_row, uipsf.workflows.scan_beads.canonical_ellipse, uipsf.workflows.scan_beads.handedness_starts]
+covers: [uipsf.workflows.scan_beads.fit_scan, uipsf.workflows.scan_beads.fit_best, uipsf.workflows.scan_beads.build, uipsf.workflows.scan_beads.tilt, uipsf.workflows.scan_beads.lit_disc, uipsf.workflows.scan_beads.correlations, uipsf.workflows.scan_beads.simulate_scan, uipsf.model.iris.FresnelIris, uipsf.model.iris.IrisPupil, uipsf.diagnostics.scan_figures.draw_alignment, smappy.calibrate.scanned.read_scan, smappy.calibrate.scanned.pattern_of, smappy.plugins.scanned_beam.scan_options, smappy.plugins.scanned_beam.key_numbers, smappy.plugins.scanned_beam.judge, smappy.plugins.scanned_beam.fit_one, smappy.plugins.scanned_beam.save_result, smappy.plugins.scanned_beam.write_report, smappy.plugins.scanned_beam.changed_settings, smappy.plugins.scanned_beam.log_fit, smappy.plugins.scanned_beam.export_model, uipsf.export.scanned_model.save_scanned_model, smappy.plugins.scanned_beam.log_numbers, uipsf.workflows.scan_beads.beam_of, uipsf.workflows.scan_beads.fixed_coordinates, uipsf.workflows.scan_beads.pattern_offset, smappy.calibrate.scanned.pattern_rotation, uipsf.model.excitation.ExcitationBeam.retarded, uipsf.model.excitation.ExcitationBeam.azimuthal_share, uipsf.model.excitation.ExcitationBeam.zero_fill, uipsf.workflows.scan_beads.retarder_row, uipsf.workflows.scan_beads.canonical_ellipse, uipsf.workflows.scan_beads.handedness_starts]
 ---
 
 ## What it does
@@ -410,6 +410,11 @@ default.  Untick it in a batch over many scans when only the numbers are
 wanted; the window's *Save report...* writes one later from the saved
 results.
 
+### model_file
+Off by default: the file is about 2 MB, and the window's *Export model...*
+writes one from any fit later.  Tick it in a chain that hands the beam to a
+simulation.
+
 ### log
 A folder on a shared lab drive gathers everyone's fits of one microscope
 in one file.  Each line is written whole at the end of a fit, so two
@@ -440,6 +445,14 @@ aperture, the NA, the pattern's step and radius, the aberrations, the tilt)
 and a short hash of the settings, so that fits made alike are grouped.  Read
 over weeks, it shows a beam that drifts before a measurement suffers.  There
 is no viewer yet; any program that reads JSON lines reads it.
+
+With *model file* ticked, the fit is also written as `<scan>_beam.h5`, a
+model file of uipsf's kind marked as a scanned beam (version 8).  It holds
+the settings and every parameter with its error, so that uipsf builds the
+same beam again, and, for programs without uipsf -- SimuFLUX in MATLAB --
+the beam just before the objective: the field's x and y components at the
+back aperture on a grid in NA, with the wavelength, the NA and the
+refractive indices, and the intensity around the focus on a 3-D grid.
 
 * **½ deviance per scan position**: 0.7-1 is the noise; 1-4 is a good fit of
   a bright scan; tens mean the fit failed (a warning says so) -- look at the

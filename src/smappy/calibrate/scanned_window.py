@@ -167,7 +167,12 @@ class ScannedBeamWindow(QMainWindow):
         self.report_button.setToolTip("one PDF of the selected rows, all when none is: the comparison table, "
                                       "then each scan's numbers, warnings, settings and figures")
         self.report_button.clicked.connect(lambda: self.save_report())
-        for button in (self.browse_button, self.hold_button, self.open_button, self.report_button):
+        self.export_button = QPushButton("Export model...")
+        self.export_button.setToolTip("the selected fit as a model file (_beam.h5): its parameters and errors, "
+                                      "the input field at the back aperture and the focal intensity, for SimuFLUX")
+        self.export_button.clicked.connect(lambda: self.export_model())
+        for button in (self.browse_button, self.hold_button, self.open_button, self.report_button,
+                       self.export_button):
             row.addWidget(button)
         row.addStretch(1)
         blayout.addLayout(row)
@@ -360,6 +365,7 @@ class ScannedBeamWindow(QMainWindow):
         self.browse_button.setEnabled(has)
         self.hold_button.setEnabled(has and not self.busy)
         self.report_button.setEnabled(bool(self.results) and not self.busy)
+        self.export_button.setEnabled(has and not self.busy)
 
     def _work(self, kind: str, function) -> None:
         if self.busy:
@@ -539,6 +545,26 @@ class ScannedBeamWindow(QMainWindow):
             self.error(error)
             return None
         self.status_bar.showMessage(f"report of {len(chosen)} scan{'s' if len(chosen) != 1 else ''}: {written}")
+        return written
+
+    def export_model(self, path: Optional[str] = None) -> Optional[Path]:
+        """The fit shown as a model file (`scanned_beam.export_model`).  Asks where unless ``path`` is given."""
+        if self.shown is None:
+            self.error(ValueError("fit or open a scan first"))
+            return None
+        from ..plugins.scanned_beam import export_model, model_path
+        fitted = self.results[self.shown]
+        if path is None:
+            path, _ = QFileDialog.getSaveFileName(self, "Export a scanned beam model", str(model_path(fitted.path)),
+                                                  "Model file (*.h5)")
+            if not path:
+                return None
+        try:
+            written = export_model(fitted, path)
+        except Exception as error:                       # said, never fatal
+            self.error(error)
+            return None
+        self.status_bar.showMessage(f"model of {fitted.name}: {written}")
         return written
 
     def show_result(self, path: str) -> None:

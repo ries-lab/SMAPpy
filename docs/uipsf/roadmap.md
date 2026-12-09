@@ -182,7 +182,8 @@ multi-channel machinery carry over; the forward model and the data's geometry ch
   iris and its Fresnel shadow (`model/iris.py`), the SLM pattern, each parameter learnt or held, a Gaussian
   scan's beam held in the pattern scans' fits, a vortex retarder (a q-plate) in the beam -- and SMAPpy's
   *Scanned beam calibration* with its window.
-  Next (scanned-psfs.md §8a): the optical path in the microscope database, the report and the log of days,
+  The report, a log line per fit and the model file (version 8, `export/scanned_model.py`, the input field for
+  SimuFLUX) followed (December 2026).  Next (scanned-psfs.md §8a): the optical path in the microscope database,
   several scans in one fit.
 - **Confocal and ISM:** the focused excitation field (reversed apodisation; the input beam's fill,
   decentration and polarisation; a known phase mask such as a vortex, a top-hat or the SLM pattern; an

@@ -547,7 +547,8 @@ WINDOWS_WITHOUT_ACTIONS = {
                     "reads the window, set_gui sets its fields",
     "Scanned beam calibration": "run_plugin('Localize/Scanned beam calibration') fits a scan from the "
                                 "same settings without it, its numbers in the result and in <scan>_beam.json, "
-                                "its report in <scan>_beam.pdf (report), a line in the fit log; "
+                                "its report in <scan>_beam.pdf (report), a line in the fit log, "
+                                "its model in <scan>_beam.h5 (model_file); "
                                 "read_gui reads its form, set_gui sets it",
     "DECODE training": "the training is `smappy-decode train FOLDER` without the window; "
                        "read_gui reads its forms, set_gui sets them",

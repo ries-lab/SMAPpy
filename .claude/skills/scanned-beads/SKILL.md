@@ -33,6 +33,10 @@ lobes.  The result's `zero_fill` is the fitted beam's zero over its peak.  Witho
 plugin's**: with *report* on (the default) every fit writes `<scan>_beam.pdf` beside its `_beam.json`, and the
 window's *Save report...* writes one PDF of the selected rows (results reopened with *Open result...* too), the
 comparison table first.  Without the window: `scanned_beam.write_report([open_saved(p) for p in results], out)`.
+Every fit also appends a line to `scanned_beam_log.jsonl` (the configuration directory, or *log folder* under
+*more*), and with *model file* (or the window's *Export model...*) writes `<scan>_beam.h5`, uipsf's model file
+for a scanned beam: `uipsf.export.load_scanned_model(path)` reads it, `.fit()` and `.beam()` build it again,
+and `/field` holds the input field at the back aperture for SimuFLUX (its library's pupil x is −u).
 
 ## The scripts (`benchmarks/uipsf/real/`)
 
