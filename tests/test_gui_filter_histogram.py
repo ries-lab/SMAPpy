@@ -164,3 +164,23 @@ def test_the_line_is_what_the_other_bounds_keep_at_the_bars_height(app):
     _, line = widget.kept.getData()
     assert line.max() == pytest.approx(counts.max())
     assert kept_line(np.array([100, 50]), np.array([0, 0])).max() == 0
+
+
+def test_the_line_takes_the_text_colour_and_follows_a_switch_of_theme(app):
+    """An orange line was lost on the light window's grey bars."""
+    from PySide6.QtCore import QEvent
+    from PySide6.QtGui import QPalette
+    from smappy.gui import theme
+    from smappy.gui.render_tab import FilterWidget
+    from smappy.session import Session
+    rng = np.random.default_rng(5)
+    n = 1000
+    session = Session(Localizations({
+        "x_nm": rng.uniform(0, 1e4, n), "y_nm": rng.uniform(0, 1e4, n),
+        "frame": np.arange(n), "photons": rng.uniform(0, 1000, n)}, {"units": "nm"}))
+    widget = FilterWidget(session)
+    for name in ("light", "dark"):
+        palette = theme.palette_of(name)
+        widget.setPalette(palette)
+        widget.changeEvent(QEvent(QEvent.PaletteChange))
+        assert widget.kept.opts["pen"].color() == palette.color(QPalette.WindowText)

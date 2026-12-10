@@ -700,7 +700,7 @@ own edge is moved or its number typed.
 The bars are of the files the layer shows -- with one of six files ticked,
 the histogram is that file's alone -- and of every row of them, whatever the
 other bounds: they are what a bound is set against.  What the layer's
-*other* bounds keep is the orange line over them, on the same bins, drawn
+*other* bounds keep is the line over them, in the window's text colour, on the same bins, drawn
 while there are other bounds: on `frame`, with a precision bound, it shows
 whether the precise localizations thin out over the movie.  The bound on show
 is left out of the line, so it shows where in that attribute the rest of the

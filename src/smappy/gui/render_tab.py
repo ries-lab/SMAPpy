@@ -73,8 +73,10 @@ INVERTED_COLOUR = "#e0453a"
 REGION_BRUSH = (60, 120, 220, 50)
 INVERTED_BRUSH = (224, 69, 58, 50)
 # what the layer's other bounds leave of the field on show, a line over the
-# bars: a mid orange, read on a light and a dark window alike
-KEPT_COLOUR = (235, 140, 30)
+# bars, in the window's text colour -- black on a light window, white on a
+# dark one: an orange read on the dark window but was lost on the light
+# one's grey bars and blue range (`FilterWidget._kept_pen`)
+KEPT_WIDTH = 1.5
 
 
 
@@ -299,7 +301,7 @@ class FilterWidget(QWidget):
         self.plot.addItem(self.bars)
         # what the other bounds keep: drawn only while there are any
         self.kept = pg.PlotCurveItem([0.0, 1.0], [0.0], stepMode="center",
-                                     pen=pg.mkPen(KEPT_COLOUR, width=1.5))
+                                     pen=self._kept_pen())
         self.kept.hide()
         self.plot.addItem(self.kept)
         self.region = pg.LinearRegionItem(brush=REGION_BRUSH)
@@ -574,6 +576,15 @@ class FilterWidget(QWidget):
             keep = mask if rows is None else mask[rows]
             self._hist_cache[key], _ = np.histogram(self._values(name)[keep], bins=edges)
         return self._hist_cache[key]
+
+    def _kept_pen(self):
+        return pg.mkPen(self.palette().color(self.foregroundRole()), width=KEPT_WIDTH)
+
+    def changeEvent(self, event) -> None:
+        """A switch of theme: the line takes the new text colour."""
+        if event.type() == QEvent.PaletteChange and hasattr(self, "kept"):
+            self.kept.setPen(self._kept_pen())
+        super().changeEvent(event)
 
     def _show_kept(self, name: str, counts: np.ndarray, edges: np.ndarray) -> None:
         kept = self._kept(name)
