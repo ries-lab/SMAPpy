@@ -72,6 +72,9 @@ HIST_SAMPLE = 2_000_000     # beyond this the histogram is of a random sample
 INVERTED_COLOUR = "#e0453a"
 REGION_BRUSH = (60, 120, 220, 50)
 INVERTED_BRUSH = (224, 69, 58, 50)
+# what the layer's other bounds leave of the field on show, a line over the
+# bars: a mid orange, read on a light and a dark window alike
+KEPT_COLOUR = (235, 140, 30)
 
 
 
@@ -145,6 +148,20 @@ class _Bound(QLineEdit):
 HANDLE_REACH = 7
 #: how far past the data the histogram zooms out, in parts of its range
 HIST_MARGIN = 0.1
+
+
+def kept_line(counts: np.ndarray, kept: np.ndarray) -> np.ndarray:
+    """The line of the rows the other bounds keep, scaled to the bars' peak.
+
+    As counts it would lie flat on the axis whenever a tight bound elsewhere
+    keeps a few per cent, and the plot has no y axis to read a share off
+    anyway: its shape -- where in this attribute the rest of the filter
+    keeps rows -- is what it is for.  The count beside the field says how
+    many are kept.
+    """
+    line = kept.astype(np.float64)
+    peak = line.max(initial=0)
+    return line * (float(counts.max(initial=0)) / peak) if peak > 0 else line
 
 
 def widen_handles(region: pg.LinearRegionItem) -> None:
@@ -280,6 +297,11 @@ class FilterWidget(QWidget):
                                      brush=(120, 120, 120, 160),
                                      fillLevel=0, stepMode="center")
         self.plot.addItem(self.bars)
+        # what the other bounds keep: drawn only while there are any
+        self.kept = pg.PlotCurveItem([0.0, 1.0], [0.0], stepMode="center",
+                                     pen=pg.mkPen(KEPT_COLOUR, width=1.5))
+        self.kept.hide()
+        self.plot.addItem(self.kept)
         self.region = pg.LinearRegionItem(brush=REGION_BRUSH)
         widen_handles(self.region)
         self.plot.addItem(self.region)
@@ -487,18 +509,77 @@ class FilterWidget(QWidget):
                 Qt.ToolTipRole)
 
     # ------------------------------------------------------------- showing
-    def _histogram(self, name: str):
-        key = (id(self.layer.locs), name)
+    def _shown_files(self):
+        files = self.layer.files
+        if files is not None and "filenumber" not in self.layer.locs:
+            return None                  # one file, 0: the layer's own rule
+        return None if files is None else tuple(files)
+
+    def _rows(self) -> Optional[np.ndarray]:
+        """The rows the histogram is of -- those of the files the layer
+        shows, never of every file open: with one of six ticked, the others'
+        rows drew steps where their movies ended -- sampled beyond
+        ``HIST_SAMPLE``.  None: every row.  The other bounds are left out on
+        purpose: the bars are what a bound is set against."""
+        locs, files = self.layer.locs, self._shown_files()
+        key = ("rows", id(locs), len(locs), files)
         if key not in self._hist_cache:
-            values = np.asarray(self.layer.locs[name])
-            if values.size > HIST_SAMPLE:        # a sample says the same, 25x faster
-                pick = np.random.default_rng(0).integers(0, values.size, HIST_SAMPLE)
-                values = values[pick]
-            values = values.astype(np.float64)
+            rows = None
+            if files is not None:
+                rows = np.flatnonzero(np.isin(np.asarray(locs["filenumber"]), files))
+                if rows.size == 0:
+                    rows = None          # nothing shown: the whole range
+            n = len(locs) if rows is None else rows.size
+            if n > HIST_SAMPLE:          # a sample says the same, 25x faster
+                pick = np.sort(np.random.default_rng(0).integers(0, n, HIST_SAMPLE))
+                rows = pick if rows is None else rows[pick]
+            self._hist_cache[key] = rows
+        return self._hist_cache[key]
+
+    def _values(self, name: str) -> np.ndarray:
+        rows = self._rows()
+        values = np.asarray(self.layer.locs[name])
+        return (values if rows is None else values[rows]).astype(np.float64)
+
+    def _histogram(self, name: str):
+        key = (id(self.layer.locs), len(self.layer.locs), name, self._shown_files())
+        if key not in self._hist_cache:
+            values = self._values(name)
             counts, edges = np.histogram(values, bins=HIST_BINS,
                                          range=histogram_range(values))  # the bulk
             self._hist_cache[key] = (counts, edges)
         return self._hist_cache[key]
+
+    def _other_bounds(self, name: str) -> Tuple:
+        """The layer's bounds on fields other than ``name``, as a key."""
+        ranges, inverted = self.layer.ranges, self.layer.inverted
+        return tuple(sorted((n, r, n in inverted) for n, r in ranges.items()
+                            if n != name and r != (None, None)))
+
+    def _kept(self, name: str) -> Optional[np.ndarray]:
+        """What the layer's other bounds leave of the bars, on their bins: the
+        bound on show is the one being set, so it is left out, and the line
+        shows where in its range the rest of the filter keeps rows.  None
+        while there are no other bounds -- the line would be the bars."""
+        others = self._other_bounds(name)
+        if not others:
+            return None
+        f = self.layer.filter
+        key = ("kept", id(self.layer.locs), len(self.layer.locs), id(f), name,
+               self._shown_files(), others)
+        if key not in self._hist_cache:
+            _, edges = self._histogram(name)
+            rows = self._rows()
+            mask = f.mask_without(name)
+            keep = mask if rows is None else mask[rows]
+            self._hist_cache[key], _ = np.histogram(self._values(name)[keep], bins=edges)
+        return self._hist_cache[key]
+
+    def _show_kept(self, name: str, counts: np.ndarray, edges: np.ndarray) -> None:
+        kept = self._kept(name)
+        self.kept.setVisible(kept is not None)
+        if kept is not None:
+            self.kept.setData(edges, kept_line(counts, kept))
 
     def _show_field(self) -> None:
         name = self.current_field()
@@ -519,6 +600,7 @@ class FilterWidget(QWidget):
             return
         counts, edges = self._histogram(name)
         self.bars.setData(edges, counts.astype(np.float64))
+        self._show_kept(name, counts, edges)
         lo, hi = self.layer.ranges.get(name, (None, None))
         self.lo.set(lo)
         self.hi.set(hi)

@@ -697,6 +697,17 @@ anywhere else it is the number.  Only the dragged end changes: a bound that
 lies beyond the histogram (the 25 nm one, on a sharp table) stays until its
 own edge is moved or its number typed.
 
+The bars are of the files the layer shows -- with one of six files ticked,
+the histogram is that file's alone -- and of every row of them, whatever the
+other bounds: they are what a bound is set against.  What the layer's
+*other* bounds keep is the orange line over them, on the same bins, drawn
+while there are other bounds: on `frame`, with a precision bound, it shows
+whether the precise localizations thin out over the movie.  The bound on show
+is left out of the line, so it shows where in that attribute the rest of the
+filter keeps rows, inside the shaded range and outside it.  The line is
+scaled to the bars' peak, so a tight bound elsewhere that keeps a few per
+cent still draws its shape; how many are kept is the count above.
+
 **Merging blinks.**  The linking follows SMAP's: the localizations are sorted by
 frame and x, and each one not yet linked starts a new blink.  From the
 blink's running position it looks in the next frame for the first

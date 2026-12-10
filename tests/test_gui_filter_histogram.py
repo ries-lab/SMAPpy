@@ -105,3 +105,62 @@ def test_the_status_says_how_much_the_filters_hide(app):
     finally:
         control.close()
         render.close()
+
+
+def test_the_histogram_is_of_the_files_the_layer_shows(app):
+    """Six files open, one ticked: the frame histogram had steps where the
+    other files' movies ended."""
+    from smappy.gui.render_tab import FilterWidget
+    from smappy.session import Session
+    rng = np.random.default_rng(3)
+    n = 4000
+    short = np.r_[np.zeros(n // 2), np.ones(n // 2)]       # file 1 ends early
+    frame = np.where(short == 0, rng.integers(0, 10_000, n), rng.integers(0, 2_000, n))
+    session = Session(Localizations({
+        "x_nm": rng.uniform(0, 1e4, n), "y_nm": rng.uniform(0, 1e4, n),
+        "frame": frame, "filenumber": short}, {"units": "nm"}))
+    layer = session.layers[0]
+    widget = FilterWidget(session)
+    widget.bind(layer)
+    counts, _ = widget._histogram("frame")
+    assert counts.sum() >= n * 0.9                          # both files
+    layer.set_files([1])
+    counts, edges = widget._histogram("frame")
+    assert counts.sum() <= n // 2
+    assert edges[-1] < 2_500                                # file 0's long movie gone
+
+
+
+def test_the_line_is_what_the_other_bounds_keep_at_the_bars_height(app):
+    from smappy.gui.render_tab import FilterWidget, kept_line
+    from smappy.session import Session
+    rng = np.random.default_rng(4)
+    n = 20_000
+    photons = rng.uniform(0, 1000, n)
+    session = Session(Localizations({
+        "x_nm": rng.uniform(0, 1e4, n), "y_nm": rng.uniform(0, 1e4, n),
+        "frame": np.arange(n), "photons": photons}, {"units": "nm"}))
+    layer = session.layers[0]
+    widget = FilterWidget(session)
+    widget.bind(layer)
+    widget._select("frame")
+    widget._show_field()
+    assert widget._kept("frame") is None and not widget.kept.isVisible()
+    layer.set_bound("frame", None, 5000)            # its own bound: no line
+    widget._show_field()
+    assert widget._kept("frame") is None
+    layer.set_bound("photons", 500, None)           # keeps half
+    widget._show_field()
+    assert widget.kept.isVisible()
+    kept = widget._kept("frame")
+    _, edges = widget._histogram("frame")
+    frame, kept_photons = (np.asarray(layer.locs[c]) for c in ("frame", "photons"))
+    want, _ = np.histogram(frame[kept_photons >= 500].astype(float), bins=edges)
+    assert np.array_equal(kept, want)
+    assert kept.sum() > (photons[:5000] >= 500).sum()   # the frame bound left out
+    layer.set_bound("photons", 980, None)           # keeps 2 %: still the bars' height
+    widget._show_field()
+    counts, _ = widget._histogram("frame")
+    _, line = widget.kept.getData()
+    assert line.max() == pytest.approx(counts.max())
+    assert kept_line(np.array([100, 50]), np.array([0, 0])).max() == 0
