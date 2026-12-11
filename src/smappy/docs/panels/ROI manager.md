@@ -456,7 +456,10 @@ draft is measured the same way before it is added, a moment after it last
 moved, with nothing stored: its numbers are in the Regions tab, to decide
 whether it is worth adding, and *Add* keeps them for the ROI if the draft
 is still where they were measured.  With
-*draw its figures* on, the step whose tab is open is drawn as well.  A step
+*draw its figures* on, the step whose tab is open is drawn as well -- for a
+draft, every step of the project's own, in the ROI results window titled
+*draft, not added* (a draft is then measured even with *measure the
+selected ROI* off).  A step
 that keeps the data its figure is drawn from with its result
 (Localization Statistics, Binding kinetics) draws it from what is stored;
 any other runs again, current or not, since its figure is drawn from the

@@ -566,6 +566,29 @@ def test_a_draft_is_measured_before_add_and_add_does_not_measure_it_again(app, m
     window.close()
 
 
+def test_each_new_draft_is_drawn_in_the_roi_results_window(app, monkeypatch):
+    """With *draw its figures* on, the figures follow the draft as its
+    numbers do: clicking one place after another showed the new numbers
+    beside the selected ROI's old figures (Jonas, 2026-12-11).  With only
+    *draw* ticked a draft is measured too, as a selected ROI is."""
+    monkeypatch.setattr(pipeline_module, "block_steps", lambda block: steps(Drawing))
+    window, _project = a_window(app)
+    window.refresh(files=True)
+    window.set_measuring(False)
+    window.set_plotting(True)
+    site = window._site
+    centres = []
+    for x in (0.0, 1000.0):
+        window._zoom_clicked(x, x)
+        assert window._draft_timer.isActive()
+        window._measure_draft()
+        assert "draft, not added" in site.windowTitle()
+        axes = site.figures["Drawing"].panes[""].figure.axes
+        centres.append(np.mean(axes[0].get_xlim()))
+    assert abs(centres[0]) < 200 and abs(centres[1] - 1000) < 200
+    window.close()
+
+
 def test_with_measuring_off_a_draft_is_not_measured(app, monkeypatch):
     monkeypatch.setattr(pipeline_module, "block_steps", lambda block: steps(Drawing))
     window, _project = a_window(app)

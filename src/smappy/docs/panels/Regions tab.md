@@ -386,7 +386,10 @@ before running all of them.
 Opens the *ROI results* window beside the ROI manager (and the manager, if
 it is not open): what the steps draw for the selected ROI, a tab per
 enabled step and per step ticked under *from chains and scripts*, redrawn
-in place by the next ROI.  A step that keeps the data
+in place by the next ROI.  A draft in the ROI manager -- a click on empty
+space or on a track, before *Add* -- is measured and drawn there too, with
+the project's own steps, the window titled *draft, not added*; so is it
+with this tick alone.  A step that keeps the data
 its figure is drawn from with its result -- Localization Statistics,
 Binding kinetics -- draws it from what is stored, without measuring again;
 any other step whose tab is open runs again for its figure.  Ticking it

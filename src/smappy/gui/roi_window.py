@@ -2692,7 +2692,7 @@ class ROIManagerWindow(QMainWindow):
             self._site = SiteWindow(self)
             # switching evaluator asks for that one: until it is looked at,
             # it has not been run and there is nothing to draw
-            self._site.shown.connect(lambda label: self.evaluate_active(label))
+            self._site.shown.connect(self._site_tab_shown)
             # closed by hand: measuring for a window nobody is looking at is
             # the cost this whole arrangement exists to avoid
             self._site.closed.connect(lambda: self.set_plotting(False))
@@ -2709,6 +2709,14 @@ class ROIManagerWindow(QMainWindow):
                 walk.setContext(Qt.WindowShortcut)
                 walk.activated.connect(lambda step=step: self._step_tile(step))
         return self._site
+
+    def _site_tab_shown(self, label: str) -> None:
+        """A tab of the ROI results window looked at: the draft's figures
+        while there is a measured draft, else the selected ROI's."""
+        if self.draft_result() is not None:
+            self._draw_draft()
+        else:
+            self.evaluate_active(label)
 
     def evaluate_active(self, label: Optional[str] = None, now: bool = False) -> None:
         """Measure the ROI being looked at, and draw what its evaluator draws.
@@ -2864,7 +2872,10 @@ class ROIManagerWindow(QMainWindow):
     # ROI is, before *Add*: its numbers decide whether it is worth adding
     # (Jonas, 2026-11-30).  Nothing is stored or logged until it is added
     # (`ROIProject.measure_draft`); then the record goes to the ROI
-    # (`adopt_draft`) rather than being measured again.
+    # (`adopt_draft`) rather than being measured again.  With *draw its
+    # figures* on, the draft's figures are drawn in the ROI results window
+    # in place of the selected ROI's: clicking track after track showed the
+    # new numbers beside the old figures (Jonas, 2026-12-11).
     def _draft_key(self) -> Optional[str]:
         """The draft as it stands -- file, place, shape, lines, angle,
         ranges, track -- to tell whether its numbers are still its own."""
@@ -2915,7 +2926,7 @@ class ROIManagerWindow(QMainWindow):
         if self._draft_measure is not None and self._draft_measure["key"] != key:
             self._draft_measure = None
             self.draft_measured.emit()
-        if key is not None and self._draft_measure is None and self.measuring():
+        if key is not None and self._draft_measure is None and self._drafts_measured():
             self._draft_timer.start()
 
     def _measure_draft(self) -> None:
@@ -2923,7 +2934,7 @@ class ROIManagerWindow(QMainWindow):
         Called by a timer: it never raises."""
         try:
             key = self._draft_key()
-            if key is None or not self.measuring() or self._evaluating \
+            if key is None or not self._drafts_measured() or self._evaluating \
                     or self.draft_result() is not None:
                 return
             from .merging import _MERGERS
@@ -2937,19 +2948,50 @@ class ROIManagerWindow(QMainWindow):
                 return
             self._evaluating = True
             try:
-                record, _ = self.project.measure_draft(roi)
+                record, results = self.project.measure_draft(roi)
             finally:
                 self._evaluating = False
-            self._draft_measure = {"key": key, "record": record}
+            self._draft_measure = {"key": key, "record": record, "results": results}
             failed = [label for label, entry in (record.get("steps") or {}).items()
                       if "error" in entry]
             self.status.showMessage(
                 "draft measured: its numbers are in the Regions tab; Add (Enter) keeps them"
                 + (f" -- {', '.join(failed)} failed" if failed else ""))
             self.draft_measured.emit()
+            self._draw_draft()
         except Exception as error:      # noqa: BLE001 -- a timer's callable
             self._evaluating = False
             self.status.showMessage(f"the draft was not measured: {error}")
+
+    def _drafts_measured(self) -> bool:
+        """Is a draft measured?  When the selected ROI would be: measured,
+        or its figures drawn."""
+        return self.measuring() or self.plotting()
+
+    def _draw_draft(self) -> None:
+        """The measured draft's figures in the ROI results window, a tab per
+        step of the project's own -- the steps a draft is measured with; a
+        group's results belong to an ROI its chain ran on, which a draft is
+        not."""
+        measured = self.draft_result()
+        if measured is None or not self.plotting():
+            return
+        from ..roi_manager import pipeline as pipeline_module
+        labels = [step.label for step in self.project.resolved()]
+        window = self.site_window()
+        window.set_steps(labels)
+        window.title_for("draft, not added")
+        failed = pipeline_module.errors(measured["record"])
+        results = measured.get("results") or {}
+        for label in labels:
+            result = results.get(label)
+            if label in failed:
+                window.show_message(label, failed[label], failed=True)
+            elif result is not None and result.figures():
+                window.show_plots(label, result.figures(), "draft, not added")
+            elif result is not None:
+                window.show_message(label, "this step draws nothing; its "
+                                           "numbers are in the Regions tab")
 
     def _draw_overlays(self, roi) -> None:
         """What the per-region steps drew over this ROI (`Result.overlays`),
