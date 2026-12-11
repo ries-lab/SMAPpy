@@ -53,6 +53,8 @@ as the uncoating marker (He 2020) need a second channel or a different experimen
 * **Jonas's movies** (`Vienna/Data/smappy test/CME`, iCloud): CLC-Halo (JF552 + JF639b), one channel recorded,
   TIRF, 200 x 200 px of 127 nm, 50 ms every 2 s; 151 frames (638 nm at 100 %) and 301 frames (638 nm at 10 %,
   1 h later).  Bright: spots thousands of counts above a background of ~300 (offset ~150).
+  A third (561 nm at 3 %, 638 nm off, 151 frames) and a fourth, `SNAP_Cell1_2s.tif` (512 x 512 px of 160 nm,
+  150 frames every 2 s, background ~2000 counts).
 * **DASC's raw data** (NIH figshare, doi:10.35092/yhjc.12198225, CC BY 4.0; 469 movies, 223 GB, `.tif.bz2`):
   eGFP-CLCa in RPE cells, 1 s frames, 7.5 min.  Downloaded to `~/.cache/smappy_cme/dasc`: two siControl movies
   (`EAP_KD`) and one control cell of the two-colour set (`CLC_AP2_dual`, clc and ap2), with the readme and
@@ -70,13 +72,10 @@ cmeAnalysis's significance test, buffer frames, gap closing and merge/split hand
 **The brightness of each structure rises, their number does not.**  Over the first movie (5 min, 638 nm at 100 %)
 the spots' count is flat (end/start 0.99) while the median spot intensity doubles (1.96), and the 40 structures
 present throughout grow 2.4-fold; the diffuse background in the cell rises 1.24-fold, outside it 1.13.  In the
-second movie (10 min, 638 nm at 10 %) the persistent structures grow 1.27-fold, the count again flat.  So it is
-a gain on the structures that grows with the light dose, not more events and not mainly background.  A
-candidate, if the JF552 channel was recorded: the JF639b acceptor bleaching under 638 nm and the JF552 donor
-dequenching (FRET in the dense lattice).  To check with Jonas: which channel was recorded.  For the analysis it
-means: intensities are corrected by a per-frame gain on the *amplitudes*, measured from the structures present
-throughout (the median of their intensity relative to their own mean, smoothed in time) -- not by scaling the
-frames, since the background rises differently; and the gain curve is shown, so a user sees it.
+second movie (10 min, 638 nm at 10 %) the persistent structures grow 1.27-fold, in the third (638 nm off)
+0.99-fold.  So the rise grows with the far-red dose.  FRET is unlikely (the 640 channel's dyes blink); Jonas's
+reading: phototoxicity stalls the pits, which keep gathering clathrin -- biology, not an artefact.  So the
+brightness curve is always measured and shown, and divided out only on request (*divide it out*, off).
 
 **Close structures are common enough to matter.**  With a 3-sigma detection on every 10th frame, 12-15 % of the
 spots have a neighbour within 600 nm (where 9 x 9 px fit windows overlap and a single-emitter fit takes some of
@@ -86,6 +85,52 @@ or larger structures (plaques).
 
 **2 s frames** are fine for productive pits (20-120 s, 10-60 frames); events of 2-6 s are 1-3 frames.  1 s frames
 later if the short class matters (and for DASC).
+
+## What was built (2026-12-11), and how it did
+
+`Localize/CME events` (`plugins/fit_cme.py`, `smappy/cme.py`), `Analysis/Tracking/CME analysis`
+(`plugins/cme_analysis.py`), the chain *CME lifetimes*, the tab set *CME*, `smappy.simulate.cme`, their pages and
+`tests/test_cme.py`.  Phases 1 and 2 below, with these departures from the design:
+
+* **No C++ fixed-width model.**  The detection is the standard free-width Gaussian (cutoff 1.0); the fixed width
+  enters only the joint fit, which is linear and in numpy (`joint_fit`: per frame, groups of overlapping windows
+  solved together, lone windows batched).  The width is the most common per-track median fitted width over the
+  brighter half of the tracks (the plaques had pulled a global mode to 2.2 px for 1.3).
+* **Significance**: amplitude over its standard error, the error scaled by the reduced chi-square where it
+  exceeds one -- against photon noise alone, the lumpy background of a cell made nearly every buffer frame
+  significant.  4.4 % at empty places of a simulation at alpha 0.05.
+* **No u-track gap closing with merges and splits.**  The standard global linker (memory 2), then, in passes until
+  nothing changes: pieces of one structure joined where the light stayed significant between them however long
+  the peak finder missed it (`joins`; on the third movie a bright pit was missed for 6 frames and more, again and
+  again, each piece "not at background"), or where two tracks sit on one structure at once (`duplicates`), and
+  each track extended into the significant frames beside it (`extensions`).  A pass refits only the rows near a
+  change (`refit`: 46 s to 18 s on the third movie; the fourth, 512 x 512, had not finished in 10 min without it).
+  Merges and splits are a *compound* flag (a track starting or ending within 250 nm of one that goes on).
+* **No one-against-two test, no extended-structure fit** (phase 3): rows closer than one sigma are fitted as one
+  spot and flagged `overlap`; a track whose fitted width is 1.5 times the PSF's is flagged `extended`.
+* **Brightness**: measured from the detection fit's photons of the structures present in 90 % of the frames
+  (fixed effects, alternating medians), shown, divided out only on request.
+* **Lifetime mixture**: an exponential and a Weibull (Loerke's Rayleigh could not hold the pits' long tail on the
+  fourth movie, and the two swapped roles); still a poor description there (shape 1.1), so off by default.
+* **No cell normalisation** before pooling; a batch pools each movie's medians and all lifetimes.
+
+**Simulation** (150 frames, 128 x 128, 2 s): valid tracks' lifetimes 0.93 (abortive) and 1.00 (productive) of the
+truth; 54 % of complete productive events found as valid tracks (the rest overlap others), 14 % of abortive ones
+(most are 1-2 frames at 2 s); brightness end/start 1.44 for 1.49.
+
+**The movies** (`CME events` then `CME analysis`, defaults; 2 s frames, conversion 1 assumed):
+
+| movie | tracks | complete | persistent | valid | pits / abortive | lifetime median pits / abortive | initiations per um^2 min | brightness end/start |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1: 638 nm 100 %, 5 min | 770 | 475 | 56 | 261 | 47 / 209 | 40 s / 14 s | 0.88 | 2.15 |
+| 2: 638 nm 10 %, 10 min | 782 | 494 | 86 | 203 | 20 / 164 | 30 s / 14 s | 0.48 | 1.36 |
+| 3: 638 nm off, 5 min | 193 | 30 | 110 | 7 | -- | -- | 0.09 | 1.02 |
+| 4: SNAP_Cell1, 512 x 512, 5 min | 7997 | 5520 | 139 | 2629 | 818 / 1655 | 44 s / 12 s | 0.69 | 1.23 |
+
+The fourth movie is textbook CME: cohorts that rise, plateau and end sharply, ~0.7 initiations per um^2 per min.
+The third, though Jonas expected it to be the most normal, has almost no turnover: most structures stay the whole
+movie, and its raw frames' spot pattern changes least over 20 s of the four (0.28, against 0.63, 0.40 and 1.17).
+Whether that is the cell or the 561 nm at 3 % is for Jonas.
 
 ## Design
 
@@ -170,6 +215,8 @@ against, and the density can be turned up until neighbours overlap -- the joint 
 
 ## Open
 
-* Which channel the two movies recorded (JF552 or JF639b), and so what the rising gain is.
-* The PSF width: the movie's spots are ~1.35 px (170 nm), wider than an NA 1.49 PSF; fixed from the bright
-  isolated spots, or from the microscope?
+* Movie 3's stillness: the cell, or the light?
+* The cameras' conversion and offset for Jonas's movies (assumed 1 and 150): they change the photons, not the
+  classes.
+* Phase 3 (close structures beyond the joint fit) once measured to matter; phase 4 (a second colour); DASC with 1 s
+  frames.

@@ -1,0 +1,51 @@
+# Clathrin-mediated endocytosis in a TIRF movie, from the raw movie to one
+# row of numbers: every clathrin structure a track, measured in every frame
+# of its life and in the frames before and after it (CME events); each
+# track's category and class -- pit, abortive, visitor -- its lifetime, the
+# initiation density and the cohorts (CME analysis); an ROI per pit for the
+# ROI manager (Segment regions).  A batch runs it over a folder of movies,
+# one row each.  The plan behind it is docs/cme-plan.md.  Shipped as a
+# chain: every step is the shipped plugin with its settings; the movie
+# (`fit.source.path`) is the file the chain runs on, never kept in it.
+schema: smappy-chain-v1
+path: Analysis/Tracking/Workflow/CME lifetimes
+description: >-
+  Finds every clathrin structure of a TIRF movie as a track with its
+  intensity over time, classifies the tracks into pits, abortive structures
+  and visitors, and reports lifetimes, initiation density and cohorts, in
+  one run.
+grouping: ungrouped                 # tracks are made of localizations
+interface:                          # what differs between data sets, not tuning
+  fit.source.path: movie           # a batch sets it per file
+  fit.measure.buffer_frames: frames before and after
+  fit.gain.on: divide out brightness
+  analysis.classes.threshold_photons: threshold
+steps:
+  - plugin: Localize/CME events
+    label: fit
+    version: "1"
+    values: {}                     # the fitted table saved beside the movie, as the fitter does
+  - plugin: Analysis/Process/Layers
+    label: layers
+    version: "2"
+    values:
+      layers:
+        - grouped: false           # a track's rows are one per frame, buffers included
+          start: empty             # the default filter would drop the frames at background
+          bounds: []
+      remove: false
+  - plugin: Analysis/Tracking/CME analysis
+    label: analysis
+    version: "1"
+    values: {}
+  - plugin: Analysis/Regions/Segment regions
+    label: pits
+    version: "5"
+    values:                        # an ROI per pit, for the ROI manager
+      method: ids
+      ids.column: track_id
+      ids.min_size: 2              # CME analysis decides, not the size
+      ids.membership: id
+      ids.keep: ccp == 1           # CME analysis' pits
+      keep_rejected: false
+      replace: true

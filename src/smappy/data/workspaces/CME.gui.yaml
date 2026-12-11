@@ -1,0 +1,12 @@
+# A tab set: View > Workspace > Tabs > CME (`workspace.Workspace.add_tabs`).
+version: 1
+tabs:
+- name: CME
+  header: analysis
+  instances:
+  - plugin: Localize/CME events
+  - plugin: Analysis/Tracking/CME analysis
+    line_above: true
+  - plugin: Analysis/Tracking/Workflow/CME lifetimes
+  - plugin: Analysis/Regions/Segment regions
+    line_above: true

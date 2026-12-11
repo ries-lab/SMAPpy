@@ -336,6 +336,25 @@ papers and in other software.
   moves along the line draws a slanted streak, its slope the speed, and a
   pause a vertical stretch.
 
+## Endocytosis
+
+* **TIRF** (total internal reflection fluorescence): light that reaches only
+  about 100 nm into the sample from the coverslip, so a movie shows the
+  plasma membrane where the cell sits and little of the cell above it.
+* **CME** (clathrin-mediated endocytosis): the cell taking in membrane and
+  cargo through pits coated with clathrin, which grow and pinch off as
+  vesicles.
+* **clathrin-coated pit** (CCP, also called a productive pit): a coat that
+  matures and leaves as a vesicle.
+* **abortive structure** (also called an abortive pit, or a transient
+  coat): a coat that starts and falls apart before it matures -- short and
+  dim.
+* **lifetime**: how long a structure is seen, from its first frame to its
+  last; only a structure seen whole (not cut by the movie's start or end,
+  at background before and after) has one.
+* **cohort**: the structures whose lifetimes fall in one range, their
+  intensity traces stretched to one length and averaged.
+
 ## Two colours
 
 * **splitter** (also called a dual-view or image splitter): optics that put
