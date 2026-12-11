@@ -248,10 +248,10 @@ is its step's key, so renaming a step renames it (`renamed_interface`); one
 whose step is gone, or that names a part rather than a field, is left out when
 the chain is built (`ChainPlugin.interface`).
 A fitter step whose file's camera is not recognised adds, after the chain's
-own, its *camera* selector and the camera numbers nothing has said
-(`_FitPlugin.camera_keys`, merged by `ChainPlugin.describe`): a crop saved
-again without Micro-Manager's metadata is fitted from the top of the form, and
-the fields go once a camera is chosen.
+own, its *microscope* selector -- which brings the microscope's camera -- and
+the camera numbers nothing has said (`_FitPlugin.camera_keys`, merged by
+`ChainPlugin.describe`): a crop saved again without Micro-Manager's metadata
+is fitted from the top of the form, and the fields go once the camera is known.
 
 ### Where chains live
 

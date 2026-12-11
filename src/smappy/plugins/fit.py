@@ -993,10 +993,12 @@ class _FitPlugin(Plugin):
 
     def camera_keys(self, settings) -> Dict[str, str]:
         """``{dotted field: label}`` a chain shows among its key parameters while this file's
-        camera is not recognised: the camera to choose and the numbers no one has said.  In a
-        chain the camera part sits folded in a step, and a file the database does not know --
-        a crop saved again without Micro-Manager's metadata -- stopped the run with a notice
-        that pointed into it.  Empty for a recognised or chosen camera and a simulation."""
+        camera is not recognised: the microscope to choose, which brings its camera, and the
+        numbers no one has said.  In a chain the camera part sits folded in a step, and a file
+        the database does not know -- a crop saved again without Micro-Manager's metadata --
+        stopped the run with a notice that pointed into it.  The microscope rather than the
+        camera: it is what a user knows the data came from, and it brings the pixel too.  Empty
+        for a recognised or chosen camera and a simulation."""
         from ..io.tiff import SIMULATED
         if settings.camera.camera:
             return {}
@@ -1006,7 +1008,7 @@ class _FitPlugin(Plugin):
         origin = (resolved.sources or {}).get("camera_name")
         if origin is not None and (origin.kind, origin.detail) == SIMULATED:
             return {}
-        keys = {"camera.camera": "camera"}
+        keys = {"camera.microscope": "microscope"}
         for name in resolved.missing:
             if name in self.CAMERA_KEYS:
                 field_name, label = self.CAMERA_KEYS[name]

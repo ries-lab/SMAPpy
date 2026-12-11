@@ -1,5 +1,4 @@
 """A chain's interface: the few settings it asks, the steps folded away."""
-from dataclasses import replace
 
 from smappy import chain
 from smappy.chain import ChainSpec, Step, chain_class
@@ -85,8 +84,8 @@ def test_a_workflow_offers_its_fitters_training_window_and_takes_the_model_it_ch
     panel.deleteLater()
 
 
-def test_an_unrecognised_camera_puts_its_selector_and_missing_numbers_among_the_key_parameters(tmp_path):
-    # a crop saved again without Micro-Manager's metadata: the camera part, folded in the step,
+def test_an_unrecognised_camera_puts_the_microscope_and_missing_numbers_among_the_key_parameters(tmp_path):
+    # a crop saved again without Micro-Manager's metadata: the microscope, folded in the step,
     # is asked at the top -- what the OME header still says (the pixel) is not asked
     from pathlib import Path
 
@@ -103,8 +102,46 @@ def test_an_unrecognised_camera_puts_its_selector_and_missing_numbers_among_the_
     settings.fit.source.path = str(movie)
     keys = cls().describe(None, settings).keys
     assert keys["fit.source.path"] == "movie"                   # the chain's own first
-    assert keys["fit.camera.camera"] == "camera"
+    assert keys["fit.camera.microscope"] == "microscope"
+    assert "fit.camera.camera" not in keys
     assert {"fit.camera.conversion", "fit.camera.offset"} <= set(keys)
     assert "fit.camera.pixelsize_um" not in keys and "fit.camera.frame_time_ms" not in keys
-    settings.fit.camera.camera = "Fusion BT 1"
-    assert "fit.camera.camera" not in cls().describe(None, settings).keys
+    settings.fit.camera.microscope = "M5"                      # brings its camera: all known
+    assert not any(k.startswith("fit.camera.") for k in cls().describe(None, settings).keys)
+
+
+def test_choosing_the_microscope_among_the_key_parameters_removes_it_only_after_its_own_event(tmp_path):
+    # the combo box that took the click goes with the keys it changed: deleted at once, inside its
+    # own mouse event, it segfaulted (QComboBoxPrivateContainer::eventFilter, 2026-12-11)
+    import pytest
+    pytest.importorskip("PySide6")
+    from pathlib import Path
+
+    import numpy as np
+    import shiboken6
+    import tifffile
+    from PySide6.QtWidgets import QApplication
+
+    import smappy.plugins as plugins
+    from smappy.gui.plugin_panel import PluginPanel
+    from smappy.session import Session
+    app = QApplication.instance() or QApplication([])
+    movie = tmp_path / "cell_MMStack_Pos0.ome.tif"
+    tifffile.imwrite(movie, np.zeros((4, 16, 16), np.uint16), ome=True,
+                     metadata={"axes": "TYX", "PhysicalSizeX": 0.127, "PhysicalSizeY": 0.127})
+    cls = chain_class(chain.read(Path(plugins.__file__).parent / "cme_lifetimes.chain.yaml"))
+    panel = PluginPanel(cls, Session())
+    panel.form.set_values({"fit.source.path": str(movie)})
+    form = panel.form
+    form.set_keys(cls().describe(None, form.value()).keys)
+    proxy = form.key_fields["fit.camera.microscope"]
+    form.set_values({"fit.camera.microscope": "M5"})
+    form.set_keys(cls().describe(None, form.value()).keys)     # what the panel does on the edit
+    assert "fit.camera.microscope" not in form.key_fields
+    assert shiboken6.isValid(proxy)                              # not inside its own event
+    from PySide6.QtCore import QCoreApplication, QEvent
+    QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    app.processEvents()
+    assert not shiboken6.isValid(proxy)
+    assert form.value().fit.camera.microscope == "M5"
+    panel.deleteLater()

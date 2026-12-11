@@ -1459,10 +1459,11 @@ class SettingsForm(QWidget):
         keys_box = QWidget()
         column = QVBoxLayout(keys_box)
         column.setContentsMargins(0, 0, 0, 0)
-        rows = QWidget()
+        self._keys_column, self._form_layout = column, form_layout
+        self._keys_rows = QWidget()
         self._keys_form = form_layout()
-        rows.setLayout(self._keys_form)
-        column.addWidget(rows)
+        self._keys_rows.setLayout(self._keys_form)
+        column.addWidget(self._keys_rows)
         # below the keys, what `set_keys` never clears: a chain's step's window buttons (`PluginPanel`)
         self.keys_foot = QWidget()
         QVBoxLayout(self.keys_foot).setContentsMargins(0, 0, 0, 0)
@@ -1579,8 +1580,18 @@ class SettingsForm(QWidget):
             self._sync_keys()
             return
         self._keys = keys
-        while self._keys_form.rowCount():
-            self._keys_form.removeRow(0)
+        # the old rows go whole and later: the edit that changed the keys may be one of them, a
+        # camera chosen in its combo box, and deleting that box inside its own mouse event
+        # segfaulted in `QComboBoxPrivateContainer::eventFilter` (2026-12-11)
+        for proxy in self.key_fields.values():
+            proxy.blockSignals(True)
+        old = self._keys_rows
+        self._keys_rows = QWidget()
+        self._keys_form = self._form_layout()
+        self._keys_rows.setLayout(self._keys_form)
+        self._keys_column.insertWidget(0, self._keys_rows)
+        old.hide()
+        old.deleteLater()
         self.key_fields = {}
         for path, label in keys.items():
             spec = self.spec_at(path)
