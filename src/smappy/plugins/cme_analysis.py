@@ -12,7 +12,7 @@ is Loerke et al.'s (2009) two main populations.  Where it departs: `smappy.cme`'
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Optional
 
 import numpy as np

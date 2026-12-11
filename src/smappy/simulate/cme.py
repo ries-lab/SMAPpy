@@ -32,7 +32,7 @@ its photons per frame (with the gain) as a list of arrays.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
-from typing import Dict, Optional
+from typing import Optional
 
 import numpy as np
 
