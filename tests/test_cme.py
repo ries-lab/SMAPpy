@@ -283,3 +283,10 @@ def test_the_plugins_find_and_classify_the_events_of_a_written_movie(tmp_path):
     p = pool_batch(tmp_path)
     assert p["movies"] == 1 and p["ccp_n"] == row["ccp"]
     assert pooled([row, row])["ccp_n"] == 2 * row["ccp"]
+
+
+def test_a_track_is_its_class_or_a_plaque_when_it_persists():
+    cls = np.array([1, 2, 3, 0, 0, 0])
+    category = np.array([0, 0, 0, 5, 1, 4])                 # persistent, not at background, cut
+    assert cme.structures(cls, category).tolist() == [1, 2, 3, 4, 0, 0]
+    assert cme.STRUCTURES[4] == "plaque"

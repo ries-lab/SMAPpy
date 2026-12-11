@@ -333,6 +333,33 @@ class ColumnROIsSettings:
                                 ("ends", "first to last localization")],
                        help="the ROI's angle from its trace: for directed tracks "
                             "(motors); none for diffusion, where it means nothing")
+    keywords: str = param("", label="keyword from", choices=lambda: named_codes_choices(),
+                          help="an attribute that names what each id is (CME analysis' "
+                               "structure): its name becomes the ROI's keyword, in a list "
+                               "of the attribute's name; empty: none")
+
+
+def named_codes_choices() -> List:
+    """*keyword from*'s menu: none, and the attributes known to carry names for their codes;
+    a table's own are offered by the plugin's `describe`."""
+    return [("", "none"), ("structure", "structure")]
+
+
+def code_names(locs, column: str) -> Dict[int, str]:
+    """``{code: name}`` for an attribute whose codes the table names in its metadata under the
+    attribute's own name (CME analysis' ``structure``, ``cme_class``); empty when it does not."""
+    named = (getattr(locs, "metadata", None) or {}).get(column)
+    if isinstance(named, dict):
+        out = {}
+        for k, v in named.items():
+            try:
+                out[int(k)] = str(v)
+            except (TypeError, ValueError):
+                continue
+        return out
+    if isinstance(named, (list, tuple)) and all(isinstance(v, str) for v in named):
+        return dict(enumerate(named))
+    return {}
 
 
 def hull(xy: np.ndarray) -> Optional[List[List[float]]]:

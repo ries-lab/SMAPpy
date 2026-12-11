@@ -34,6 +34,8 @@ LABEL = "CME analysis"
 #: the columns written on the localizations, and the table's metadata keys naming their codes
 CLASS_COLUMN = "cme_class"
 CATEGORY_COLUMN = "cme_category"
+#: CCP, abortive, visitor or plaque (`cme.STRUCTURES`): the ROIs' keyword in the chain
+STRUCTURE_COLUMN = "structure"
 #: what a movie's summary is, in a batch's results (`smappy.cme.pool_batch`)
 KIND = "cme summary"
 
@@ -268,7 +270,11 @@ class CMEAnalysis(Plugin):
         ctx.report("classifying the tracks")
         out = analyse(locs, settings, record, float(frame_s))
         ids, v, cls, cat = out["ids"], out["values"], out["class"], out["category"]
+        kind = cme.structures(cls, cat)
+        # no "structure" here: the ROIs' keyword list has that name, and a results column of it
+        # would make *Filter ROIs*' structure == "abortive" ambiguous
         values = {**v, "category": cat.astype(np.float64), "class": cls.astype(np.float64),
+                  "plaque": (kind == 4).astype(np.float64),
                   "ccp": (cls == 1).astype(np.float64), "abortive": (cls == 2).astype(np.float64),
                   "visitor": (cls == 3).astype(np.float64), "lifetime_weight": out["weights"]}
         tid = np.asarray(locs["track_id"], np.int64)
@@ -276,13 +282,16 @@ class CMEAnalysis(Plugin):
         hit = (tid >= 0) & (len(ids) > 0) & (ids[pos] == tid) if len(ids) else np.zeros(len(tid), bool)
         col_cls = np.full(len(tid), -1, np.int8)
         col_cat = np.full(len(tid), -1, np.int8)
+        col_kind = np.zeros(len(tid), np.int8)
         col_cls[hit], col_cat[hit] = cls[pos[hit]], cat[pos[hit]]
-        table = Localizations({**locs.columns, CLASS_COLUMN: col_cls, CATEGORY_COLUMN: col_cat},
-                              dict(locs.metadata))
+        col_kind[hit] = kind[pos[hit]]
+        table = Localizations({**locs.columns, CLASS_COLUMN: col_cls, CATEGORY_COLUMN: col_cat,
+                               STRUCTURE_COLUMN: col_kind}, dict(locs.metadata))
         table.metadata[CLASS_COLUMN] = {str(k): n for k, n in cme.CLASSES.items()}
         table.metadata[CATEGORY_COLUMN] = {str(k): n for k, n in cme.CATEGORIES.items()}
-        remember(table, CLASS_COLUMN, "", grouped="max")
-        remember(table, CATEGORY_COLUMN, "", grouped="max")
+        table.metadata[STRUCTURE_COLUMN] = {str(k): n for k, n in cme.STRUCTURES.items()}
+        for name in (CLASS_COLUMN, CATEGORY_COLUMN, STRUCTURE_COLUMN):
+            remember(table, name, "", grouped="max")
         step = {"label": LABEL, "plugin": self.path, "version": self.version,
                 "parameters": settings_values(settings)}
         region = column_table(table, "track_id", LABEL, ids, values, step, layer=ctx.layer,
@@ -326,7 +335,7 @@ class CMEAnalysis(Plugin):
             lines.append(f"initiations per um^2 per min over {out['area_um2']:.0f} um^2 of cell: all "
                          f"{d['all']:.3f}, pits {d['ccp']:.3f}, abortive {d['abortive']:.3f}; "
                          f"persistent structures {d['persistent_per_um2']:.3f} per um^2")
-        lines.append(f"{CLASS_COLUMN} and {CATEGORY_COLUMN} written; the tracks kept as "
+        lines.append(f"{CLASS_COLUMN}, {CATEGORY_COLUMN} and {STRUCTURE_COLUMN} written; the tracks kept as "
                      f"'per track_id: {LABEL}'")
         return lines
 

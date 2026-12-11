@@ -2,8 +2,8 @@
 # row of numbers: every clathrin structure a track, measured in every frame
 # of its life and in the frames before and after it (CME events); each
 # track's category and class -- pit, abortive, visitor -- its lifetime, the
-# initiation density and the cohorts (CME analysis); an ROI per pit for the
-# ROI manager (Segment regions).  A batch runs it over a folder of movies,
+# initiation density and the cohorts (CME analysis); an ROI per track for the
+# ROI manager, its keyword CCP, abortive, visitor or plaque (Segment regions).  A batch runs it over a folder of movies,
 # one row each.  The plan behind it is docs/cme-plan.md.  Shipped as a
 # chain: every step is the shipped plugin with its settings; the movie
 # (`fit.source.path`) is the file the chain runs on, never kept in it.
@@ -39,13 +39,14 @@ steps:
     version: "2"
     values: {}
   - plugin: Analysis/Regions/Segment regions
-    label: pits
+    label: structures
     version: "5"
-    values:                        # an ROI per pit, for the ROI manager
+    values:                        # an ROI per classified track, for the ROI manager
       method: ids
       ids.column: track_id
       ids.min_size: 2              # CME analysis decides, not the size
       ids.membership: id
-      ids.keep: ccp == 1           # CME analysis' pits
+      ids.keep: ccp or abortive or visitor or plaque   # every kind
+      ids.keywords: structure      # ... as the ROI's keyword, in the list structure
       keep_rejected: false
       replace: true

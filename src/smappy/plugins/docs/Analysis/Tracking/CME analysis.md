@@ -149,12 +149,16 @@ is still measured.  Lower it for cleaner tracks, at the cost of dim pits.
 ## Output
 
 `cme_class` on every row of the localizations (-1 none, 0 not valid, 1 pit,
-2 abortive, 3 visitor) and `cme_category` (0 valid to 6 short, the names in
-the table's metadata), and the tracks as a region table of `track_id`
-(*CME analysis*), with each track's values: `lifetime_s`, `photons_max`,
-`category`, `class`, `ccp`, `abortive`, `visitor`, `lifetime_weight` and
-more.  [Segment regions](plugin:Analysis/Regions/Segment regions)' *from
-an id column* with *keep* `ccp == 1` makes the pits ROIs.
+2 abortive, 3 visitor), `cme_category` (0 valid to 6 short) and `structure`
+(1 CCP, 2 abortive, 3 visitor, 4 plaque -- a persistent track, there from the
+movie's start to its end, a flat clathrin lattice rather than a pit; 0 none),
+the names in the table's metadata, and the tracks as a region table of
+`track_id` (*CME analysis*), with each track's values: `lifetime_s`,
+`photons_max`, `category`, `class`, `ccp`, `abortive`, `visitor`, `plaque`,
+`lifetime_weight` and more.
+[Segment regions](plugin:Analysis/Regions/Segment regions)' *from an id
+column* with *keep* `ccp or abortive or visitor or plaque` and *keyword from* `structure` makes an
+ROI of each, with its kind as a keyword.
 
 The text gives the counts per category and class, the threshold, each
 class's weighted median lifetime and median maximum, and the densities.

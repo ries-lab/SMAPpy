@@ -1,6 +1,6 @@
 ---
 version: "5"
-covers: [smappy.plugins.region_column.trace_values, smappy.roi_manager.core.ROIProject.add_site, smappy.plugins.segment.SegmentRegions.run, smappy.plugins.segment.SegmentRegions.react, smappy.plugins.segment.SegmentRegions.replaced, smappy.plugins.segment.SegmentRegions.describe, smappy.plugins.segment.candidates, smappy.plugins.segment.presets, smappy.plugins.segment.made_by, smappy.plugins.segment.draw_as, smappy.plugins.segment.place_positions, smappy.plugins.segment.draw_values, smappy.segmentation.find_circles, smappy.segmentation.ring_kernel, smappy.segmentation.disc_kernel, smappy.segmentation.radii, smappy.segmentation.density_image, smappy.segmentation.filter_radii, smappy.segmentation.peaks, smappy.segmentation.too_close, smappy.segmentation.measure_ring, smappy.segmentation.measure_disc, smappy.segmentation.measure_beads, smappy.segmentation.mark_touching, smappy.segmentation.judge, smappy.segmentation.keep_test, smappy.segmentation.clauses, smappy.segmentation.read_positions, smappy.segmentation.fit_circle, smappy.segmentation.roundness, smappy.fiducials.find_beads, smappy.roi_manager.order.condition, smappy.roi_manager.core.segment_columns, smappy.roi_manager.core.ROIProject.draws_track, smappy.plugins.region_column.column_regions, smappy.plugins.region_column.hull, smappy.roi_manager.core.ROIProject.find, smappy.plugins.segment.learn, smappy.plugins.segment.examples_of, smappy.plugins.segment.similar_shape, smappy.plugins.segment.is_example, smappy.segmentation.measure_rows, smappy.plugins.segment.compared, smappy.plugins.segment.joined_keep, smappy.segmentation.mean_shift, smappy.segmentation.measure_at, smappy.segmentation.similarity_window, smappy.segmentation.window_condition, smappy.segmentation.similar_candidates]
+covers: [smappy.plugins.region_column.trace_values, smappy.roi_manager.core.ROIProject.add_site, smappy.plugins.segment.SegmentRegions.run, smappy.plugins.segment.SegmentRegions.react, smappy.plugins.segment.SegmentRegions.replaced, smappy.plugins.segment.SegmentRegions.describe, smappy.plugins.segment.candidates, smappy.plugins.segment.presets, smappy.plugins.segment.made_by, smappy.plugins.segment.draw_as, smappy.plugins.segment.place_positions, smappy.plugins.segment.draw_values, smappy.segmentation.find_circles, smappy.segmentation.ring_kernel, smappy.segmentation.disc_kernel, smappy.segmentation.radii, smappy.segmentation.density_image, smappy.segmentation.filter_radii, smappy.segmentation.peaks, smappy.segmentation.too_close, smappy.segmentation.measure_ring, smappy.segmentation.measure_disc, smappy.segmentation.measure_beads, smappy.segmentation.mark_touching, smappy.segmentation.judge, smappy.segmentation.keep_test, smappy.segmentation.clauses, smappy.segmentation.read_positions, smappy.segmentation.fit_circle, smappy.segmentation.roundness, smappy.fiducials.find_beads, smappy.roi_manager.order.condition, smappy.roi_manager.core.segment_columns, smappy.roi_manager.core.ROIProject.draws_track, smappy.plugins.region_column.column_regions, smappy.plugins.region_column.hull, smappy.plugins.region_column.code_names, smappy.roi_manager.core.ROIProject.find, smappy.plugins.segment.learn, smappy.plugins.segment.examples_of, smappy.plugins.segment.similar_shape, smappy.plugins.segment.is_example, smappy.segmentation.measure_rows, smappy.plugins.segment.compared, smappy.plugins.segment.joined_keep, smappy.segmentation.mean_shift, smappy.segmentation.measure_at, smappy.segmentation.similarity_window, smappy.segmentation.window_condition, smappy.segmentation.similar_candidates]
 ---
 
 ## What it does
@@ -925,6 +925,14 @@ every id with *at least* localizations becomes an ROI, as before.
 Only for directed tracks.  *long axis, forward in time* is the robust
 choice for a straight run; *first to last localization* for a track that
 curves.  Left at *none*, the ROIs get no angle and nothing is measured.
+
+### ids.keywords
+For an attribute whose numbers stand for named kinds, the names kept with
+the table (CME analysis' `structure`: CCP, abortive, visitor, plaque).  Each
+ROI gets the name its localizations hold most often as a keyword, in a
+keyword list named after the attribute, so the ROI manager can show, filter
+and count them by kind.  An attribute without names is refused rather than
+turned into numbers; the menu offers only those that have them.
 
 ### similar.examples
 *used ROIs* is the quick way: put ROIs on a few good structures and run;

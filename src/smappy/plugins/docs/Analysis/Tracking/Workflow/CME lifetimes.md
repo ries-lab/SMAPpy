@@ -10,7 +10,8 @@ the raw frames to one row of numbers: how many
 [clathrin-coated pits](plugin:Panels/Glossary) and
 [abortive structures](plugin:Panels/Glossary) start per µm² and minute,
 how long they live, and how bright they get -- with each event's intensity
-over time kept, and an ROI per pit in the ROI manager.
+over time kept, and an ROI per track in the ROI manager, each with its kind
+as a keyword: CCP, abortive, visitor or plaque.
 
 It is a [chain](plugin:Panels/Glossary): the plugins it runs, one after the
 other, each with its own settings in a section of this panel, inside the
@@ -36,7 +37,10 @@ between data sets:
    into categories and classes and measures lifetimes, densities and
    cohorts.
 4. [Segment regions](plugin:Analysis/Regions/Segment regions) makes an ROI
-   of each pit's track.
+   of each classified track, drawn as the track, with the keyword list
+   *structure*: CCP, abortive, visitor, or plaque for a structure there from
+   the movie's start to its end.  In the ROI manager, *annotate* shows the
+   list; *Filter ROIs* with `structure == "abortive"` keeps one kind.
 
 ## Output
 

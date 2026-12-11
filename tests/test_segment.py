@@ -438,3 +438,30 @@ def test_keep_naming_a_region_table_not_made_yet_is_said_plainly_not_as_a_fault(
     assert "walker" in state.notice.text and "Classify tracks" in state.notice.text
     assert "n_locs" not in state.notice.text
 
+
+
+def test_an_attribute_that_names_its_codes_gives_each_roi_its_name_as_a_keyword():
+    # CME analysis' structure: a number per track, the names in the table's metadata; the ROI
+    # takes the name its rows hold most, in a list of the attribute's name, in its order
+    centres = ((0, 0), (3000, 0), (0, 3000), (3000, 3000))
+    locs = blobs(centres, per=20)
+    track = np.asarray(locs["cluster_id"])
+    kind = np.select([track == 1, track == 2, track == 3], [2, 4, 0], 1).astype(np.int8)
+    kind[np.flatnonzero(track == 1)[:3]] = 1          # a minority does not decide
+    meta = {"structure": {"0": "none", "1": "CCP", "2": "abortive", "3": "visitor", "4": "plaque"}}
+    session = session_of(Localizations({**locs.columns, "track_id": track, "structure": kind},
+                                       meta))
+    settings = SegmentSettings(method="ids", ids=ColumnROIsSettings(
+        column="track_id", min_size=2, membership="id", keywords="structure"))
+    state = SegmentRegions().describe(session.context(), settings)
+    assert ("structure", "structure") in state.choices["ids.keywords"]
+    result = SegmentRegions().run(session.context(), settings)
+    words = {r.ids["track_id"]: r.annotations.get("structure") for r in result.rois}
+    assert words == {1: "abortive", 2: "plaque", 3: None, 4: "CCP"}   # none is no keyword
+    assert session.rois.annotation_lists["structure"] == ["CCP", "abortive", "visitor", "plaque"]
+    assert "abortive 1" in result.text
+    # an attribute without names is refused, not turned into numbers
+    bare = SegmentSettings(method="ids", ids=ColumnROIsSettings(
+        column="track_id", min_size=2, membership="id", keywords="cluster_id"))
+    with pytest.raises(ValueError, match="names none of its values"):
+        SegmentRegions().run(session.context(), bare)

@@ -443,6 +443,11 @@ class SegmentRegions(SegmenterPlugin):
             if found:
                 state.choices["ids.column"] = ([("", f"auto ({column})" if column else "auto")]
                                                + [(c, c) for c in found])
+            # *keyword from*: the attributes whose codes the table names
+            from .region_column import code_names
+            named = [c for c in ctx.locs.columns if code_names(ctx.locs, c)]
+            if named:
+                state.choices["ids.keywords"] = [("", "none")] + [(c, c) for c in named]
         if by_id and settings.ids.draw == "auto":
             state.hints["ids.draw"] = draw_as(column)
         if settings.method == "ids":
@@ -742,6 +747,28 @@ class SegmentRegions(SegmenterPlugin):
                         else APART if paired.get("together", 0) > 0 else SINGLE)
             return DUAL if len(np.unique(colours[region["rows"]])) > 1 else SINGLE
         angle_key = {"axis": "angle_deg", "ends": "ends_angle_deg"}.get(ids.angle)
+        # *keyword from*: an attribute that names what each id is (CME analysis' structure),
+        # its name the ROI's keyword in a list of the attribute's name
+        word_list = getattr(ids, "keywords", "") or ""
+        names: Dict[int, str] = {}
+        if word_list:
+            from .region_column import code_names
+            if word_list not in ctx.locs:
+                raise ValueError(f"keyword from: the table has no {word_list!r}")
+            names = code_names(ctx.locs, word_list)
+            if not names:
+                raise ValueError(f"keyword from: {word_list!r} names none of its values "
+                                 "(its table's metadata has no names for them)")
+            coded = np.asarray(ctx.locs[word_list], np.float64)
+
+        def code_word(region) -> Optional[str]:
+            values_here = coded[region["rows"]]
+            values_here = values_here[np.isfinite(values_here)].astype(np.int64)
+            if not len(values_here):
+                return None
+            found_codes, counts = np.unique(values_here, return_counts=True)
+            word = names.get(int(found_codes[np.argmax(counts)]))
+            return None if word in (None, "none") else word
 
         def ours(r) -> bool:
             return made_by(r, "ids") and (r.origin or {}).get("column") == column
@@ -770,6 +797,10 @@ class SegmentRegions(SegmenterPlugin):
                 out["angle_by"] = self.name
             if two:
                 out["annotations"] = {COLOURS_LIST: colour_word(region)}
+            if word_list:
+                word = code_word(region)
+                if word:
+                    out["annotations"] = {**out.get("annotations", {}), word_list: word}
             return out
 
         regions = [(r, True) for r in found] + (
@@ -799,6 +830,12 @@ class SegmentRegions(SegmenterPlugin):
             words = list(COLOUR_WORDS)
             project.set_annotation_lists({**project.annotation_lists, COLOURS_LIST:
                                           words + [w for w in have if w not in words]})
+        if word_list:
+            # the list in the attribute's own order, words the project already has after it
+            have = list(project.annotation_lists.get(word_list, []))
+            words = [w for _, w in sorted(names.items()) if w != "none"]
+            project.set_annotation_lists({**project.annotation_lists, word_list:
+                                          words + [w for w in have if w not in words]})
         with project.edit(f"{self.name}: ROIs") as step:
             replaced = []
             if settings.replace:
@@ -820,6 +857,10 @@ class SegmentRegions(SegmenterPlugin):
                      (made_roi.annotations.get(COLOURS_LIST) for made_roi in made)]
             counts = {w: words.count(w) for w in dict.fromkeys(words)}
             text += "; colours: " + ", ".join(f"{w} {n}" for w, n in counts.items())
+        if word_list:
+            words = [made_roi.annotations.get(word_list) for made_roi in made]
+            counts = {w: words.count(w) for w in dict.fromkeys(words) if w}
+            text += f"; {word_list}: " + ", ".join(f"{w} {n}" for w, n in counts.items())
         if replaced:
             text += f", replacing {len(replaced)}"
         if flat:

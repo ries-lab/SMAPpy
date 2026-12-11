@@ -1033,6 +1033,18 @@ CATEGORIES = {0: "valid", 1: "not at background", 2: "gaps", 3: "compound", 4: "
               5: "persistent", 6: "short"}
 #: a valid track's class
 CLASSES = {0: "none", 1: "CCP", 2: "abortive", 3: "visitor"}
+#: what a track is, for the ROI manager's keyword: a valid track's class, or a plaque -- a
+#: persistent track, there from the movie's start to its end, a flat lattice rather than a pit
+STRUCTURES = {0: "none", 1: "CCP", 2: "abortive", 3: "visitor", 4: "plaque"}
+
+
+def structures(cls: np.ndarray, category: np.ndarray) -> np.ndarray:
+    """`STRUCTURES` per track from its class and category: the class where it has one, a plaque
+    where it is persistent, else none."""
+    cls, category = np.asarray(cls), np.asarray(category)
+    out = np.where((cls >= 1) & (cls <= 3), cls, 0).astype(np.int8)
+    out[(out == 0) & (category == 5)] = 4
+    return out
 
 
 def categories(values: Dict[str, np.ndarray], frame_time_s: float, min_frames: int = 3,
