@@ -740,6 +740,18 @@ class ChainPlugin(Plugin):
         interface = self.interface()
         if interface:
             state.keys = interface
+        # a step's camera that is not recognised: its selector and the missing numbers on top,
+        # after the chain's own (`_FitPlugin.camera_keys`)
+        for key, step, cls in self.steps:
+            asked = getattr(cls, "camera_keys", None)
+            if asked is None:
+                continue
+            try:
+                own = cls().camera_keys(plugin_settings(cls, getattr(settings, key)))
+            except Exception:
+                own = {}
+            for name, label in own.items():
+                state.keys.setdefault(f"{key}.{name}", label)
         return state
 
     @classmethod

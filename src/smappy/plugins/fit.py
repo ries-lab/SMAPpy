@@ -986,6 +986,33 @@ class _FitPlugin(Plugin):
                 state.hints[f"finish.{part}.group_dt"] = dt
         return state
 
+    #: the camera fields a chain asks at the top while the camera is unknown, by what is missing
+    CAMERA_KEYS = {"conversion": ("conversion", "conversion"), "offset": ("offset", "offset"),
+                   "pixelsize_um": ("pixelsize_um", "pixel size"),
+                   "frame_time_ms": ("frame_time_ms", "frame time")}
+
+    def camera_keys(self, settings) -> Dict[str, str]:
+        """``{dotted field: label}`` a chain shows among its key parameters while this file's
+        camera is not recognised: the camera to choose and the numbers no one has said.  In a
+        chain the camera part sits folded in a step, and a file the database does not know --
+        a crop saved again without Micro-Manager's metadata -- stopped the run with a notice
+        that pointed into it.  Empty for a recognised or chosen camera and a simulation."""
+        from ..io.tiff import SIMULATED
+        if settings.camera.camera:
+            return {}
+        resolved = self.resolution(settings)
+        if resolved is None or resolved.camera is not None:
+            return {}
+        origin = (resolved.sources or {}).get("camera_name")
+        if origin is not None and (origin.kind, origin.detail) == SIMULATED:
+            return {}
+        keys = {"camera.camera": "camera"}
+        for name in resolved.missing:
+            if name in self.CAMERA_KEYS:
+                field_name, label = self.CAMERA_KEYS[name]
+                keys[f"camera.{field_name}"] = label
+        return keys
+
     def _notice(self, settings) -> Optional[Notice]:
         """A file whose camera the database does not know, said while it is
         chosen, with the way to add it.

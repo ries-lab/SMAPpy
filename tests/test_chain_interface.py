@@ -83,3 +83,28 @@ def test_a_workflow_offers_its_fitters_training_window_and_takes_the_model_it_ch
     asked["set_values"]({"model.path_2": "/models/far_red/model.safetensors"})
     assert panel.form.value().fit.model.path_2 == "/models/far_red/model.safetensors"
     panel.deleteLater()
+
+
+def test_an_unrecognised_camera_puts_its_selector_and_missing_numbers_among_the_key_parameters(tmp_path):
+    # a crop saved again without Micro-Manager's metadata: the camera part, folded in the step,
+    # is asked at the top -- what the OME header still says (the pixel) is not asked
+    from pathlib import Path
+
+    import numpy as np
+    import tifffile
+    movie = tmp_path / "cell_MMStack_Pos0.ome.tif"
+    tifffile.imwrite(movie, np.zeros((4, 16, 16), np.uint16), ome=True,
+                     metadata={"axes": "TYX", "PhysicalSizeX": 0.127, "PhysicalSizeY": 0.127,
+                               "TimeIncrement": 2.0, "TimeIncrementUnit": "s"})
+    import smappy.plugins as plugins
+    spec = chain.read(Path(plugins.__file__).parent / "cme_lifetimes.chain.yaml")
+    cls = chain_class(spec)
+    settings = cls.Settings()
+    settings.fit.source.path = str(movie)
+    keys = cls().describe(None, settings).keys
+    assert keys["fit.source.path"] == "movie"                   # the chain's own first
+    assert keys["fit.camera.camera"] == "camera"
+    assert {"fit.camera.conversion", "fit.camera.offset"} <= set(keys)
+    assert "fit.camera.pixelsize_um" not in keys and "fit.camera.frame_time_ms" not in keys
+    settings.fit.camera.camera = "Fusion BT 1"
+    assert "fit.camera.camera" not in cls().describe(None, settings).keys

@@ -23,7 +23,7 @@ interface:                          # what differs between data sets, not tuning
 steps:
   - plugin: Localize/CME events
     label: fit
-    version: "1"
+    version: "2"
     values: {}                     # the fitted table saved beside the movie, as the fitter does
   - plugin: Analysis/Process/Layers
     label: layers
@@ -36,7 +36,7 @@ steps:
       remove: false
   - plugin: Analysis/Tracking/CME analysis
     label: analysis
-    version: "1"
+    version: "2"
     values: {}
   - plugin: Analysis/Regions/Segment regions
     label: pits
