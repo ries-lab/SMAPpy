@@ -126,11 +126,15 @@ truth; 54 % of complete productive events found as valid tracks (the rest overla
 | 2: 638 nm 10 %, 10 min | 782 | 494 | 86 | 203 | 20 / 164 | 30 s / 14 s | 0.48 | 1.36 |
 | 3: 638 nm off, 5 min | 193 | 30 | 110 | 7 | -- | -- | 0.09 | 1.02 |
 | 4: SNAP_Cell1, 512 x 512, 5 min | 7997 | 5520 | 139 | 2629 | 818 / 1655 | 44 s / 12 s | 0.69 | 1.23 |
+| DASC siControl Cell7, 512 x 512 crop, 1 s, 7.5 min (65 nm assumed) | 9088 | 7491 | 55 | 2776 | 965 / 1167 (644 visitors) | 39 s / 7 s | 2.17 | 0.82 |
 
 The fourth movie is textbook CME: cohorts that rise, plateau and end sharply, ~0.7 initiations per um^2 per min.
 The third, though Jonas expected it to be the most normal, has almost no turnover: most structures stay the whole
 movie, and its raw frames' spot pattern changes least over 20 s of the four (0.28, against 0.63, 0.40 and 1.17).
-Whether that is the cell or the 561 nm at 3 % is for Jonas.
+Whether that is the cell or the 561 nm at 3 % is for Jonas.  The DASC movie (eGFP-CLCa, 1 s) gives pits of 39 s
+and abortive structures of 7 s, as published for RPE cells; its many visitors (644) and compound tracks (2089) say
+that at 1 s and this density the compound and visitor tests deserve a second look.  17 min for 451 frames of
+512 x 512.
 
 ## Design
 
