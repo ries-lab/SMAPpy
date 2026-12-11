@@ -40,6 +40,51 @@ def test_the_joint_fit_separates_two_spots_closer_than_their_windows():
     assert not r["overlap"].any()
 
 
+def test_a_crowd_of_spots_over_a_sloping_background_is_measured_without_bias():
+    # a crowded frame joins every spot into one group; each spot's own background follows the slope
+    rng = np.random.default_rng(3)
+    shape, sigma = (120, 120), 1.5
+    iy, ix = np.mgrid[:shape[0], :shape[1]]
+    gx, gy = np.meshgrid(np.arange(12, 110, 7.0), np.arange(12, 110, 7.0))
+    x = (gx + rng.uniform(-1, 1, gx.shape)).ravel()
+    y = (gy + rng.uniform(-1, 1, gy.shape)).ravel()
+    amp = rng.uniform(300, 1500, len(x))
+    mean = 10.0 + 0.4 * ix + 0.2 * iy
+    for a, xx, yy in zip(amp, x, y):
+        mean = mean + a * cme.integrated_gaussian(xx, yy, sigma, ix, iy)
+    est = []
+    for k in range(20):
+        img = rng.poisson(mean).astype(np.float64)
+        est.append(cme.joint_fit(img[None], np.zeros(len(x), int), x, y, sigma, cme.CMEOptions())["photons"])
+    ratio = np.mean(est, axis=0) / amp
+    assert np.median(ratio) == pytest.approx(1.0, abs=0.03)
+    assert np.percentile(np.abs(ratio - 1), 90) < 0.1
+
+
+def test_the_cell_is_where_structures_appear_and_a_crop_inside_it_is_whole():
+    rng = np.random.default_rng(4)
+    x, y = rng.uniform(0, 200, 3000), rng.uniform(0, 200, 3000)
+    assert cme.cell_mask(x, y, (200, 200), 100.0).mean() > 0.97
+    # half a field without structures: the cell is the other half, give or take its smoothing
+    left = x < 100
+    m = cme.cell_mask(x[left], y[left], (200, 200), 100.0)
+    assert m[:, :90].mean() > 0.97 and m[:, 115:].mean() < 0.03
+
+
+def test_a_split_moves_light_and_a_neighbour_that_starts_beside_a_pit_is_no_split():
+    # track 0 throughout; track 1 starts beside it at frame 5 taking half its light; track 2
+    # starts beside it at frame 10 while track 0 keeps its light
+    f = np.arange(20)
+    track = np.r_[np.zeros(20), np.ones(15), np.full(10, 2)].astype(int)
+    frame = np.r_[f, f[5:], f[10:]]
+    x = np.r_[np.full(20, 10.0), np.full(15, 11.5), np.full(10, 8.5)]
+    y = np.full(len(x), 10.0)
+    photons = np.r_[np.where(f < 5, 2000.0, 1000.0), np.full(15, 1000.0), np.full(10, 900.0)]
+    measured = np.zeros(len(x), int)
+    assert set(cme.compound_tracks(track, frame, x, y, measured, 2.5).tolist()) == {0, 1, 2}
+    assert set(cme.compound_tracks(track, frame, x, y, measured, 2.5, photons=photons).tolist()) == {0, 1}
+
+
 def test_positions_closer_than_one_sigma_are_fitted_as_one_spot_and_say_so():
     img, _ = _image([(20.0, 20.0, 1000.0)])
     r = cme.joint_fit(img[None], [0, 0], [20.0, 20.4], [20.0, 20.0], 1.3, cme.CMEOptions(),

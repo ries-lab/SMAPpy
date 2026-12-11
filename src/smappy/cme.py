@@ -141,11 +141,11 @@ def link(frame, x_px, y_px, options: CMEOptions, pixel_nm: float) -> np.ndarray:
 def _running_median(v: np.ndarray, width: int) -> np.ndarray:
     if width <= 1 or len(v) < 3:
         return v.copy()
+    # the window shortened at the ends, as a loop over v[k-h:k+h+1] would: NaN padding, nanmedian
     h = width // 2
-    out = np.empty_like(v)
-    for k in range(len(v)):
-        out[k] = np.median(v[max(k - h, 0):k + h + 1])
-    return out
+    padded = np.concatenate([np.full(h, np.nan), np.asarray(v, np.float64), np.full(h, np.nan)])
+    windows = np.lib.stride_tricks.sliding_window_view(padded, 2 * h + 1)
+    return np.nanmedian(windows, axis=1).astype(v.dtype, copy=False)
 
 
 def track_rows(track, frame, x_px, y_px, n_frames: int, options: CMEOptions,
@@ -221,8 +221,9 @@ def _groups(x, y, reach: float) -> np.ndarray:
 
 def _solve(image, pts_x, pts_y, sigma, radius, plane, excess, readvar, inside=None):
     """One group's joint fit on ``image`` (photons): ``(A, A_err, bg, shared)`` per position.  The
-    pixels within ``radius`` of any position, the model ``sum_k A_k G_k + b0 (+ b1 dx + b2 dy)``,
-    solved by least squares and again weighted by the variance of the first solution's model.
+    pixels within ``radius`` of any position, the model ``sum_k A_k G_k`` plus each position's own
+    background ``b0 (+ b1 dx + b2 dy)`` on the pixels nearest to it, solved by least squares and
+    again weighted by the variance of the first solution's model.
 
     Positions closer than one ``sigma`` are one spot -- at their mean, its amplitude each one's,
     ``shared`` True: two Gaussians that close are nearly the same column, and their amplitudes
@@ -240,47 +241,73 @@ def _solve(image, pts_x, pts_y, sigma, radius, plane, excess, readvar, inside=No
         others = np.bincount(labels, own, n_c)[labels] - own
         shared = (np.bincount(labels, None, n_c)[labels] > 1) & (others > 0)
         return A[labels], err[labels], bg[labels], shared
+    from scipy import sparse
+    from scipy.spatial import cKDTree
     h, w = image.shape
-    r = int(np.ceil(radius))
-    x0, x1 = max(int(np.floor(pts_x.min())) - r, 0), min(int(np.ceil(pts_x.max())) + r, w - 1)
-    y0, y1 = max(int(np.floor(pts_y.min())) - r, 0), min(int(np.ceil(pts_y.max())) + r, h - 1)
     k = len(pts_x)
     nan = (np.full(k, np.nan),) * 3 + (np.zeros(k, bool),)
-    if x1 < x0 or y1 < y0:
-        return nan
-    iy, ix = np.mgrid[y0:y1 + 1, x0:x1 + 1]
-    d2 = (ix[None] - pts_x[:, None, None]) ** 2 + (iy[None] - pts_y[:, None, None]) ** 2
-    mask = (d2 <= radius * radius).any(0)
-    ix, iy = ix[mask].astype(np.float64), iy[mask].astype(np.float64)
-    data = image[y0:y1 + 1, x0:x1 + 1][mask].astype(np.float64)
+    # each position's window, its pixels within ``radius``: the Gaussian is ~0 beyond (1 % of its
+    # light at three widths), so its column is sparse -- a dense one over the group's pixels made
+    # a crowded frame's group of 243 cost seconds (DASC's cell at 1 s frames, 70 % of its rows in
+    # groups above 20)
+    r = int(np.ceil(radius))
+    oy, ox = np.mgrid[-r:r + 1, -r:r + 1]
+    disc = (ox ** 2 + oy ** 2) <= radius * radius
+    ox, oy = ox[disc], oy[disc]
+    px = np.rint(pts_x).astype(np.int64)[:, None] + ox[None]
+    py = np.rint(pts_y).astype(np.int64)[:, None] + oy[None]
+    on = (px >= 0) & (px < w) & (py >= 0) & (py < h)
+    col = np.broadcast_to(np.arange(k)[:, None], px.shape)[on]
+    px, py = px[on], py[on]
+    flat = py * w + px
+    pix, at = np.unique(flat, return_inverse=True)
+    n_pix = len(pix)
     n_bg = 3 if plane else 1
-    if len(data) < k + n_bg + 2:
+    if n_pix < k * (1 + n_bg) + 2:
         return nan
-    J = np.empty((len(data), k + n_bg))
-    J[:, :k] = integrated_gaussian(pts_x[None, :], pts_y[None, :], sigma, ix[:, None], iy[:, None])
-    J[:, k] = 1.0
+    ix, iy = (pix % w).astype(np.float64), (pix // w).astype(np.float64)
+    data = image.reshape(-1)[pix].astype(np.float64)
+    g = integrated_gaussian(pts_x[col], pts_y[col], sigma, px.astype(np.float64), py.astype(np.float64))
+    # each position's own background over the pixels nearer to it than to any other (a constant,
+    # and a plane about it): one for the whole group spanned a crowded cell; alone it is the
+    # window's, as `_solve_singles`
+    owner = cKDTree(np.c_[pts_x, pts_y]).query(np.c_[ix, iy])[1]
+    rows = [at, np.arange(n_pix)]
+    cols = [col, k + owner]
+    vals = [g, np.ones(n_pix)]
     if plane:
-        cx, cy = pts_x.mean(), pts_y.mean()
-        J[:, k + 1] = (ix - cx) / max(radius, 1.0)
-        J[:, k + 2] = (iy - cy) / max(radius, 1.0)
+        scale = max(radius, 1.0)
+        rows += [np.arange(n_pix)] * 2
+        cols += [2 * k + owner, 3 * k + owner]
+        vals += [(ix - pts_x[owner]) / scale, (iy - pts_y[owner]) / scale]
+    rows, cols, vals = np.concatenate(rows), np.concatenate(cols), np.concatenate(vals)
+    n_col = k * (1 + n_bg)
+    if n_pix * n_col <= 200_000:
+        # a small group: a dense matrix, sparse bookkeeping costs more than it saves there
+        J = np.zeros((n_pix, n_col))
+        J[rows, cols] = vals
+    else:
+        J = sparse.csr_matrix((vals, (rows, cols)), shape=(n_pix, n_col))
+
+    def normal(weight):
+        if sparse.issparse(J):
+            return (J.T @ J.multiply(weight[:, None]).tocsr()).toarray()
+        return J.T @ (J * weight[:, None])
     try:
-        theta = np.linalg.lstsq(J, data, rcond=None)[0]
+        H = normal(np.ones(n_pix))
+        theta = np.linalg.solve(H, J.T @ data)
         var = np.maximum(J @ theta, 1.0) * excess + readvar
         wgt = 1.0 / var
-        H = J.T @ (J * wgt[:, None])
+        H = normal(wgt)
         theta = np.linalg.solve(H, J.T @ (data * wgt))
-        cov = np.linalg.inv(H)
+        cov_diag = np.diag(np.linalg.inv(H))
     except np.linalg.LinAlgError:
         return nan
     A = theta[:k]
-    dof = max(len(data) - J.shape[1], 1)
+    dof = max(n_pix - J.shape[1], 1)
     chi2 = float(np.sum(wgt * (data - J @ theta) ** 2)) / dof
-    err = np.sqrt(np.maximum(np.diag(cov)[:k], 0.0) * max(chi2, 1.0))
-    bg = np.full(k, theta[k])
-    if plane:
-        bg = theta[k] + (theta[k + 1] * (pts_x - pts_x.mean()) + theta[k + 2] * (pts_y - pts_y.mean())
-                         ) / max(radius, 1.0)
-    return A, err, bg, np.zeros(k, bool)
+    err = np.sqrt(np.maximum(cov_diag[:k], 0.0) * max(chi2, 1.0))
+    return A, err, theta[k:2 * k], np.zeros(k, bool)
 
 
 def _solve_singles(stack, frame, x, y, sigma, radius, plane, excess, readvar):
@@ -477,11 +504,19 @@ def gain_curve(track, frame, photons, measured, n_frames: int, smooth_frames: in
 
 
 # ------------------------------------------------------------------ compound tracks, hotspots
-def compound_tracks(track, frame, x, y, measured, distance_px: float) -> np.ndarray:
+def compound_tracks(track, frame, x, y, measured, distance_px: float, photons=None,
+                    share: float = 0.5) -> np.ndarray:
     """The ids of the tracks that start or end on top of another track that goes on: a track's
     first detection within ``distance_px`` of another track's detection in that frame and the
     frame before (a split from it), or its last within that of one in that frame and the frame
-    after (a merge into it) -- both tracks are compound."""
+    after (a merge into it) -- both tracks are compound.
+
+    With ``photons`` (every row's, gaps and buffers too) a split or merge must also move light:
+    the other track loses at least ``share`` of this one's brightness as it starts (it came out
+    of it), or gains that much as it ends (it went into it).  Place alone made 677 of 1912 tracks
+    compound on DASC's control cell at 1 s frames, where a quarter of the structures have a
+    neighbour within 414 nm (cmeAnalysis: 72 of 2691) -- a pit that starts beside another is no
+    split."""
     from scipy.spatial import cKDTree
     track = np.asarray(track, np.int64)
     frame = np.asarray(frame, np.int64)
@@ -491,6 +526,9 @@ def compound_tracks(track, frame, x, y, measured, distance_px: float) -> np.ndar
     if not len(t):
         return np.zeros(0, np.int64)
     present = set(zip(t.tolist(), f.tolist()))
+    level = None
+    if photons is not None:
+        level = dict(zip(zip(track.tolist(), frame.tolist()), np.asarray(photons, np.float64).tolist()))
     trees = {}
     by_frame = {}
     for k in np.unique(f):
@@ -506,8 +544,14 @@ def compound_tracks(track, frame, x, y, measured, distance_px: float) -> np.ndar
             k = f[row]
             for j in trees[k].query_ball_point(xy[row], distance_px):
                 other = int(t[by_frame[k][j]])
-                if other != tid and (other, int(other_frame)) in present:
-                    out.update((int(tid), other))
+                if other == tid or (other, int(other_frame)) not in present:
+                    continue
+                if level is not None:
+                    # a split: the other was brighter the frame before; a merge: brighter after
+                    moved = level.get((other, int(other_frame)), np.nan) - level.get((other, int(k)), np.nan)
+                    if not moved >= share * level.get((int(tid), int(k)), np.nan):
+                        continue
+                out.update((int(tid), other))
     return np.array(sorted(out), np.int64)
 
 
@@ -868,7 +912,7 @@ def measure(stack, frame, x_px, y_px, options: CMEOptions, pixel_nm: float, fram
     g = gain[rows["frame"]] if options.gain else np.ones(len(rows["frame"]))
     fitted = {**fitted, "photons_raw": raw, "photons": raw / g, "photons_err": fitted["photons_err"] / g}
     compound = compound_tracks(rows["track"], rows["frame"], rows["x"], rows["y"], rows["measured"],
-                               options.compound_nm / pixel_nm)
+                               options.compound_nm / pixel_nm, photons=fitted["photons"])
     det = rows["detection"]
     sfit = np.full(len(det), np.nan)
     if sigma_fit is not None:
@@ -879,6 +923,28 @@ def measure(stack, frame, x_px, y_px, options: CMEOptions, pixel_nm: float, fram
     return {"rows": {**rows, **fitted}, "ids": ids, "values": values, "gain": gain, "said": said,
             "sigma": sigma, "hotspots": n_split, "n_compound": len(compound),
             "n_extended": n_extended, "n_joined": n_joined}
+
+
+def cell_mask(x_px, y_px, shape, pixel_nm: float, radius_nm: float = 1000.0,
+              fraction: float = 0.1) -> np.ndarray:
+    """The cell: where the structures appear, from their positions over the movie.
+
+    The detections are counted per pixel and smoothed over ``radius_nm``; the cell is where that
+    density is above ``fraction`` of its 95th percentile, holes filled.  The brightness was used
+    before (the time median above the middle of its range, `track_summary.cell_mask`) and failed
+    both ways: on a crop that lies wholly inside the cell it kept a quarter of it, the bright
+    patches of membrane only (densities four times too high on DASC's control cell), and on
+    Jonas's movies its edge followed the pits.  Where structures appear needs no camera offset,
+    and a field without an edge -- a crop inside the cell -- comes out whole."""
+    from scipy.ndimage import binary_fill_holes, gaussian_filter
+    h, w = shape
+    ix = np.clip(np.round(np.asarray(x_px, np.float64)).astype(np.int64), 0, w - 1)
+    iy = np.clip(np.round(np.asarray(y_px, np.float64)).astype(np.int64), 0, h - 1)
+    if not len(ix):
+        return np.ones(shape, bool)
+    count = np.bincount(iy * w + ix, minlength=h * w).reshape(h, w).astype(np.float64)
+    density = gaussian_filter(count, radius_nm / pixel_nm)
+    return binary_fill_holes(density > fraction * np.percentile(density, 95.0))
 
 
 # ------------------------------------------------------------------ the analysis' maths

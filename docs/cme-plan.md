@@ -136,6 +136,37 @@ and abortive structures of 7 s, as published for RPE cells; its many visitors (6
 that at 1 s and this density the compound and visitor tests deserve a second look.  17 min for 451 frames of
 512 x 512.
 
+## Against cmeAnalysis on the same movie (2026-12-11)
+
+cmeAnalysis (DanuserLab, run as a reference in MATLAB R2026a, its defaults, `GaussianPSF` 'model': 'data' needed
+more than 10 GB) and *CME events* / *CME analysis* on one 256 x 256 crop of DASC's siControl Cell7 (1 s frames,
+451 frames, 60 nm pixels: 6.5 um camera pixels at 108x).  The paper's own test movies are gone (their link
+answers 401).  Published control numbers are in plots only (Aguet 2013, Wang 2020): pits' lifetimes peak near
+26 s, below-threshold structures live ~14 s on average, visitors ~10 %.
+
+| | cmeAnalysis | ours before | ours now (PSF from the data, 158 nm) | ours now (PSF 93 nm, as cmeAnalysis) |
+| --- | --- | --- | --- | --- |
+| tracks / valid | 2691 / 933 | 1912 / 471 | 1929 / 571 | 2302 / 747 |
+| pits / below threshold / visitors | 446 / ~96 / ~63 | 231 / 108 / 132 | 240 / 140 / 191 | 324 / 234 / 189 |
+| median lifetime pits / short | 34 / 6 s | 45 / 11 s | 44 / 8 s | 42 / 6 s |
+| compound | 72 | 447 | 158 | 324 |
+| cell area | 237 um^2 | 59 um^2 | 238 um^2 | 238 um^2 |
+| initiations all / pits per um^2 per min | 0.92 / 0.25 | 3.7 / 0.53 | 0.95 / 0.14 | 1.16 / 0.19 |
+| time, memory | 2.5 min, 14 GB | 16 min, 3 GB | 2.5 min, 1 GB | 1.4 min |
+
+Fixed in this round: the cell is where structures appear (`cme.cell_mask`; the median's brightness kept a
+quarter of a crop inside the cell), a compound track needs light to move between the two
+(`compound_tracks(photons=)`; place alone made a third of the tracks compound at 1 s frames), and the joint fit
+is sparse with a background per row (`_solve`; crowded frames made groups of 243 rows with one plane, 6.5x
+slower).
+
+Track by track (matched within 2 px and half the shorter's frames): 575 of cmeAnalysis' 933 valid tracks are
+ours too; where both call a track valid the lifetimes agree (median ratio 1.06 at 93 nm, 1.15 at 158 nm; half
+within 2 s).  The difference is which tracks are valid: 177 of the matched ones fail our *not at background*
+(a significant frame among the five around), the bulk of the gap.  Still open: that test's strictness at
+1 s frames, the PSF width (our fits' mode 158 nm, their median 136 nm, cmeAnalysis' model 93 nm), and more
+visitors than cmeAnalysis' 10 %.
+
 ## Design
 
 ### `Localize/CME events` -- the fitter

@@ -1,5 +1,5 @@
 ---
-version: "1"
+version: "2"
 covers: [smappy.plugins.cme_analysis.CMEAnalysis.run, smappy.plugins.cme_analysis.analyse, smappy.plugins.cme_analysis.summary, smappy.plugins.cme_analysis.pooled, smappy.plugins.cme_analysis.pool_batch, smappy.plugins.cme_analysis.draw_lifetimes, smappy.plugins.cme_analysis.draw_cohorts, smappy.cme.categories, smappy.cme.visitors, smappy.cme.ccp_threshold, smappy.cme.lifetime_weights, smappy.cme.lifetime_mixture, smappy.cme.cohorts]
 ---
 
@@ -62,7 +62,7 @@ is *persistent*.  Of the rest, a track whose frames before or after are not
 at background (no two consecutive frames without a significant spot, a
 frame brighter than the track's maximum, or a spot shared with another
 track) is *not at background*; one that starts or ends beside another track
-is *compound*; one undetected in more than half its frames has *gaps*; one
+is *compound* (light moving between the two); one undetected in more than half its frames has *gaps*; one
 shorter than *shortest* is *short*.  The rest are *valid*: only they have
 a lifetime one can trust.
 
@@ -106,7 +106,7 @@ fig.tight_layout()
 
 **6. Densities.**  The tracks that start where a complete track can start
 (not in the first or last *frames around*), per µm² of cell --
-the area *CME events* measured from the movie's median image -- and per
+the area where *CME events* found structures -- and per
 minute of that window.  Persistent structures are counted per µm².
 
 ## In detail

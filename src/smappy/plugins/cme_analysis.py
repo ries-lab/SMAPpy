@@ -120,8 +120,10 @@ def analyse(locs, settings: CMEAnalysisSettings, record: dict, frame_time_s: flo
     sigma_fit = (np.asarray(locs["sigma_nm"], np.float64)[keep] / pixel_nm if "sigma_nm" in locs
                  else None)
     options = cme.CMEOptions(buffer_frames=buffer, alpha=alpha)
+    # as the fit found them: the same distance, and light moving between the two (positions in nm)
     compound = cme.compound_tracks(rows["track"], rows["frame"], rows["x"], rows["y"],
-                                   rows["measured"], 250.0)
+                                   rows["measured"], float(record.get("compound_nm", 250.0)),
+                                   photons=rows["photons"])
     ids, v = cme.track_values(rows, fitted, n_frames, options, frame_time_s,
                               first_seconds=settings.classes.first_s, sigma_fit=sigma_fit,
                               sigma_psf=float(record.get("sigma_px") or 1.3), compound=compound)
@@ -232,7 +234,7 @@ class CMEAnalysis(Plugin):
     Settings = CMEAnalysisSettings
     changes_locs = True
     grouping = "ungrouped"
-    version = "1"
+    version = "2"
 
     def describe(self, ctx: Optional[Context], settings: CMEAnalysisSettings) -> FormState:
         state = FormState()

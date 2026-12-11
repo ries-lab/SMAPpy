@@ -1,6 +1,6 @@
 ---
-version: "1"
-covers: [smappy.plugins.fit_cme.CMEEvents.run, smappy.plugins.fit_cme.CMEEngine, smappy.cme.measure, smappy.cme.joint_fit, smappy.cme.refit, smappy.cme.psf_sigma, smappy.cme.track_rows, smappy.cme.extensions, smappy.cme.joins, smappy.cme.duplicates, smappy.cme.hotspot_splits, smappy.cme.gain_curve, smappy.cme.track_values, smappy.simulate.cme.simulate_cme]
+version: "2"
+covers: [smappy.plugins.fit_cme.CMEEvents.run, smappy.plugins.fit_cme.CMEEngine, smappy.cme.measure, smappy.cme.joint_fit, smappy.cme.refit, smappy.cme.psf_sigma, smappy.cme.track_rows, smappy.cme.extensions, smappy.cme.joins, smappy.cme.duplicates, smappy.cme.hotspot_splits, smappy.cme.gain_curve, smappy.cme.track_values, smappy.cme.cell_mask, smappy.cme.compound_tracks, smappy.simulate.cme.simulate_cme]
 ---
 
 ## What it does
@@ -62,9 +62,10 @@ frame from *frames around* before its first detection to as many
 after its last.  Where it was detected, its position is its own (smoothed
 over a few frames); in a gap it is interpolated; before and after it, held
 at its first or last place.  In each frame, each row's amplitude is fitted
-in a window of three sigma around it with a plane for the background --
-rows whose windows overlap **together**, so two close pits share their
-light rather than each taking the other's.  A spot's **significance** is
+in a window of three sigma around it, each row with its own background, a
+plane over the pixels nearest to it -- rows whose windows overlap
+**together**, so two close pits share their light rather than each taking
+the other's.  A spot's **significance** is
 its amplitude over its standard error.
 
 **4. Join, extend and split.**  A structure the peak finder lost for longer
@@ -115,16 +116,26 @@ So it is off by default.
 maximum and its maximum over the first seconds, whether it is complete,
 cut by the movie's start or end or present throughout, whether its
 frames before and after are at background, and whether it is compound
-(it starts or ends right beside another track that goes on: a merge or a
-split).
+(it starts or ends right beside another track that goes on, and light
+moves between the two: a merge or a split).
+
+**7. The cell.**  The cell is where structures appear: every significant
+detection of the movie counted per pixel, smoothed over 1 µm, and the area
+where that is above a tenth of its 95th percentile, holes filled.  Its
+area is what *CME analysis* divides the initiations by.
 
 ## In detail
 
 **The joint fit.**  For the rows of one frame whose windows overlap, the
 model over the union of their windows is
-$\sum_k A_k G_k(x, y) + b_0 + b_1 \Delta x + b_2 \Delta y$, with $G_k$ a
-Gaussian of the fixed width integrated over the pixels at row $k$'s
-position.  It is linear in the amplitudes $A_k$ and the background, solved
+$\sum_k A_k G_k(x, y) + b_{0j} + b_{1j} \Delta x_j + b_{2j} \Delta y_j$, with
+$G_k$ a Gaussian of the fixed width integrated over the pixels of row $k$'s
+window, and $j$ the row nearest to the pixel: each row has its own
+background plane, over the pixels nearer to it than to any other.  In a
+crowded cell at 1 s frames the overlapping windows join most of a frame
+into one group (243 rows on DASC's control cell), and one plane cannot
+follow the background across it.  It is linear in the amplitudes $A_k$ and
+the backgrounds, solved
 by least squares, then again weighted by the variance of the first
 solution's model, $\max(\mu, 1) \cdot F + \sigma_r^2$ ($F$ the excess noise,
 2 with EM gain; $\sigma_r^2$ the read noise in photons squared).  The
@@ -148,6 +159,20 @@ frames with the later one going on after the earlier.  Two tracks are one
 when their own rows lie within one sigma of each other in at least half of
 the shorter one's frames.  Extension stops at a frame whose spot is shared
 with another track.
+
+**Compound tracks.**  A track whose first detection lies within *compound
+within* of another track present in that frame and the one before, or whose
+last lies that near one present then and in the frame after.  The other
+must also lose at least half of this track's brightness as this one starts,
+or gain that much as it ends: in a crowded cell many structures start
+beside another by chance (a quarter of DASC's had a neighbour within
+414 nm), and place alone made a third of the tracks compound.
+
+**The cell.**  The time median's brightness was tried first; on a crop
+inside the cell it kept a quarter of it, the bright patches of membrane,
+and its edge followed the pits on Jonas's movies.  Where the structures
+appear needs no camera offset, and a crop without an edge comes out
+whole.
 
 **Departures from cmeAnalysis.**  Detection is SMAPpy's peak finder and
 free-width fit, not cmeAnalysis' wavelet-filtered fixed-width detection; the

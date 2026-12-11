@@ -188,9 +188,8 @@ class CMEEngine:
         if not self._blocks:
             return None
         from ..camera import to_photons
-        from ..cme import measure
+        from ..cme import cell_mask as cme_cell_mask, measure
         from ..locs import Localizations
-        from ..track_summary import cell_mask
         if not self.frame_time_s:
             raise ValueError("CME events needs the frame time, for lifetimes in seconds: set it in "
                              "the microscope part (frame time)")
@@ -206,12 +205,9 @@ class CMEEngine:
         del frames
         (px, py), _ = self.camera.pixelsize_nm_or_default
         ox, oy = self.camera.roi_offset
-        # the cell: where the time median is above the middle of its range (`track_summary`)
-        level = np.median(photons[::max(len(photons) // 50, 1)], axis=0)
-        from scipy.ndimage import gaussian_filter
-        self.cell = cell_mask(gaussian_filter(level, 4.0))
-        self.cell_area_um2 = float(self.cell.sum() * px * py * 1e-6)
         if fitted is None or not len(fitted):
+            self.cell = np.ones(photons.shape[1:], bool)
+            self.cell_area_um2 = float(self.cell.sum() * px * py * 1e-6)
             return None
         self.stats["detections"] = len(fitted)
         x = np.asarray(fitted["x_nm"], np.float64) / px - ox
@@ -225,6 +221,10 @@ class CMEEngine:
                       report=self.report)
         self.measured = out
         rows = out["rows"]
+        # the cell: where the structures were found, significant in a frame they were detected in
+        seen = (rows["measured"] == 0) & (rows["p_spot"] < self.options.alpha)
+        self.cell = cme_cell_mask(rows["x"][seen], rows["y"][seen], photons.shape[1:], self.pixel_nm)
+        self.cell_area_um2 = float(self.cell.sum() * px * py * 1e-6)
         det = rows["detection"]
         has = det >= 0
         n = len(det)
@@ -266,6 +266,7 @@ class CMEEngine:
                 "frame_time_s": self.frame_time_s, "buffer_frames": int(o.buffer_frames),
                 "alpha": float(o.alpha), "sigma_px": float(out.get("sigma", np.nan)),
                 "pixel_nm": self.pixel_nm, "cell_area_um2": self.cell_area_um2,
+                "compound_nm": float(o.compound_nm),
                 "gain": [float(g) for g in out.get("gain", [])], "gain_said": out.get("said", ""),
                 "gain_divided": bool(o.gain),
                 "measured": {str(k): v for k, v in MEASURED.items()},
@@ -285,7 +286,7 @@ class CMEEvents(_FitPlugin):
                    "every track measured in every frame with its neighbours and a few frames "
                    "before and after it, the brightness over time measured; the tracks as regions.")
     Settings = CMEFitSettings
-    version = "1"
+    version = "2"
     channel_part = "none"
 
     def model(self, settings, camera):
