@@ -41,6 +41,9 @@ class ImageSource:
     #: a `smappy.frametags.FrameTags` that `frames` hands each frame's
     #: metadata to, when set -- read with the pixels, so it costs no pass
     tags: Optional[object] = field(default=None, repr=False)
+    #: what the file's other headers say -- OME-XML, ImageJ's, the TIFF resolution -- where
+    #: Micro-Manager's own metadata is gone (`header_values`); {} where it is there
+    header: Dict[str, object] = field(default_factory=dict)
     #: per file, its frames' page offsets from Micro-Manager's index map (`_frame_offsets`), or None
     #: where it has none: a frame is then read where it is instead of after walking every page before it
     offsets: Optional[List[Optional[np.ndarray]]] = field(default=None, repr=False)
@@ -164,6 +167,7 @@ def open_stack(path) -> ImageSource:
         tag = page.tags.get("MicroManagerMetadata")
         if tag is not None and isinstance(tag.value, dict):
             plane = tag.value
+        header = {} if (summary or plane) else header_values(tf)
 
     # Counted from Micro-Manager's index map where there is one: walking the pages to count them read
     # every page's header, 28 s for a 34 GB acquisition of 314 000 frames on iCloud Drive (M2, 2026-09-17),
@@ -185,7 +189,7 @@ def open_stack(path) -> ImageSource:
     return ImageSource(
         files=files, shape=shape, dtype=dtype, n_frames=n_frames,
         n_frames_declared=int(declared) if declared else None,
-        mm_metadata=plane, summary=summary,
+        mm_metadata=plane, summary=summary, header=header,
         offsets=offsets if any(o is not None for o in offsets) else None,
     )
 
@@ -261,6 +265,103 @@ def _series_files(first: Path) -> List[Path]:
 
 
 # --------------------------------------------------------------------- metadata
+#: a pixel in the sample from a header is believed between these (nm): a TIFF's resolution is
+#: often a screen's (72 dpi is 353 um a pixel), never a microscope's
+PIXEL_RANGE_NM = (10.0, 10_000.0)
+
+
+def header_values(tf) -> Dict[str, object]:
+    """What a TIFF says about its acquisition without Micro-Manager's metadata: the pixel size
+    (µm), the frame time and exposure (ms) and the camera's name, each only where it is there.
+
+    A Micro-Manager file cropped or saved again in Fiji keeps none of Micro-Manager's own tags
+    -- the camera, its settings, the pixel size -- but its OME-XML still says the pixel and the
+    time between frames, and an ImageJ file its *finterval* and its resolution (Jonas's CME
+    movies, 2026-12-11: every number typed in by hand).  OME first, then ImageJ, then the
+    TIFF's resolution, which `smappy.images` reads for an image layer too."""
+    from ..images import _pixelsize_from_tags
+    out: Dict[str, object] = {}
+    if tf.is_ome and tf.ome_metadata:
+        out.update(_ome_values(tf.ome_metadata))
+    ij = tf.imagej_metadata or {}
+    if "frame_time_ms" not in out and ij.get("finterval"):
+        scale = _TIME_MS.get(str(ij.get("tunit", "sec")).strip(), 1000.0)
+        out["frame_time_ms"] = float(ij["finterval"]) * scale
+    if "pixelsize_um" not in out:
+        try:
+            nm = _pixelsize_from_tags(tf.pages[0], tf)
+        except Exception:
+            nm = None
+        if nm is not None and PIXEL_RANGE_NM[0] <= nm <= PIXEL_RANGE_NM[1]:
+            out["pixelsize_um"] = round(nm, 3) / 1000.0     # a rational of 2^20: 160.00002 nm
+    return {k: v for k, v in out.items() if v is not None}
+
+
+#: ms per one of a time unit, as OME and ImageJ write them
+_TIME_MS = {"s": 1000.0, "sec": 1000.0, "second": 1000.0, "seconds": 1000.0, "ms": 1.0,
+            "msec": 1.0, "µs": 1e-3, "us": 1e-3, "min": 60_000.0, "h": 3_600_000.0}
+
+
+def _ome_values(xml: str) -> Dict[str, object]:
+    """The first image's pixel size, frame time (``TimeIncrement``, else the first two planes'
+    ``DeltaT``), exposure and detector from an OME-XML."""
+    import xml.etree.ElementTree as ET
+
+    from ..images import _unit_nm
+    try:
+        root = ET.fromstring(xml)
+    except ET.ParseError:
+        return {}
+
+    def local(el):
+        return el.tag.rsplit("}", 1)[-1]
+
+    def find(name, under=root):
+        return next((el for el in under.iter() if local(el) == name), None)
+
+    def number(el, key, units, default_unit):
+        try:
+            value = float(el.get(key))
+        except (TypeError, ValueError):
+            return None
+        scale = units(el.get(key + "Unit", default_unit))
+        return value * scale if scale else None
+
+    out: Dict[str, object] = {}
+    pixels = find("Pixels")
+    if pixels is not None:
+        nm = lambda u: _unit_nm(u)  # noqa: E731
+        sx = number(pixels, "PhysicalSizeX", nm, "µm")
+        sy = number(pixels, "PhysicalSizeY", nm, "µm")
+        sizes = [v for v in (sx, sy) if v is not None and PIXEL_RANGE_NM[0] <= v <= PIXEL_RANGE_NM[1]]
+        if len(sizes) == 2 and sizes[0] != sizes[1]:
+            out["pixelsize_um"] = [sizes[0] / 1000.0, sizes[1] / 1000.0]
+        elif sizes:
+            out["pixelsize_um"] = sizes[0] / 1000.0
+        ms = lambda u: _TIME_MS.get(str(u).strip())  # noqa: E731
+        dt = number(pixels, "TimeIncrement", ms, "s")
+        planes = [el for el in pixels if local(el) == "Plane"]
+        if not dt:
+            times = sorted({t for t in (number(el, "DeltaT", ms, "s") for el in planes[:50])
+                            if t is not None})
+            if len(times) >= 2:
+                dt = float(np.median(np.diff(times)))
+        if dt and dt > 0:
+            out["frame_time_ms"] = dt
+        if planes:
+            exposure = number(planes[0], "ExposureTime", ms, "s")
+            if exposure and exposure > 0:
+                out["exposure_ms"] = exposure
+    detector = find("Detector")
+    if detector is not None:
+        name = " ".join(str(detector.get(k) or "").strip() for k in ("Manufacturer", "Model"))
+        serial = str(detector.get("SerialNumber") or "").strip()
+        name = (name.strip() + (f" {serial}" if serial else "")).strip()
+        if name:
+            out["camera_name"] = name
+    return out
+
+
 def camera_tags(source: ImageSource) -> Dict[str, str]:
     """Every metadata key this acquisition carries.
 
@@ -413,6 +514,12 @@ def resolve_camera(source: ImageSource, camera: str = "",
         resolution = resolution.overlaid_with(
             {"camera_name": generic.get("camera_name")},
             Source("metadata", "the Micro-Manager device"))
+    header = getattr(source, "header", None) or {}
+    if header:
+        # Micro-Manager's own metadata gone: what the OME or ImageJ header still says, only where
+        # nothing else did
+        resolution = resolution.overlaid_with(
+            header, Source("metadata", "the file's OME / ImageJ header"), only_over=("missing",))
     if simulated:
         # a simulation knows its camera exactly, which beats any guess
         resolution = resolution.overlaid_with(simulated, SIMULATED)

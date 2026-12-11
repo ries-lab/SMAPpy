@@ -74,6 +74,14 @@ the tag reads to the value, with a default), *per readout mode* (a number
 for this file's mode), or *not set*.  The readout mode is what the ticked
 tags read in this file.
 
+A file without Micro-Manager's metadata -- a crop saved again in Fiji keeps
+none of it -- names no camera to recognise.  What its other headers still say
+is read instead, where nothing else said it: the pixel size, the frame time
+and the exposure from its OME-XML, the frame interval and the pixel from an
+ImageJ file, and the pixel from the TIFF's resolution when it is between 10 nm
+and 10 µm (a screen's 72 dpi is not a microscope's pixel).  The conversion and
+offset no header records: choose the camera, or type them in.
+
 **3. Checking.**  Below, the window shows what the entry, as it stands, makes
 of this file: every parameter, its value, and where it came from.  It is the
 table of values a fitter's *microscope* section draws on, so the entry can be checked

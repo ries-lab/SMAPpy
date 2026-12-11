@@ -68,3 +68,47 @@ def test_a_map_that_does_not_point_at_the_pages_is_not_trusted(tmp_path, monkeyp
     src = open_stack(paths[0])
     assert src.offsets is None and src.n_frames == 9
     assert np.array_equal(src.frame(6), frames[6])
+
+
+# ------------------------------------------------------------ without Micro-Manager's metadata
+def test_a_cropped_ome_tiff_still_gives_its_pixel_frame_time_exposure_and_detector(tmp_path):
+    # Fiji's crop keeps the OME-XML and drops Micro-Manager's tags: what the header says is read
+    from smappy.io.tiff import resolve_camera
+    path = tmp_path / "cell_MMStack_Pos0.ome.tif"
+    frames = np.zeros((4, 8, 8), np.uint16)
+    tifffile.imwrite(path, frames, ome=True, metadata={
+        "axes": "TYX", "PhysicalSizeX": 0.127, "PhysicalSizeY": 0.127, "TimeIncrement": 2.0,
+        "TimeIncrementUnit": "s", "Plane": {"ExposureTime": [0.05] * 4, "ExposureTimeUnit": ["s"] * 4}})
+    src = open_stack(path)
+    assert src.header["pixelsize_um"] == 0.127
+    assert src.header["frame_time_ms"] == 2000.0
+    assert src.header["exposure_ms"] == 50.0
+    r = resolve_camera(src)
+    assert r.values["pixelsize_um"] == 0.127 and r.values["frame_time_ms"] == 2000.0
+    assert r.sources["pixelsize_um"].detail == "the file's OME / ImageJ header"
+    assert sorted(r.missing) == ["conversion", "offset"]       # no header says those
+
+
+def test_an_imagej_stack_gives_its_frame_interval_and_its_pixel_in_microns(tmp_path):
+    path = tmp_path / "cell.tif"
+    tifffile.imwrite(path, np.zeros((3, 8, 8), np.uint16), imagej=True, resolution=(1 / 0.16, 1 / 0.16),
+                     metadata={"axes": "TYX", "unit": "micron", "finterval": 2, "fps": 30})
+    src = open_stack(path)
+    assert src.header["pixelsize_um"] == 0.16
+    assert src.header["frame_time_ms"] == 2000.0           # finterval, not the playback fps
+
+
+def test_a_screens_resolution_is_no_pixel_size(tmp_path):
+    # 72 dpi, the default of many writers, would be a pixel of 353 um
+    path = tmp_path / "plain.tif"
+    tifffile.imwrite(path, np.zeros((2, 8, 8), np.uint16), resolution=(72, 72), resolutionunit=2)
+    assert "pixelsize_um" not in open_stack(path).header
+
+
+def test_the_header_reader_finds_the_ome_pixel_size(tmp_path):
+    from smappy.io.tiff import header_values
+    path = tmp_path / "movie.ome.tif"
+    tifffile.imwrite(path, np.zeros((2, 8, 8), np.uint16), ome=True,
+                     metadata={"axes": "TYX", "PhysicalSizeX": 0.1, "PhysicalSizeY": 0.1})
+    with tifffile.TiffFile(path) as tf:
+        assert header_values(tf)["pixelsize_um"] == 0.1
