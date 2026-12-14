@@ -394,14 +394,16 @@ class StackBrowser(QWidget):
 
 
 def _fourpi_scan(path):
-    """A 4Pi scan (DCIMG, quadrant files) as the camera recorded it, every frame with all its channels and
-    the mirror steps in turn, its planes unnamed -- where *4Pi beads* ring the beads, on channel 0's
-    frame pixels -- or None for any other file."""
+    """A 4Pi scan (DCIMG, quadrant files, a scan of the 4Pi software's with both arms open) as the camera
+    recorded it, every frame with all its channels and the mirror steps in turn, its planes unnamed --
+    where *4Pi beads* ring the beads, on channel 0's frame pixels -- or None for any other file."""
     from ..io.dcimg import is_dcimg
+    from ..io.fourpi_capture import interferes, is_capture, record
     from ..io.quadrants import is_quadrant_mat
     from ..io.tiff import open_stack
     from .input import BeadStack
-    if not (Path(path).suffix.lower() == ".dcimg" and is_dcimg(path)) and not is_quadrant_mat(path):
+    if not (Path(path).suffix.lower() == ".dcimg" and is_dcimg(path)) and not is_quadrant_mat(path) \
+            and not (is_capture(path) and interferes(record(path))):
         return None
     source = open_stack(path)
     images = np.concatenate([block for _, block in source.frames(chunk=200)])

@@ -134,6 +134,14 @@ def test_both_arms_open_is_a_4pi_scan_and_refused_as_a_single_channel_stack(tmp_
         read_bead_stacks(folder / "beads_642_00000_00000.ome.tif")
 
 
+def test_the_stacks_page_shows_a_4pi_scan_whole_and_one_arm_shut_as_a_bead_stack(tmp_path):
+    from smappy.calibrate.stack_browser import _fourpi_scan
+    scan = _fourpi_scan(write_capture(tmp_path / "interference001", _blank(8), VIENNA) /
+                        "beads_642_00000_00000.ome.tif")
+    assert scan.images.shape == (8, 200, 2048)
+    assert _fourpi_scan(write_capture(tmp_path / "lower001", _blank(8), VIENNA, upper_open=False)) is None
+
+
 def test_a_4pi_scan_gives_its_beads_in_every_channel_and_its_z_with_nothing_typed(tmp_path):
     quadrants, size = [(4, 2), (54, 2), (104, 2), (154, 2)], 44
     layout = from_corners([x for x, _ in quadrants], [y for _, y in quadrants], size, size, flip_x=[0, 0, 1, 1])
