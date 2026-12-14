@@ -3505,6 +3505,10 @@ started from the 2 beads' centroids -- a shift.  It now starts from the scan's o
 beads learnt from say nothing, the maps stay near it (`learn`'s ``start_maps``).  At the default threshold,
 the same 2 beads, the learnt maps were within 0.5 px of the registration over the whole channel (11 px
 before), and Spline 4Pi's fits of the scan: 6 of 9 beads on their line to 5-9 nm, slope 0.94-0.96, the
-three left choosing wrong fringes in part of their frames (the dimmest two and the bead beside the
-brightest).  When the beads learnt from are fewer than 3, or span less than a third of the channel's width
+three left choosing wrong fringes in part of their frames.  Not for want of photons: each bead's phase z
+less its envelope z, wrapped onto one fringe, is an offset of its own, -150 to +139 nm over the nine beads
+(55 nm spread within each), and the three that jump are the three nearest half a fringe (+139, -119,
+-150 nm).  The cavity phase varies across the field by about a whole fringe -- the NPBS that is not flat --
+and *4Pi z* takes one cavity phase per time window for the whole field, so a bead half a fringe from it
+sits on the boundary between two fringes.  When the beads learnt from are fewer than 3, or span less than a third of the channel's width
 or height, the run says so (`coverage_warning`) and suggests a lower *peak threshold* or a fuller scan.
