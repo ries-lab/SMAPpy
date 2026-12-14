@@ -21,10 +21,11 @@ VIENNA = [(74, 0), (332, 0), (1518, 0), (1775, 0)]
 
 
 def write_capture(folder, frames, quadrants, size=168, roi=(0, 1004), lasers=(642,), cycles=1,
-                  upper_open=True, step_um=0.02, incomplete=(), camera_id="S/N: 501542"):
+                  upper_open=True, step_um=0.02, incomplete=(), camera_id="S/N: 501542", lower_modes=None):
     """A folder as the 4Pi software writes it: ``frames`` (steps, h, w) written once per laser and
     cycle, a recording a file, the record's read-back z 31 nm above its targets with some scatter, as
-    the instrument's are."""
+    the instrument's are.  ``lower_modes``: the lower mirror's modes ({Noll: nm}), flat if None; the
+    upper mirror is always set, so a shut upper arm is seen to be passed over."""
     folder.mkdir(parents=True, exist_ok=True)
     n, h, w = frames.shape
     rng = np.random.default_rng(0)
@@ -57,6 +58,11 @@ def write_capture(folder, frames, quadrants, size=168, roi=(0, 1004), lasers=(64
                                       "flip_x": c >= 2, "flip_y": False}
                                      for c, (x, y) in enumerate(quadrants)]},
         "recordings": recordings,
+        "panel": {"at_start": {"dm": {"mirrors": {
+            "lower": ({"state": "Modes", "modes_nm": {str(j): v for j, v in lower_modes.items()}}
+                      if lower_modes else {"state": "Flat"}),
+            "upper": {"state": "Modes", "modes_nm": {"6": 16.1, "11": -32.1}}}},
+            "dm_changes_during_run": []}},
     }
     (folder / "metadata.json").write_text(json.dumps(record), encoding="utf-8")
     return folder
@@ -159,3 +165,46 @@ def test_a_4pi_scan_gives_its_beads_in_every_channel_and_its_z_with_nothing_type
     assert beads.data.shape[:4] == (4, 4, n, 1)
     assert np.allclose(beads.z_nm, z)
     assert found.regions == [(x, y, size, size) for x, y in quadrants]
+
+
+def test_a_calibration_keeps_its_beads_mirrors_and_a_fit_of_a_movie_with_others_is_warned(tmp_path):
+    """A pupil learnt from beads holds what the mirrors applied: a calibration keeps the mirrors of
+    its stacks' arms (a shut arm's left out), and Spline 3D and Spline 4Pi name what differs in a
+    movie taken with others, and nothing for the same."""
+    import h5py
+
+    from smappy.plugins.fit import SplineFit
+    from smappy.plugins.fit_4pi import FourPiFit
+    flat = write_capture(tmp_path / "lower001", _blank(4), VIENNA, upper_open=False)
+    corrected = write_capture(tmp_path / "lower_corrected001", _blank(4), VIENNA, upper_open=False,
+                              lower_modes={6: -46.8, 11: 11.2, 7: 1.0})
+    both = write_capture(tmp_path / "interference001", _blank(4), VIENNA, lower_modes={6: -46.8, 11: 11.2})
+    calibration = tmp_path / "flat_3dcal.h5"
+    h5py.File(calibration, "w").close()
+    assert fourpi_capture.keep_mirrors(calibration, [flat]) == {"lower": {}}
+    assert fourpi_capture.calibrated_mirrors(calibration) == {"lower": {}}
+    fit = SplineFit()
+    s = fit.Settings()
+    s.model.calibration = str(calibration)
+    s.source.path = str(flat / "beads_642_00000_00000.ome.tif")
+    assert fit.mirror_problem(s) is None
+    s.source.path = str(corrected)
+    said = fit.mirror_problem(s)
+    assert "lower: flat in the calibration, set here" in said and "Noll 6 +0 -> -47 nm" in said
+    assert "Noll 7" not in said                       # within the tolerance: the same setting
+    assert "upper" not in said                        # shut in both
+    four = tmp_path / "both_4pi.h5"
+    h5py.File(four, "w").close()
+    kept = fourpi_capture.keep_mirrors(four, [both])
+    assert set(kept) == {"lower", "upper"} and kept["upper"] == {6: 16.1, 11: -32.1}
+    fit4 = FourPiFit()
+    s4 = fit4.Settings()
+    s4.model.calibration, s4.source.path = str(four), str(both)
+    assert fit4.mirror_problem(s4) is None
+    s4.source.path = str(flat)                         # its upper arm shut: only the lower is compared
+    assert "lower: set in the calibration, flat here" in fit4.mirror_problem(s4)
+    # stacks of different settings keep nothing: there is no one state to compare with
+    mixed = tmp_path / "mixed_3dcal.h5"
+    h5py.File(mixed, "w").close()
+    assert fourpi_capture.keep_mirrors(mixed, [flat, corrected]) is None
+    assert fourpi_capture.calibrated_mirrors(mixed) is None

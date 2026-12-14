@@ -195,6 +195,138 @@ def interferes(rec: dict) -> Optional[bool]:
     return all(bool(v) for v in arms.values())
 
 
+#: a mode differing by less than this between a calibration's mirrors and a movie's is the same setting
+MIRROR_TOLERANCE_NM = 2.0
+
+
+def mirrors(rec: dict) -> Optional[dict]:
+    """The deformable mirrors in the light path at the start of the run: ``{arm: {Noll: nm RMS}}`` for
+    each arm whose 4Pi shutter was open ({} a flat mirror; an arm whose state is neither *Flat* nor
+    *Modes* as ``{"state": ...}``), and ``"changed": True`` where the run logged a change of them.  None
+    where the record says nothing of mirrors.
+
+    A pupil learnt from beads holds whatever the mirrors applied, so it is the PSF of a sample imaged
+    with the same settings only: on 2026-12-14 the lower arm's learnt astigmatism was -50 nm with the
+    mirror flat and -1 nm with it correcting (docs/4pi.md §35).  A closed arm's mirror plays no part."""
+    dm = ((rec.get("panel") or {}).get("at_start") or {}).get("dm") or {}
+    state = dm.get("mirrors") or {}
+    if not state:
+        return None
+    shutters = ((rec.get("devices") or {}).get("shutters") or {}).get("commanded_at_start") or {}
+    shutters = {k.lower(): bool(v) for k, v in shutters.items() if "4pi" in k.lower()}
+    out: dict = {}
+    for arm, m in sorted(state.items()):
+        named = [open_ for name, open_ in shutters.items() if arm.lower() in name]
+        if named and not any(named):
+            continue                                 # its arm shut: its light never reached the camera
+        kind = str((m or {}).get("state") or "")
+        if kind.lower() == "flat":
+            out[arm] = {}
+        elif kind.lower() == "modes":
+            out[arm] = {int(j): float(v) for j, v in ((m or {}).get("modes_nm") or {}).items()}
+        else:
+            out[arm] = {"state": kind or "unknown"}
+    if ((rec.get("panel") or {}).get("at_start") or {}).get("dm_changes_during_run"):
+        out["changed"] = True
+    return out
+
+
+def _mirror_text(modes: dict) -> str:
+    if "state" in modes:
+        return str(modes["state"])
+    return "flat" if not any(abs(v) >= MIRROR_TOLERANCE_NM for v in modes.values()) else "set"
+
+
+def mirror_differences(calibrated: dict, imaged: dict, tolerance_nm: float = MIRROR_TOLERANCE_NM) -> List[str]:
+    """What differs between the mirrors a calibration was taken with and a movie's (`mirrors`), an arm
+    a line: the arms both had open only (a single-channel calibration of one arm fits that arm's
+    light).  Modes are compared in nm RMS, a missing one 0; the largest few are named."""
+    lines = []
+    for arm in sorted(set(calibrated) & set(imaged) - {"changed"}):
+        a, b = calibrated[arm], imaged[arm]
+        if "state" in a or "state" in b:
+            if a != b:
+                lines.append(f"{arm}: {_mirror_text(a)} in the calibration, {_mirror_text(b)} here")
+            continue
+        diff = {j: b.get(j, 0.0) - a.get(j, 0.0) for j in set(a) | set(b)}
+        big = sorted((j for j in diff if abs(diff[j]) >= tolerance_nm), key=lambda j: -abs(diff[j]))
+        if big:
+            named = ", ".join(f"Noll {j} {a.get(j, 0.0):+.0f} -> {b.get(j, 0.0):+.0f} nm" for j in big[:3])
+            more = f" and {len(big) - 3} more" if len(big) > 3 else ""
+            lines.append(f"{arm}: {_mirror_text(a)} in the calibration, {_mirror_text(b)} here ({named}{more})")
+    for name, m in (("the calibration", calibrated), ("this movie", imaged)):
+        if m.get("changed"):
+            lines.append(f"the mirrors changed during {name}'s acquisition")
+    return lines
+
+
+#: the calibration file's root attribute holding its beads' mirrors (`keep_mirrors`), as JSON
+MIRRORS_ATTRIBUTE = "acquisition_mirrors"
+
+
+def _as_json(m: dict) -> dict:
+    return {arm: ({str(j): v for j, v in modes.items()} if isinstance(modes, dict) else modes)
+            for arm, modes in m.items()}
+
+
+def _from_json(m: dict) -> dict:
+    return {arm: ({(j if j == "state" else int(j)): v for j, v in modes.items()} if isinstance(modes, dict)
+                  else modes) for arm, modes in m.items()}
+
+
+def keep_mirrors(calibration, stacks) -> Optional[dict]:
+    """Write into the calibration at ``calibration`` (an HDF5 file) the mirrors its bead ``stacks`` were
+    taken with (`mirrors`), so a fit can tell a movie taken with others (`calibrated_mirrors`).  Several
+    stacks taken with different settings keep nothing: there is no one state to compare with.  Never a
+    failure of the calibration: a file that cannot take it is left as it is."""
+    found = []
+    for path in stacks:
+        rec = record(path)
+        if rec is None:
+            return None                              # a stack of another software's: nothing known
+        found.append(mirrors(rec))
+    if not found or any(m is None or m != found[0] for m in found):
+        return None
+    try:
+        import h5py
+        with h5py.File(calibration, "a") as f:
+            f.attrs[MIRRORS_ATTRIBUTE] = json.dumps(_as_json(found[0]))
+    except Exception as error:                       # a .mat, a read-only file: the fit cannot check
+        print(f"the mirrors could not be kept in {Path(calibration).name}: {error}")
+        return None
+    return found[0]
+
+
+def calibrated_mirrors(calibration) -> Optional[dict]:
+    """The mirrors a calibration's beads were taken with, as `keep_mirrors` wrote them; None for any
+    other file."""
+    try:
+        import h5py
+        with h5py.File(calibration, "r") as f:
+            text = f.attrs.get(MIRRORS_ATTRIBUTE)
+    except Exception:
+        return None
+    if text is None:
+        return None
+    return _from_json(json.loads(text if isinstance(text, str) else text.decode()))
+
+
+def mirror_problem(calibrated: Optional[dict], movie) -> Optional[str]:
+    """A line to warn with where the mirrors a calibration was taken with (`mirrors`, as kept in its
+    file) differ from those of ``movie``, a scan or movie of this software's; None where they agree
+    or either is not known."""
+    rec = record(movie) if movie else None
+    imaged = mirrors(rec) if rec is not None else None
+    if not calibrated or imaged is None:
+        return None
+    lines = mirror_differences(calibrated, imaged)
+    if not lines:
+        return None
+    return ("the deformable mirrors differ between the calibration's beads and this movie -- "
+            + "; ".join(lines) + ": the PSF is not the one calibrated, so z and the photons may be off; "
+            "calibrate with beads taken with the mirrors as they are here")
+
+
 def layout(rec: dict):
     """The detection channels as a `channels.ChannelLayout` on the frames as written (ROI
     coordinates), from ``instrument.quadrants``; None where the record has none."""

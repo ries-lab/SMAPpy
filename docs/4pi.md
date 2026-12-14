@@ -3510,5 +3510,41 @@ less its envelope z, wrapped onto one fringe, is an offset of its own, -150 to +
 (55 nm spread within each), and the three that jump are the three nearest half a fringe (+139, -119,
 -150 nm).  The cavity phase varies across the field by about a whole fringe -- the NPBS that is not flat --
 and *4Pi z* takes one cavity phase per time window for the whole field, so a bead half a fringe from it
-sits on the boundary between two fringes.  When the beads learnt from are fewer than 3, or span less than a third of the channel's width
-or height, the run says so (`coverage_warning`) and suggests a lower *peak threshold* or a fuller scan.
+sits on the boundary between two fringes.
+
+When the beads learnt from are fewer than 3, or span less than a third of the channel's width or height,
+the run says so (`coverage_warning`) and suggests a lower *peak threshold* or a fuller scan.
+
+**The deformable mirrors, against the pupil learnt.**  Each run records both mirrors' state at its start
+(`panel.at_start.dm.mirrors`: *Flat*, or *Modes* with `modes_nm`, nm RMS on Noll's normalised Zernikes,
+the order and normalisation uiPSF uses, both converting with λ/2π).  Three lower-arm stacks, the upper
+shutter shut, learnt single channel per quadrant (uiPSF pupil model, the quadrant as the fit region):
+lower001 (lower mirror flat), lower_corrected001 (the correction later used for interference001) and
+lower_noll7002 (only Noll 7 = +20 nm).
+
+| Noll | mode | mirror | learnt, flat (q1-q4) | learnt, corrected |
+| --- | --- | --- | --- | --- |
+| 6 | astigmatism 0° | -46.8 | -52 to -48.5 | -3.3 to +1.3 |
+| 11 | spherical | +11.2 | +6.7 to +11.8 | -1.5 to +4.7 |
+| 14 | quadrafoil | +6.8 | +14 to +22 | +7.7 to +9.4 |
+| 8 | coma x | -14.0 | ∓27 to 30 | ∓8 to 11 |
+
+The x/y focal separation fell from 243-275 nm to 4-15 nm.  For the cosine and symmetric modes a learnt
+coefficient A is corrected by a mirror setting D of the same sign (learnt after = A - D); the x-odd modes
+(coma x) change sign between quadrants 1-2 and 3-4, which the layout mirrors.  **The sine modes are
+reversed**: Noll 7, 17, 19 and 21 moved against their settings between flat and corrected (21 from +4.5
+to +12.5 nm), and +20 nm of Noll 7 alone raised the learnt Noll 7 by +10 to +15.5 nm in all four
+quadrants, where a cosine mode falls.  A y flip between the mirror's pupil coordinates and the image's
+does that; the lower arm's only, the upper's untested.  Open: Noll 12 (a cosine mode) moved as if
+reversed in the corrected stack and barely in the Noll 7 one; coma comes through at about 65 % (some of
+it the model's drift through focus); and the Noll 7 run moved the astigmatism by about -6 nm.  The
+learnt totals: 13.6-14.7 nm RMS flat, 6.3-7.7 corrected, the quadrants' spread 2-4 nm against a
+1 nm CRLB.  To set the mirror from a learnt pupil, keep the sign of the cosine and symmetric modes and
+reverse the sine modes' -- until the control software's convention is settled.
+
+**The mirrors kept with a calibration.**  A pupil learnt from beads holds what the mirrors applied, so it
+is the PSF of a sample imaged with the same settings only, and lower001's calibration is not the lower
+arm of interference001.  A calibration made from this software's stacks keeps their mirrors -- the open
+arms' only -- in its file (`fourpi_capture.keep_mirrors`, the attribute `acquisition_mirrors`), and Spline
+3D and Spline 4Pi say, in the form and in the fitted file's warnings, where a movie of this software's was
+taken with mirrors that differ by 2 nm or more in any mode (`mirror_problem`).

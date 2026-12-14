@@ -40,7 +40,10 @@ It reads Hamamatsu DCIMG files, which hold the four channels side by side on
 one frame, MATLAB files of `qd1` to `qd4`, the channels already cut, and the
 folders the Vienna 4Pi's software writes -- an OME-TIFF per recording, with a
 `metadata.json` that gives the channels' rectangles, the camera and the
-microscope.
+microscope.  Such a file also records the deformable mirrors' settings: when
+the model was calibrated from beads taken with other settings, the form and
+the fitted file's warnings say so, mode by mode, since the model's pupils
+hold what the mirrors applied.
 A DCIMG can be fitted *live*, while the camera is still writing it.  The
 frames are counted by their own records (each frame's footer, written after
 its pixels, holds its number), not by the file's header, which says how

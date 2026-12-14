@@ -479,7 +479,9 @@ corners, or the 4Pi-SMS design.  The 4Pi software's folders also bring the
 camera, the microscope and the z step, so nothing has to be typed; a scan
 it took with one objective's shutter shut has no fringes and is calibrated
 in the *Single channel* mode instead, one image at a time (draw its
-rectangle as the *fit region*).  A scan may have phase steps of the deformable
+rectangle as the *fit region*).  The calibration keeps the deformable mirrors'
+settings the scan was taken with, and the fitters warn when a movie was taken
+with others: the pupil learnt holds what the mirrors applied.  A scan may have phase steps of the deformable
 mirrors at every slice (*mirror steps*), or one phase per slice, as a scan
 that only moves the stage has.
 
