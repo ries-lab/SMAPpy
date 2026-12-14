@@ -3489,7 +3489,7 @@ scan holds gave δ_2 79-88°, δ_3 173-181°, δ_4 −89 to −97° over 130 px 
 error; a scan with beads over the whole field can.
 
 **Fitted back with Spline 4Pi** (interference001 itself, the model on auto): from the 2 beads the default
-*peak threshold* found, both at the left of channel 1 (16 and 39 px in), the learnt maps of channels 2 and 3
+*peak threshold* found, both in the left 40 % of channel 1 (16 and 66 px in), the learnt maps of channels 2 and 3
 were 4-11 px off in x at its right against a registration of all four beads, and the beads there did not
 follow the stage (slope 0.1, x wandering 120-260 nm).  Two beads close in x do not fix the maps' scale in
 x, and the learning refines the maps freely.  At *peak threshold* 0.05 all four were found, three learnt
@@ -3498,3 +3498,13 @@ that never left their fringe lay 6.5 nm from their line.  The others chose the w
 their frames: their envelope z was 73-87 nm off where the clean ones' was 18-24 nm -- the three brightest
 sit within a few µm of each other, and the brightest was the one marked out.  A field of isolated beads
 over the whole chip is what this scan lacks.
+
+**The maps learnt from the registration, and a warning.**  uiPSF learns the maps with the pupils, and
+started from the 2 beads' centroids -- a shift.  It now starts from the scan's own registration
+(`register_channels` on the summed projections, which saw 4 beads at 0.03 px), still learnt: where the
+beads learnt from say nothing, the maps stay near it (`learn`'s ``start_maps``).  At the default threshold,
+the same 2 beads, the learnt maps were within 0.5 px of the registration over the whole channel (11 px
+before), and Spline 4Pi's fits of the scan: 6 of 9 beads on their line to 5-9 nm, slope 0.94-0.96, the
+three left choosing wrong fringes in part of their frames (the dimmest two and the bead beside the
+brightest).  When the beads learnt from are fewer than 3, or span less than a third of the channel's width
+or height, the run says so (`coverage_warning`) and suggests a lower *peak threshold* or a fuller scan.

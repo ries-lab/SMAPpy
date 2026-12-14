@@ -446,3 +446,30 @@ def test_the_learning_estimate_counts_only_the_beads_not_marked_out_and_marks_th
     every, fewer = method.seconds(detected, {}), method.seconds(detected, {b: "exclude" for b in range(5)})
     assert 60 < every < 200 and fewer < every            # ten beads of 101 slices x 3 steps: about 2 min
     assert "learning takes about" in method.detected_text(detected, {})
+
+
+def test_maps_learnt_from_beads_in_one_corner_start_from_the_scans_registration(tmp_path, monkeypatch):
+    """The scan's registration saw every bead; the learning only those kept.  It is the learnt maps' start
+    (not held), and a run whose beads sit in one part of the field says so."""
+    from smappy.calibrate import fourpi_beads
+    from smappy.calibrate.fourpi_beads import FourPiBeads, coverage_warning
+    cal = fourpi.model_calibration()
+    layout = from_corners([4, 54, 104, 154], [2] * 4, 44, 44, flip_x=[0, 0, 1, 1])
+    xy = np.array([[12.0, 12.0], [31.0, 14.0], [14.0, 31.0], [30.0, 30.0]])
+    path, _ = _dcimg_scan(tmp_path / "beads", cal, layout, xy, n=9)
+    beads, found, registration = scan_beads([path], _settings(), CAMERA)
+    assert coverage_warning(beads, found, registration, True) is None
+    corner = FourPiBeads(beads.data[:2], beads.roi_xy[:2], beads.z_nm, beads.records[:2])
+    said = coverage_warning(corner, found, registration, True)
+    assert "2 beads" in said and "registration of 4 beads" in said and "peak threshold" in said
+    seen = {}
+
+    def learn_fourpi(model, batch, progress=None, cancel=None, values=None, start=None):
+        seen["start"], seen["fixed"] = start, not model.fit_transform
+        return None
+    import uipsf.workflows.fourpi as workflow
+    monkeypatch.setattr(workflow, "learn_fourpi", learn_fourpi)
+    fourpi_beads.learn(corner, NA=1.35, wavelength_nm=600.0, n_imm=1.406, pixel_size_nm=100.0, steps_rad=(0.0,),
+                       start_maps=found.maps)
+    assert not seen["fixed"]
+    assert all(np.allclose(s, m) for s, m in zip(seen["start"]["transforms"], found.maps[1:]))

@@ -1038,11 +1038,13 @@ class _FourPi:
 
     def check_period(self, run: Run) -> Optional[str]:
         """``run.extra["warning"]``: what `fourpi_beads.period_mismatch` says of the model's fringe period
-        against the beads' own (`beads_period_nm`), None where they agree."""
+        against the beads' own (`beads_period_nm`), and what `coverage_warning` said of where the beads
+        learnt from lie; None where neither has anything to say."""
         from .fourpi_beads import beads_period_nm, period_mismatch
-        run.extra["warning"] = period_mismatch(self._calibration(run).period_nm,
-                                               beads_period_nm(run.result["found"]["beads"]),
-                                               run.result.get("wavelength_nm"))
+        warnings = [period_mismatch(self._calibration(run).period_nm, beads_period_nm(run.result["found"]["beads"]),
+                                    run.result.get("wavelength_nm")),
+                    run.result.get("coverage")]           # the learning beads' span (`coverage_warning`)
+        run.extra["warning"] = "  ".join(w for w in warnings if w) or None
         return run.extra["warning"]
 
     def _calibration(self, run: Run):
@@ -1202,6 +1204,11 @@ class FourPiPupil(_FourPi):
             raise ValueError("4Pi beads need the camera's pixel size")
         settings = inputs["fourpi"]
         n_med = inputs["optics"].sample_index(True, optics["n_immersion"])     # typed, or index-matched on auto
+        from .fourpi_beads import coverage_warning
+        from_scans = settings.registration.source == "scans"
+        registration = found.get("registration")
+        started = bool(from_scans and registration is not None and len(registration.pairs) > 1
+                       and min(registration.pairs[1:]) >= 3)
         fit = learn(used, NA=optics["NA"], wavelength_nm=optics["wavelengths"][0], n_imm=optics["n_immersion"],
                     n_med=n_med,
                     pixel_size_nm=optics["pixel"], steps_rad=steps_of(settings, used.data.shape[3]),
@@ -1211,9 +1218,14 @@ class FourPiPupil(_FourPi):
                     magnitude_modes=magnitude_modes_of(settings), same_magnitude=settings.same_magnitude,
                     # maps from a field of beads or a file are kept: the scans' beads may all sit in one
                     # place, which fixes no turn or scale (docs/4pi.md §26)
-                    maps=None if settings.registration.source == "scans" else found["layout"].maps)
+                    maps=None if from_scans else found["layout"].maps,
+                    # from the scans, learnt -- started from their registration where it is a map, not a
+                    # shift: it saw every bead, the learning only those kept (docs/4pi.md §35)
+                    start_maps=found["layout"].maps if started else None)
         run = Run({"fit": fit, "found": found, "excluded": excluded, "settings": settings,
-                   "wavelength_nm": optics["wavelengths"][0]}, False)
+                   "wavelength_nm": optics["wavelengths"][0],
+                   "coverage": coverage_warning(used, found["layout"], registration, started) if from_scans
+                   else None}, False)
         if inputs["run"].save_model:
             path = previous.saved if previous is not None and previous.saved is not None else \
                 default_save_path(paths, False).with_name(default_save_path(paths, False).stem + "_4pi.h5")

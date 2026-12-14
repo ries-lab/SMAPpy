@@ -501,7 +501,7 @@ says so.
   shared by the channels.  The two arms' fields are added with each
   channel's phase offset, coherence and arm balance, and each bead has its
   own phase.  The extra blur is round, one σ for x and y: a blur wider in x
-  than in y is astigmatism, which belongs to the pupils.  It refines the maps between the channels itself.  The saved
+  than in y is astigmatism, which belongs to the pupils.  It refines the maps between the channels itself, starting from the scan's registration, which measured every bead the scan shows: away from the beads it learns from, the maps stay near that start.  When those beads are fewer than three, or cover less than a third of the channel's width or height, the run warns that the maps are only extrapolated elsewhere: lower *peak threshold* or take a scan with beads over the whole field.  The saved
   model is rendered from it at three phases and separated into the
   incoherent part I and the interference A, B, demodulated by the fringe
   period the model itself shows.  The bead's size (*bead diameter*, 40 nm by default) is taken out:
