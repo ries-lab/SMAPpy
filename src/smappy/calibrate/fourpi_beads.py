@@ -388,9 +388,14 @@ def scan_layout(settings: FourPiBeadSettings, source, camera=None):
 def scan_step_nm(path, given: float = 0.0) -> float:
     """The stage's step between slices: ``given``, or the scan's own record -- the median step of a
     ``Z Positions.txt`` beside quadrant files (`stage_z`), or the ``Step Size (um)`` of the ``.txt`` a
-    4Pi-SMS DCIMG scan's folder holds."""
+    4Pi-SMS DCIMG scan's folder holds -- or, first, the step the 4Pi software's record says it set
+    (`io.fourpi_capture.z_step_um`), which it also writes ``Z Positions.txt`` beside, as its read-back."""
     if given:
         return float(given)
+    from ..io.fourpi_capture import record, z_step_um
+    rec = record(path)
+    if rec is not None and z_step_um(rec):
+        return z_step_um(rec) * 1000
     from ..io.quadrants import read_z_positions
     folder = Path(path).parent
     positions = read_z_positions(folder)

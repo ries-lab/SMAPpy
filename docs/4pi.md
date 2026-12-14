@@ -3448,3 +3448,53 @@ learnt and was fine, §27).
 **Not done.**  The isolation's default; a blur that depends on z or brightness, or a
 coherence that may exceed what the beads' size allows, for the 4 % of modulation and the core; the remaining
 1.7× scatter of a blink's fits, which is the neighbours'; Nup96 with this set.
+
+## 35. The Vienna 4Pi's own software: OME-TIFF scans and a record (2026-12-14)
+
+The Vienna 4Pi now runs on its own software (`fourpi`, pymmcore-plus, `D:/4pi-mmcore-plus` on the instrument
+PC).  It writes one single-page OME-TIFF per recording, `<name>_<laser>[_modeNNN_ampNNN]_<cycle>_<step>.ome.tif`,
+the full camera ROI (2048 × 200 at y 1004), and a `metadata.json` beside them: the camera (an Orca Fusion BT,
+C15440-20UP, S/N 501542), the 129 nm pixel, each laser's filter, the 4Pi shutters, the four channels as
+168 × 168 rectangles of the ROI at x 74, 332, 1518, 1775 (3 and 4 mirrored in x; the software marks the
+flips and the order unconfirmed), each recording's stage target and read-back z, and a `Z Positions.txt` of
+the read-back as LabVIEW wrote it.  The TIFFs carry nothing of Micro-Manager's.
+
+**Read by `io/fourpi_capture.py`** through `open_stack`: the record names the files of a scan (laser, mirror
+point, and the cycle of a z scan; a recording not written whole left out), its scalars become `fourpi.<path>`
+tags and the few Micro-Manager names the databases read (`Camera-CameraID`, `PixelSizeUm`, `ROI`,
+`z-step_um`), its quadrants the source's own `layout`.  The microscope database has the camera (*4Pi Vienna
+Fusion BT*: conversion 0.24 and offset 100, the lab's other Fusion BTs', unmeasured) and the microscope
+(*4Pi Vienna*: identified by the software and its filter wheel's serial, silicone NA 1.35, n 1.406, the
+emission from the filter the run moved the wheel to for its laser -- the wheel's position at the start is
+before that move).
+
+**z** is the step set, not the read-back's median: on the first two scans the read-back lay 31 nm above
+the targets, slope 1.0002 against them, 6 nm of scatter, and the median of its 20 nm steps was 20.1 nm in
+one scan and 20.0 in the other.
+
+**One arm shut** (lower001: the upper shutter commanded shut) is four images of one objective with no
+fringes: `is_fourpi_scan` answers no, and it is a single-channel bead stack, a quadrant at a time drawn as
+the fit region.  Quadrant 2's pupil model: 3 beads, foci 243 nm apart, a lateral drift of 89 nm per µm of
+z in x.
+
+**Both open** (interference001): the 4Pi mode with nothing typed learns what the typed run learns -- 2
+beads, a fringe of 299.2 nm (the beads' own 299-304 nm), coherence 0.79-0.82, modulation at focus 0.47, 26 s
+on an RTX 3070 Ti.
+
+**The NPBS.**  Its flatness is in doubt, which would make the channels' phase offsets δ_c depend on where
+in the field a bead is, where the model has one per channel.  Measured without a model, each bead's
+fringes alone (`fourpi.scan_phases` one bead at a time, on the centre 5 × 5 pixels): the four beads the
+scan holds gave δ_2 79-88°, δ_3 173-181°, δ_4 −89 to −97° over 130 px of the field, about 9° apart, some
+7 nm of z at a 300 nm fringe.  Four beads cannot tell a tilt across the field from each bead's own
+error; a scan with beads over the whole field can.
+
+**Fitted back with Spline 4Pi** (interference001 itself, the model on auto): from the 2 beads the default
+*peak threshold* found, both at the left of channel 1 (16 and 39 px in), the learnt maps of channels 2 and 3
+were 4-11 px off in x at its right against a registration of all four beads, and the beads there did not
+follow the stage (slope 0.1, x wandering 120-260 nm).  Two beads close in x do not fix the maps' scale in
+x, and the learning refines the maps freely.  At *peak threshold* 0.05 all four were found, three learnt
+(the brightest marked out by brightness), and every bead followed the stage, slope 0.74-0.99; the three
+that never left their fringe lay 6.5 nm from their line.  The others chose the wrong fringe in 12-65 % of
+their frames: their envelope z was 73-87 nm off where the clean ones' was 18-24 nm -- the three brightest
+sit within a few µm of each other, and the brightest was the one marked out.  A field of isolated beads
+over the whole chip is what this scan lacks.

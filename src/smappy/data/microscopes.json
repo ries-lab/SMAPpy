@@ -499,6 +499,44 @@
       "comment": "M6's Orca Fusion BT: S/N 501540 (Zhaojun's bead stacks, 2026-10-05). The pixel on the sample 102 x 108 nm (the lab, 2026-11-04); conversion and offset M5's Fusion BT's until measured."
     },
     {
+      "name": "4Pi Vienna Fusion BT",
+      "comment": "The Vienna 4Pi's Orca Fusion BT (C15440-20UP, S/N 501542), as the 4Pi software (pymmcore-plus, its device labelled Camera) records it in its metadata.json, read as Micro-Manager tags by io/fourpi_capture.py. The pixel on the sample 129 nm (the software's capture-instrument.yaml, the owner, 2026-11-05). Conversion and offset the lab's other Fusion BTs' until measured: the darkest pixels of its bead scans of 2026-12-14 read 129 ADU, above an offset of 100.",
+      "prefix": "Camera",
+      "identify": {
+        "tag": "{prefix}-CameraID",
+        "value": "S/N: 501542"
+      },
+      "parameters": {
+        "em_on": {
+          "fixed": false
+        },
+        "pixelsize_um": {
+          "fixed": 0.129
+        },
+        "conversion": {
+          "fixed": 0.24
+        },
+        "emgain": {
+          "fixed": 1.0
+        },
+        "offset": {
+          "fixed": 100.0
+        },
+        "roi": {
+          "tag": "ROI",
+          "read": "numbers"
+        },
+        "exposure_ms": {
+          "tag": "{prefix}-Exposure",
+          "read": "number"
+        },
+        "frame_time_ms": {
+          "tag": "{prefix}-Exposure",
+          "read": "number"
+        }
+      }
+    },
+    {
       "name": "4Pi-SMS example camera",
       "comment": "The camera of the 4Pi-SMS consortium's Example Data II (zenodo 4022827), as SMAP's 4Pi settings give it (Cell01_642_000_000_3dcal.mat): an ORCA-Flash 4.0, 100 nm pixels on the sample, offset 100, 0.5 photons per ADU. No tag identifies it in a DCIMG file: chosen by hand. An example until the Ries-lab 4Pi has its own entry.",
       "parameters": {
@@ -1099,6 +1137,82 @@
       "camera": "Fusion BT 2",
       "main_channel": "transmitted",
       "layout": "right-left"
+    },
+    {
+      "name": "4Pi Vienna",
+      "comment": "The Ries lab's 4Pi in Vienna, run by its own software (fourpi, D:/4pi-mmcore-plus), whose acquisitions io/fourpi_capture.py reads: one OME-TIFF per recording and a metadata.json beside them. Identified by that software's name and its filter wheel's serial (Optec HSFW, 00000695). Silicone objectives, NA 1.35 (the owner, hw-runs 2026-11-26); the emission from the filter the run moved the wheel to for its laser (the wheel's position at the start is before that move: 685/70 in a scan run with 676/37). Its four detection channels as 168 x 168 rectangles at x 74, 332, 1518, 1775 of the camera ROI [0, 1004, 2048, 200], the last two mirrored in x, as the software's capture-instrument.yaml gives them (which marks the flips and the order unconfirmed) -- an acquisition's own record of them wins (the file's layout, Spline 4Pi's and the 4Pi beads' auto).",
+      "identify": {
+        "fourpi.run.software.package": "fourpi",
+        "fourpi.devices.filter_wheel.serial": "00000695"
+      },
+      "objective": {
+        "name": "silicone NA 1.35",
+        "NA": 1.35,
+        "immersion": "silicone oil",
+        "n_immersion": 1.406
+      },
+      "devices": {
+        "filter wheel": {
+          "tag": [
+            "fourpi.devices.lasers.642.filter_name",
+            "fourpi.devices.lasers.560.filter_name",
+            "fourpi.devices.filter_wheel.filter_at_start"
+          ],
+          "states": {
+            "676/37": "676/37",
+            "600/37": "600/37",
+            "525/50": "525/50",
+            "685/70": "685/70"
+          }
+        }
+      },
+      "parameters": {
+        "wavelength_nm": {
+          "device": "filter wheel",
+          "values": "from the name"
+        }
+      },
+      "channels": {
+        "1": {
+          "filter": "filter wheel",
+          "region": [
+            74,
+            1004,
+            168,
+            168
+          ]
+        },
+        "2": {
+          "filter": "filter wheel",
+          "region": [
+            332,
+            1004,
+            168,
+            168
+          ]
+        },
+        "3": {
+          "filter": "filter wheel",
+          "region": [
+            1518,
+            1004,
+            168,
+            168
+          ],
+          "mirror": "x"
+        },
+        "4": {
+          "filter": "filter wheel",
+          "region": [
+            1775,
+            1004,
+            168,
+            168
+          ],
+          "mirror": "x"
+        }
+      },
+      "camera": "4Pi Vienna Fusion BT"
     },
     {
       "name": "4Pi-SMS example",

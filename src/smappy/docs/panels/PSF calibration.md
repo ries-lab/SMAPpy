@@ -470,10 +470,16 @@ In the *4Pi* mode the window makes the model
 microscope sees each molecule through two objectives, in four phase images.
 
 **1. The scan comes in as the fitter's data do,** through the channel layer:
-a Hamamatsu DCIMG z stack with the four images on one chip, or MATLAB
-quadrant files.  *channels* says where the images are: the quadrant files'
-own layout, the microscope's from the microscope database, typed corners,
-or the 4Pi-SMS design.  A scan may have phase steps of the deformable
+a Hamamatsu DCIMG z stack with the four images on one chip, MATLAB
+quadrant files, or a folder written by the Vienna 4Pi's own software (an
+OME-TIFF per z step and a `metadata.json` beside them).  *channels* says where the images are: the
+file's own layout (the quadrant files', or the four rectangles the 4Pi
+software records), the microscope's from the microscope database, typed
+corners, or the 4Pi-SMS design.  The 4Pi software's folders also bring the
+camera, the microscope and the z step, so nothing has to be typed; a scan
+it took with one objective's shutter shut has no fringes and is calibrated
+in the *Single channel* mode instead, one image at a time (draw its
+rectangle as the *fit region*).  A scan may have phase steps of the deformable
 mirrors at every slice (*mirror steps*), or one phase per slice, as a scan
 that only moves the stage has.
 
