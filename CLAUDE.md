@@ -43,7 +43,8 @@ button, the proposals and the settings; *Assistant > Start assistant*, which
 starts the user's client through `assistant/launch.py`, reached by
 `smappy-mcp --attach`), and they only when asked;
 the design and the plan are `docs/ai-integration.md`.
-What the assistant tried, the help pages read and the client's transcripts
+What the assistant tried, the help pages read, how updates went
+(`gui/updates.note`, `updates.usage_state`) and the client's transcripts
 go, when a user turns it on, into the usage log (`smappy/usage_log.py`,
 Preferences > Usage log), sent to an upload-only cloud link for the
 developers to read; a tool call is logged in `protocol.Server.tools_call`.

@@ -2,7 +2,7 @@
 title: Usage log
 summary: A log of what the AI assistant tried, which plugins ran and which help pages were read, sent now and then to SMAPpy's developers so they learn what is hard to find or missing.
 widget: smappy.gui.preferences.UsageLogPage
-covers: [smappy.usage_log.bundle, smappy.usage_log.send, smappy.usage_log.upload, smappy.usage_log.tool_call]
+covers: [smappy.usage_log.bundle, smappy.usage_log.send, smappy.usage_log.upload, smappy.usage_log.tool_call, smappy.updates.usage_state]
 ---
 
 ## What it does
@@ -25,7 +25,8 @@ the documentation.
 **While you work.**  With the log on, SMAPpy writes down every call the
 assistant makes to SMAPpy's tools -- which tool, with which settings,
 whether it failed, how long it took, and the first few hundred characters
-of its answer -- and every help page you open.  These go into the
+of its answer -- every help page you open, and each check for a newer
+SMAPpy and what came of it.  These go into the
 configuration folder, under `usage-log`.
 
 **When it is sent.**  SMAPpy makes one zip of everything new since the
@@ -37,6 +38,12 @@ last send:
   holds: the program's console output, its warnings and its uncaught
   errors; and the crash reports of the same folder (`crash.log`), where
   SMAPpy closed without a word;
+- how updating stands on this computer: the SMAPpy version, how it was
+  installed, whether it checks for updates and what it last found; each
+  check, offer and *Update and restart* since the last send and how it
+  ended; and, if an update ran, what its installer printed.  A copy left
+  many releases behind keeps hitting bugs that were fixed long ago, and
+  this says why it was not updated;
 - the assistant's notes of what it did with its own code, the copies of
   its scripts, and the tools it said it was missing;
 - the assistant's conversations, as its program keeps them: Claude Code's

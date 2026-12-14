@@ -604,7 +604,14 @@ collects it from colleagues who agree, for the developers to read with a
 model.  Off by default (Preferences > Usage log; *Help > Send usage log...*).
 When on, `protocol.Server.tools_call` writes each tool call -- the tool,
 its arguments, failure, time, the start of its answer -- and the Help
-window each page opened, as JSON lines in `<config dir>/usage-log`.  The
+window each page opened, as JSON lines in `<config dir>/usage-log`; and the
+updates (`gui/updates.note`): each check and what it found, the offer shown
+and opened, *Update and restart* pressed and how it ended -- a copy found
+nine releases behind (2026-12) could not tell an update never offered from
+one kept waiting or one that failed.  A bundle's `about.json` says how
+updating stands (`updates.usage_state`: how installed, the command, the
+last check, uv's version for a uv install), and the last *Update and
+restart*'s output goes beside it when it ran since the last send.  The
 rest is gathered when a bundle is made rather than recorded twice: the
 plugin runs of `smappy.log`, `own-code.md` with its scripts,
 `missing-tools.md`, and the client's own transcripts of conversations in

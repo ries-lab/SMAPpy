@@ -248,3 +248,22 @@ def test_the_logs_runs_with_spaces_uncaught_errors_console_lines_and_crashes_are
     assert "| 1 | ValueError: math domain error |" in overview
     assert "| 2 | <TiffTag.fromfile> raised TiffFileError('@# offset #') |" in overview
     assert "Segmentation fault" in overview and "old" not in overview.split("### Crashes")[1][:300]
+
+
+def test_the_updates_state_events_and_failed_output_are_shown(home, digest):
+    from smappy import updates
+    usage_log.event("update", what="check", installed="0.7.7", newest="0.7.16", error="", asked=False)
+    usage_log.event("update", what="result", installed="0.7.7", ok=False, code=2,
+                    error="error: Failed to install")
+    updates.log_file().write_text("SMAPpy update\n$ uv tool install\nerror: Failed to install\n"
+                                  "  Caused by: Access is denied\nexit code 2; trying again\n")
+    bundles = home / "drop"
+    bundles.mkdir()
+    usage_log.bundle(bundles / usage_log.bundle_name(), datetime.now() - timedelta(hours=1))
+    out = home / "digest"
+    digest.main([str(bundles), str(out)])
+    part = (out / "overview.md").read_text().split("### Updates")[1].split("###")[0]
+    assert f"installed: {updates.installed()}" in part and "how: " in part
+    assert "**check**" in part and '"newest": "0.7.16"' in part
+    assert "**result**" in part and '"ok": false' in part
+    assert "Caused by: Access is denied" in part and "exit code 2" in part

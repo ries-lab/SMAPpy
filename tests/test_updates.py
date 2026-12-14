@@ -700,3 +700,75 @@ def test_a_checkout_behind_its_branch_is_counted_and_offered(own_config, monkeyp
     _git("pull", "-q", "--ff-only", cwd=clone)
     assert gui_updates.checkout_moved()
     window.deleteLater()
+
+
+# ---------------------------------------------------------- the usage log
+
+def _update_events():
+    from smappy import usage_log
+    lines = []
+    for path in sorted(usage_log.folder().glob("events-*.jsonl")):
+        lines += [json.loads(line) for line in path.read_text().splitlines()]
+    return [(e["what"], e) for e in lines if e["kind"] == "update"]
+
+
+def test_the_usage_log_records_each_check_the_offer_the_press_and_how_it_ended(
+        own_config, monkeypatch):
+    _app()
+    from PySide6.QtWidgets import QApplication, QMainWindow, QMessageBox
+
+    from smappy import updater, usage_log
+    from smappy.gui import updates as gui_updates
+    monkeypatch.setattr(updates, "how_installed", lambda *a, **k: "pip")
+    monkeypatch.setattr(gui_updates, "install_commands", lambda: [["pip", "install", "x"]])
+    monkeypatch.setattr(updater, "start_helper", lambda plan: None)
+    monkeypatch.setattr(QApplication, "quit", lambda: None)
+    monkeypatch.setattr(gui_updates, "show_result", lambda *a, **k: None)
+    monkeypatch.setattr(QMessageBox, "exec", lambda box: None)
+    window = QMainWindow()
+    found = gui_updates.Updates(window, url="http://127.0.0.1:9/never")
+    found._answered("99.4", "")
+    assert _update_events() == []                    # the log is off: nothing
+    usage_log.save_settings(enabled=True)
+    found._answered("99.4", "")
+    found._answered(None, "offline")
+    updates.remember("99.4")                         # as the checker does with PyPI's answer
+    found.start()                                    # what the check found, offered again
+    found._button_clicked()
+    window.may_close = lambda: False
+    found.update_and_restart()
+    window.may_close = lambda: True
+    found.update_and_restart()
+    updates.log_file().write_text("error: Failed to install\n  Caused by: Access is denied\n")
+    updates.result_file().write_text(json.dumps({"ok": False, "from_version": "0.7.7",
+                                                 "code": 2, "log": str(updates.log_file())}))
+    found.report_last_update()
+    said = _update_events()
+    assert [what for what, _ in said] == ["check", "check", "offered at start", "offer opened",
+                                          "cancelled", "started", "result"]
+    assert said[0][1]["newest"] == "99.4" and said[1][1]["error"] == "offline"
+    assert said[5][1]["command"] == "pip install x"
+    result = said[6][1]
+    assert result["ok"] is False and result["code"] == 2 and result["from_version"] == "0.7.7"
+    assert "Access is denied" in result["error"]     # the result file is gone; the log keeps it
+    window.deleteLater()
+
+
+def test_the_state_a_bundle_gives_says_how_updating_stands_and_never_raises(
+        own_config, monkeypatch):
+    from smappy import updater
+    updates.remember("99.5", now=1_700_000_000)
+    monkeypatch.setattr(updates, "how_installed", lambda *a, **k: "uv tool")
+    monkeypatch.setattr(updates, "update_command", lambda: "uv tool install smappy-smlm==99.5")
+    monkeypatch.setattr("shutil.which", lambda name: "/bin/uv")
+    monkeypatch.setattr(updater, "uv_version", lambda uv: (0, 8, 3))
+    state = updates.usage_state()
+    assert state["how"] == "uv tool" and state["newer known"] == "99.5"
+    assert state["command"].startswith("uv tool install") and state["automatic"] is True
+    assert state["last check"].startswith("2023-11-1")
+    assert state["uv"] == "0.8.3" and "0.9.19" in state["uv too old"]
+
+    def broken():
+        raise RuntimeError("no metadata")
+    monkeypatch.setattr(updates, "update_command", broken)
+    assert updates.usage_state()["command"] == "? (no metadata)"

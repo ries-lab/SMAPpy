@@ -333,6 +333,9 @@ class Sender:
         self.console = collections.Counter()
         self.crashes = []
         self.own_code, self.missing = {}, {}
+        self.updates = []             # (time, what, the rest) of the update events
+        self.update_state = (None, {})  # (made, about.json's "updates") of the newest bundle
+        self.update_log = ""          # the newest bundle's updates/update.log, its errors
         self.sessions = {}            # key -> (size, timeline)
 
 
@@ -344,12 +347,19 @@ def read_bundle(path: Path, senders: dict) -> None:
         s = senders.setdefault(who, Sender(who))
         s.bundles.append(path.name)
         s.versions.add(str(about.get("smappy", "?")))
+        made = str(about.get("made") or "")
+        if isinstance(about.get("updates"), dict) and made >= (s.update_state[0] or ""):
+            s.update_state = (made, about["updates"])
         for name in names:
             data = z.read(name).decode("utf-8", errors="replace")
             if name == "events.jsonl":
                 for e in read_jsonl(data):
                     if e.get("kind") == "help":
                         s.help[e.get("page", "")] += 1
+                    elif e.get("kind") == "update":
+                        rest = {k: v for k, v in e.items()
+                                if k not in ("t", "kind", "pid", "what") and v not in (None, "", [])}
+                        s.updates.append((e.get("t", ""), e.get("what", ""), one_line(rest, 300)))
                     elif e.get("kind") == "tool":
                         tool = e.get("tool", "")
                         s.tools[tool] += 1
@@ -368,6 +378,11 @@ def read_bundle(path: Path, senders: dict) -> None:
                             s.sources[str(args.get("name", "")) if isinstance(args, dict) else str(args)] += 1
                         elif tool == "read_doc":
                             s.docs[str(args.get("path", "")) if isinstance(args, dict) else str(args)] += 1
+            elif name == "updates/update.log":
+                wrong = [line.strip() for line in data.splitlines()
+                         if line.strip().lower().startswith(("error", "fatal", "caused by",
+                                                             "exit code", "could not"))]
+                s.update_log = "; ".join(wrong[-6:]) or one_line(" ".join(data.strip().splitlines()[-1:]), 200)
             elif name.startswith("logs/crash"):
                 for section in re.split(r"\n(?==== )", data.strip()):
                     head, _, body = section.partition("\n")
@@ -441,6 +456,16 @@ def overview(senders: dict, out: Path) -> str:
         if s.failed_runs:
             md += ["### Plugin runs that failed", ""]
             md += [f"- **{p}**: {e}" for p, e in s.failed_runs[-40:]] + [""]
+        if s.update_state[1] or s.updates or s.update_log:
+            md += ["### Updates", ""]
+            state = s.update_state[1]
+            if state:
+                md += ["- state when the newest bundle was made: "
+                       + ", ".join(f"{k}: {one_line(v, 200)}" for k, v in state.items())]
+            md += [f"- {t[:16]} **{what}** {rest}" for t, what, rest in sorted(s.updates)[-30:]]
+            if s.update_log:
+                md += [f"- the last Update and restart's output: {s.update_log}"]
+            md += [""]
         if s.crashes:
             md += ["### Crashes (crash.log: SMAPpy closed without a word)", ""]
             md += [f"- {head}: {body}" for head, body in s.crashes[-20:]] + [""]

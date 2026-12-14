@@ -31,6 +31,19 @@ START_DELAY_MS = 5000           # after the windows are up and a file has starte
 TIMEOUT_MS = 10000
 
 
+def note(what: str, **fields) -> None:
+    """An ``update`` event of the usage log (`smappy.usage_log`, nothing
+    while it is off): a check and what it found, an offer shown and opened,
+    *Update and restart* pressed and how it ended.  A copy nine releases
+    behind (a usage log of 2026-12) could not tell an update never offered
+    from one offered and kept waiting, or one that failed."""
+    try:
+        from .. import usage_log
+        usage_log.event("update", what=what, installed=updates.installed(), **fields)
+    except Exception as error:          # noqa: BLE001 -- a log must not cost an update
+        print(f"usage log: {error}")
+
+
 class UpdateChecker(QObject):
     """One request to PyPI at a time; `answered` gets the newest release, or
     None and what went wrong."""
@@ -294,6 +307,7 @@ class Updates(QObject):
             updates.note_start()
         newer = None if self.checkout else updates.known_newer()
         if newer:
+            note("offered at start", newest=newer)
             self._offer(newer)
         if updates.due():
             self._after(START_DELAY_MS, self.checker.check)
@@ -316,16 +330,19 @@ class Updates(QObject):
         """
         install = install_commands()
         if install is None:
+            note("no command", how=updates.how_installed())
             return
         # a uv too old for the command fails after SMAPpy has closed, or
         # installs PyPI's torch over the card's: said here, before anything
         too_old = updater.uv_too_old(install[0][0]) if updates.how_installed() == "uv tool" else None
         if too_old:
+            note("refused", why=too_old)
             QMessageBox(QMessageBox.Warning, "Update and restart",
                         f"{too_old}. Update uv first:\n{updates.UV_UPDATE}\n\n"
                         "then use Update and restart again.", QMessageBox.Close, self.window).exec()
             return
         if not self.window.may_close():
+            note("cancelled", why="the window was not closed")
             return
         try:
             plan = updater.write_plan(updater.new_plan_folder(), install,
@@ -338,9 +355,11 @@ class Updates(QObject):
                                       if self.checkout else None)
             updater.start_helper(plan)
         except OSError as error:
+            note("could not start", error=str(error))
             QMessageBox.warning(self.window, "Update and restart",
                                 f"Could not start the update: {error}\n\n{by_hand()}")
             return
+        note("started", how=updates.how_installed(), command=" ".join(install[-1]))
         self.window.leaving = True
         QApplication.quit()
 
@@ -351,6 +370,10 @@ class Updates(QObject):
             done = updates.last_update()
             if done is None:
                 return
+            # the result file is gone once read: the usage log keeps what it said
+            note("result", **{key: done.get(key) for key in
+                              ("ok", "lost", "code", "command", "from_version", "from_commit")},
+                 error=updates.log_error() if not done.get("ok") else "")
             before, now = done.get("from_version") or "?", updates.installed()
             if done.get("from_commit") and done.get("ok") and not done.get("lost"):
                 # a checkout: its version need not move, its commit says it
@@ -390,6 +413,7 @@ class Updates(QObject):
 
     def _answered(self, newest, error: str) -> None:
         asked, self.asked = self.asked, False
+        note("check", newest=newest, error=error, asked=asked)
         if newest is not None and updates.is_newer(newest, updates.installed()):
             self._offer(newest)
         if asked:
@@ -406,6 +430,7 @@ class Updates(QObject):
             except OSError:
                 pass
             moved = checkout_moved()
+            note("check", behind=behind, moved=moved, error=error, asked=asked)
             self.behind = behind
             if behind or moved:
                 self._offer_checkout(behind or 0, moved)
@@ -432,6 +457,7 @@ class Updates(QObject):
         self.window.statusBar().addPermanentWidget(self.button)
 
     def _button_clicked(self) -> None:
+        note("offer opened", newest=self.newest, behind=self.behind if self.checkout else None)
         if self.checkout:
             show_checkout_result(self.window, self.behind, checkout_moved(), "",
                                  self.update_and_restart)

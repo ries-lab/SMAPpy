@@ -391,6 +391,45 @@ def known_newer() -> Optional[str]:
     return None
 
 
+def usage_state() -> dict:
+    """What a usage-log bundle says about updating here (`usage_log.bundle`):
+    the version, how it was installed, the command it would offer, whether
+    it checks on its own, when it last did and what it found -- and for an
+    install by uv, uv's version, which `updater.MIN_UV` refuses below.
+
+    A copy left nine releases behind (a usage log of 2026-12) could not say
+    whether it was never offered an update, was offered one and kept
+    waiting, or tried and failed; this says the first two, the events of
+    `gui/updates.py` the rest.  Never raises: a bundle must not fail on it.
+    """
+    state: dict = {"installed": installed()}
+    for key, ask in (("how", how_installed), ("command", update_command),
+                     ("automatic", automatic), ("newer known", known_newer)):
+        try:
+            state[key] = ask()
+        except Exception as error:      # noqa: BLE001 -- see the docstring
+            state[key] = f"? ({error})"
+    try:
+        checked = float(config.get("updates_checked_at", 0) or 0)
+        state["last check"] = (time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(checked))
+                               if checked > 0 else None)
+    except (TypeError, ValueError):
+        state["last check"] = None
+    if str(state.get("how", "")).startswith("uv"):
+        try:
+            import shutil
+
+            from .updater import uv_too_old, uv_version
+            uv = shutil.which("uv")
+            version = uv_version(uv) if uv else None
+            state["uv"] = ".".join(map(str, version)) if version else (
+                "not answering" if uv else "not on the PATH")
+            state["uv too old"] = uv_too_old(uv, version) if version else None
+        except Exception as error:      # noqa: BLE001
+            state["uv"] = f"? ({error})"
+    return state
+
+
 # ------------------------------------------------- update and restart's trace
 
 def result_file() -> Path:

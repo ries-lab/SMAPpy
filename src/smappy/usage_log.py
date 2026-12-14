@@ -13,8 +13,14 @@ the computer unless they also give a link to send it to.  When on:
 
 * **events** -- every tool call an assistant makes through the MCP server
   (`assistant.protocol`): the tool, its arguments, whether it failed, how
-  long it took and the start of its answer; and each help page opened.
+  long it took and the start of its answer; each help page opened; and
+  the updates (``update``, `gui/updates.note`): each check and what it
+  found, an offer shown and opened, *Update and restart* pressed and how
+  it ended.
   Appended as JSON lines to ``<config dir>/usage-log/events-YYYY-MM.jsonl``.
+* in ``about.json``, how updating stands here (`updates.usage_state`), and
+  beside it the last *Update and restart*'s output when it ran since the
+  last send (``updates/update.log``): a copy left releases behind says why.
 * gathered when a bundle is made, not recorded twice: the plugin runs of
   ``smappy.log`` (`diagnostics`) with the program's console output and its
   uncaught errors, which that log copies, the native crashes of
@@ -387,6 +393,32 @@ def scrub_transcript(path: Path) -> str:
     return out.getvalue()
 
 
+def _update_state() -> Dict[str, Any]:
+    try:
+        from .updates import usage_state
+        return usage_state()
+    except Exception as error:      # noqa: BLE001 -- a bundle must not fail on it
+        return {"error": str(error)}
+
+
+def _update_log(since: Optional[datetime]) -> str:
+    """The last *Update and restart*'s output (`updates.log_file`), when it
+    ran since ``since``, cut to its end: what uv or pip said when an update
+    failed, which the result file the next start reads and removes does
+    not keep."""
+    try:
+        from .updates import log_file
+        path = log_file()
+        if not path.is_file() or not _newer(path, since):
+            return ""
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except Exception:       # noqa: BLE001 -- a bundle must not fail on it
+        return ""
+    if len(text) > TEXT_LIMIT:
+        text = f"[{len(text) - TEXT_LIMIT} characters before]\n" + text[-TEXT_LIMIT:]
+    return text
+
+
 # ------------------------------------------------------------------ bundle
 def bundle(path: Path, since: Optional[datetime] = None) -> Dict[str, Any]:
     """Write a zip of everything new since ``since`` (all of it for None);
@@ -426,6 +458,10 @@ def bundle(path: Path, since: Optional[datetime] = None) -> Dict[str, Any]:
                     and script.stat().st_size <= SCRIPT_LIMIT:
                 z.write(script, f"assistant/own-code/{script.name}")
                 parts["scripts"] = parts.get("scripts", 0) + 1
+        update_log = _update_log(since)
+        if update_log:
+            z.writestr("updates/update.log", update_log)
+            parts["update log"] = 1
         work = assistant_folder()
         claude = [t for t in claude_transcripts(work) if _newer(t, since)]
         claude += [t for t in claude_smappy_transcripts(since) if t not in claude]
@@ -446,7 +482,8 @@ def bundle(path: Path, since: Optional[datetime] = None) -> Dict[str, Any]:
             "name": settings()["name"], "made": datetime.now().isoformat(timespec="seconds"),
             "since": since.isoformat(timespec="seconds") if since else None,
             "assistant folder": str(work), "parts": parts,
-            "environment": diagnostics.environment()}, indent=1, ensure_ascii=False))
+            "environment": diagnostics.environment(),
+            "updates": _update_state()}, indent=1, ensure_ascii=False))
     return {"file": path, "parts": parts, "count": count}
 
 

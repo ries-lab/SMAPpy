@@ -119,6 +119,23 @@ def test_a_bundle_gathers_the_events_logs_notes_and_the_clients_transcripts(home
     assert about["parts"]["transcripts"] == 2 and made["count"] == sum(about["parts"].values())
 
 
+def test_a_bundle_says_how_updating_stands_and_takes_the_last_updates_output(home):
+    from smappy import updates
+    usage_log.save_settings(enabled=True)
+    usage_log.bundle(home / "a.zip")
+    with zipfile.ZipFile(home / "a.zip") as z:
+        about = json.loads(z.read("about.json"))
+        assert "updates/update.log" not in z.namelist()      # no update has run
+    assert about["updates"]["installed"] == updates.installed()
+    assert {"how", "command", "automatic", "last check", "newer known"} <= set(about["updates"])
+    updates.log_file().write_text("SMAPpy update\n" + "x" * 20_000 + "\nerror: Access is denied\n")
+    made = usage_log.bundle(home / "b.zip", datetime.now() - timedelta(hours=1))
+    with zipfile.ZipFile(home / "b.zip") as z:
+        log = z.read("updates/update.log").decode()
+    assert made["parts"]["update log"] == 1 and made["count"] == 1
+    assert log.endswith("error: Access is denied\n") and len(log) < usage_log.TEXT_LIMIT + 100
+
+
 def test_claude_conversations_elsewhere_go_only_if_they_called_smappys_tools(home):
     usage_log.save_settings(enabled=True)
     projects = home / "claude" / "projects"

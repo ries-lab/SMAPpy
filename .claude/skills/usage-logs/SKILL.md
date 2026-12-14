@@ -8,10 +8,14 @@ description: Analyse the usage-log bundles SMAPpy users send (smappy-usage-*.zip
 Colleagues who turned on the usage log (`src/smappy/usage_log.py`,
 `docs/ai-integration.md`, "The usage log") send zips to an upload-only u:cloud
 folder.  Each holds what was new since the sender's last send:
-`events.jsonl` (SMAPpy's MCP tool calls and the help pages opened),
+`events.jsonl` (SMAPpy's MCP tool calls, the help pages opened, and the
+update checks, offers and *Update and restart*s with how they ended),
 `logs/` (plugin runs and failures), `assistant/own-code.md` with the scripts
 it copied and `assistant/missing-tools.md`, `transcripts/claude|codex/`
-(the conversations, pictures removed), and `about.json`.  The goal is a
+(the conversations, pictures removed), `updates/update.log` (the last
+*Update and restart*'s output, when one ran), and `about.json`, which says
+how updating stands there (how installed, the last check, the newer
+release known, uv's version).  The goal is a
 short, ranked list of what to change in SMAPpy, each item backed by what
 people and their assistants actually did.
 
@@ -47,7 +51,8 @@ fetching:
 It prints how many bundles are new.  It writes `overview.md` (per sender
 and pooled: SMAPpy tools called and failed, every `find_plugins` query and
 what it found, source read, help pages, plugin runs and failures, the
-assistant's own-code and missing-tools notes, and every conversation ranked
+assistant's own-code and missing-tools notes, the updates (state, events,
+a failed update's errors), and every conversation ranked
 by friction) and `sessions/<sender>/<client>-<id>.md`, one timeline per
 conversation.  Read `overview.md` whole.  Read the previous `report-*.md`
 in the output folder too, if there is one.
