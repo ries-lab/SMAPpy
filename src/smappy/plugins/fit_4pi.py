@@ -22,6 +22,7 @@ the phase becomes z there (`plugins/fourpi_z.py`).
 """
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -319,11 +320,17 @@ class FourPiFit(_FitPlugin):
         if not path:
             raise ValueError("choose a 4Pi model: this program's, or uiPSF v1's "
                              "psfmodel_*_4pi.h5")
+        # Kept by the file as it is on disk, not by its name alone: the PSF
+        # window saves a new calibration over the last under the same name,
+        # and a model kept by name was fitted on while the saved table copied
+        # the new one in, its record contradicting the fit (2026-12-15).
+        stat = os.stat(path)
+        key = (path, stat.st_mtime_ns, stat.st_size)
         cached = getattr(self, "_cal", None)
-        if cached is not None and cached[0] == path:
+        if cached is not None and cached[0] == key:
             return cached[1]
         cal = load_fourpi_calibration(path)
-        self._cal = (path, cal)
+        self._cal = (key, cal)
         return cal
 
     def model(self, settings, camera: CameraMetadata):
