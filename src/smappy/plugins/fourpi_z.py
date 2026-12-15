@@ -1,13 +1,19 @@
 """*4Pi z*: z from the interference phase, unwrapped by the envelope's z.
 
-The thin plugin around `smappy.fourpi`'s `cavity_phase`, `unwrap` and
-`refine_period`, whose comments have the method and its reasons.  It reads
-what the 4Pi fit writes -- `phase_rad`, `phase_err_rad`, the envelope's
-`z_env_nm` and `z_env_err_nm` -- and writes `z_nm` and `z_err_nm` from the
-phase on every localization, with `fringe_probability` (that the fringe is
-the right one) and `cavity_phase_rad` (the cavity's phase in its frame).  It
-reads `z_env_nm` and never the `z_nm` it writes, so running it again with
-other settings starts from the fit, not from its own answer.
+The thin plugin around `smappy.fourpi_phase.fit_phase` (the cavity's phase:
+a smooth curve in time and a map over the field) and `smappy.fourpi`'s
+`unwrap` and `refine_period`, whose comments have the method and its
+reasons.  It reads what the 4Pi fit writes -- `phase_rad`, `phase_err_rad`,
+the envelope's `z_env_nm` and `z_env_err_nm` -- and writes, for every
+localization, `phase_corrected_rad` (the phase with the cavity's taken off,
+wrapped), `fringe` and from the two z,
+
+    z_nm = (phase_corrected_rad / k + fringe * period) * z_scale
+
+with `z_err_nm`, `fringe_probability` (that the fringe is the right one) and
+`cavity_phase_rad` (what was taken off: at its frame and its place).  It
+reads `phase_rad` and `z_env_nm` and never the columns it writes, so running
+it again with other settings starts from the fit, not from its own answer.
 
 The phase's slope in z, `phase_per_nm`, is the calibration's: the 4Pi fit
 keeps it in the table's metadata (``metadata["fourpi"]``), or the model file
@@ -25,6 +31,11 @@ from . import Context, FormState, Notice, Plot, Plugin, Result, param, register
 
 NEEDS = ("phase_rad", "phase_err_rad")
 SOURCES = (("fit", "as fitted"), ("file", "from a model file"))
+FIELDS = (("auto", "auto"), ("flat", "flat: one phase"), ("plane", "plane"), ("quadratic", "quadratic"),
+          ("cubic", "cubic"))
+BIASES = (("map", "for the map"), ("fringe", "for map and fringe"), ("off", "off"))
+#: *refine period* compares the phases within windows of this many frames
+REFINE_WINDOW = 1000
 CALIBRATION_FILTER = "4Pi models (*.h5)"
 
 
@@ -35,10 +46,15 @@ class FourPiZSettings:
                             "or read from a 4Pi model file")
     path: str = param("", label="model", kind="open_file", file_filter=CALIBRATION_FILTER,
                       help="a 4Pi model (.h5): this program's or uiPSF v1's")
-    window_frames: int = param(1000, label="time window", unit="frames", min=10,
-                               help="the cavity's phase is measured over this many frames")
-    smoothing: int = param(1, label="smoothing", unit="windows", min=1,
-                           help="average each window with its neighbours, this many in all")
+    time_scale: float = param(0.0, label="time scale", unit="frames", min=0.0, auto_value=0.0,
+                              help="how smooth the cavity's phase is in time: changes faster than this are "
+                                   "averaged away; auto (0): what the localizations show best")
+    field: str = param("auto", label="field map", choices=FIELDS,
+                       help="how the cavity's phase may differ over the field of view; auto: the simplest "
+                            "map the data ask for")
+    envelope_bias: str = param("map", label="envelope bias", choices=BIASES, advanced=True,
+                               help="allow for an envelope z that is off in the same way at each height over "
+                                    "the whole field; never part of z")
     refine_period: bool = param(False, label="refine period",
                                 help="find the fringe period that the data agree with best")
     z_scale: float = param(1.0, label="z scale", min=0.01, advanced=True,
@@ -212,31 +228,79 @@ def shares_of(locs: Localizations, settings: FourPiZSettings, z_env_nm):
     return channel_shares(sums, phase, model=predicted)
 
 
-def draw_cavity(ax, cavity, frame=None, truth=None):
-    """The cavity's phase in each window, with its error; ``truth`` (per
-    frame) drawn under it where it is known."""
+def draw_cavity(ax, model, frame=None, truth=None):
+    """The cavity's phase over time: the curve with its error, through the
+    phase in windows of time as a check; ``truth`` (per frame) drawn under
+    it where it is known."""
+    from ..fourpi import pi_axis
     if truth is not None and frame is not None:
         order = np.argsort(frame)
-        ax.plot(np.asarray(frame)[order], np.asarray(truth)[order], color="0.6", lw=3,
-                label="true")
-    ax.errorbar(cavity.centres, cavity.phase0, yerr=cavity.error, fmt="o", ms=3,
-                color="C0", label="measured")
+        ax.plot(np.asarray(frame)[order], np.asarray(truth)[order], color="0.6", lw=3, label="true")
+    w = model.windows
+    ax.errorbar(w["frame"], w["phase_rad"], yerr=w["error_rad"], fmt="o", ms=3, color="C0", alpha=0.6,
+                label="in windows")
+    grid = np.linspace(model.curve.first, model.curve.last, 1000)
+    at, err = model.curve(grid), model.curve.error(grid)
+    ax.fill_between(grid, at - err, at + err, color="C3", alpha=0.25, lw=0)
+    ax.plot(grid, at, color="C3", lw=1.2, label="curve")
     ax.set_xlabel("frame")
     ax.set_ylabel("cavity phase")
-    from ..fourpi import pi_axis
     pi_axis(ax)
-    if truth is not None:
-        ax.legend(frameon=False, fontsize="small")
+    ax.legend(frameon=False, fontsize="small")
+
+
+def draw_field(figure, model):
+    """The cavity's phase over the field: as the localizations show it in
+    tiles, as the map fitted to them has it, and what the envelope's z is
+    off by at each height."""
+    left, middle, right = figure.subplots(1, 3)
+    tiles = model.tiles
+    x0, x1, y0, y1 = (v / 1000 for v in tiles["extent_nm"])
+    extent = [x0, x1, y1, y0]                                # y downwards, as the picture has it
+    seen = tiles["phase_rad"][np.isfinite(tiles["phase_rad"])]
+    top = max(float(np.percentile(np.abs(seen), 98)) if len(seen) else 0.0, 0.2)
+    for ax, values, title in ((left, tiles["phase_rad"], "measured in tiles"),
+                              (middle, np.where(np.isfinite(tiles["phase_rad"]), tiles["fitted_rad"], np.nan),
+                               "map")):
+        image = ax.imshow(values, origin="upper", extent=extent, cmap="RdBu_r", vmin=-top, vmax=top)
+        ax.set_title(title, fontsize="medium")
+        ax.set_xlabel("x (µm)")
+    left.set_ylabel("y (µm)")
+    figure.colorbar(image, ax=middle, label="phase (rad)", fraction=0.046)
+    points = model.bias_points
+    if points is None:
+        right.text(0.5, 0.5, "no envelope bias", ha="center", va="center", transform=right.transAxes)
+        right.set_axis_off()
+        return
+    right.axhline(0, color="0.7", lw=0.8)
+    right.plot(points["z_nm"], points["bias_nm"], "o", ms=3, color="C0", label="measured")
+    right.plot(points["z_nm"], points["fitted_nm"], color="C3", lw=1.2, label="fitted")
+    right.set_title("envelope bias", fontsize="medium")
+    right.set_xlabel("z (nm)")
+    right.set_ylabel("envelope z − z (nm)")
+    right.legend(frameon=False, fontsize="small")
+
+
+def model_data(model) -> dict:
+    """A cavity's phase as plain numbers: the curve at 200 frames, the map's
+    tiles and the envelope's bias, for `Result.data`."""
+    grid = np.linspace(model.curve.first, model.curve.last, 200)
+
+    def plain(d):
+        return None if d is None else {n: v.tolist() if isinstance(v, np.ndarray) else v for n, v in d.items()}
+    return {"frame": grid.tolist(), "phase_rad": model.curve(grid).tolist(),
+            "error_rad": model.curve.error(grid).tolist(), "time_scale_frames": model.curve.time_scale,
+            "field_order": model.map.order, "field": plain(model.tiles), "bias": plain(model.bias_points)}
 
 
 @register("Analysis/After fit/4Pi z")
 class FourPiZ(Plugin):
-    """z from a 4Pi fit's interference phase: the cavity's phase followed in time, and each phase put on the fringe its envelope z makes most probable."""
+    """z from a 4Pi fit's interference phase: the cavity's phase followed in time and over the field, and each phase put on the fringe its envelope z makes most probable."""
 
     Settings = FourPiZSettings
     changes_locs = True
     grouping = "ungrouped"
-    version = "1"
+    version = "2"
 
     def describe(self, ctx: Optional[Context], settings: FourPiZSettings) -> FormState:
         state = FormState(shown={"path": settings.slope == "file"})
@@ -247,7 +311,8 @@ class FourPiZ(Plugin):
         return state
 
     def run(self, ctx: Context, settings: FourPiZSettings) -> Result:
-        from ..fourpi import cavity_phase, refine_period, unwrap
+        from ..fourpi import refine_period, unwrap
+        from ..fourpi_phase import ORDERS, fit_phase
         locs = ctx.locs
         missing = [c for c in NEEDS if c not in locs]
         if missing:
@@ -264,52 +329,72 @@ class FourPiZ(Plugin):
         if settings.refine_period:
             ctx.report("refining the fringe period")
             k_found = refine_period(phase, phase_err, z_env, z_env_err, frame, k,
-                                    settings.window_frames)
+                                    REFINE_WINDOW)
         else:
             k_found = k
+        placed = "x_nm" in locs and "y_nm" in locs
+        x, y = ((np.asarray(locs["x_nm"], float), np.asarray(locs["y_nm"], float)) if placed
+                else (None, None))
         phase0 = np.full(len(locs), np.nan)
-        cavities = {}
+        z_out, probability = np.full(len(locs), np.nan), np.full(len(locs), np.nan)
+        z_err, fringe = np.full(len(locs), np.nan), np.zeros(len(locs), int)
+        models, scatter = {}, []
         for f in np.unique(files):
             rows = files == f
-            ctx.report(f"the cavity's phase in file {f}")
-            cav = cavity_phase(phase[rows], phase_err[rows], z_env[rows], z_env_err[rows],
-                               frame[rows], k_found, settings.window_frames,
-                               settings.smoothing)
-            phase0[rows] = cav.at
-            cavities[int(f)] = cav
-        found = unwrap(phase, phase_err, z_env, z_env_err, phase0, k_found)
+            model = fit_phase(phase[rows], phase_err[rows], z_env[rows], z_env_err[rows], frame[rows],
+                              k_found, x[rows] if placed else None, y[rows] if placed else None,
+                              time_scale=settings.time_scale,
+                              order=None if settings.field == "auto" else ORDERS[settings.field],
+                              envelope_bias=settings.envelope_bias != "off",
+                              report=lambda text, f=f: ctx.report(f"{text} (file {f})"))
+            phase0[rows] = model.at(frame[rows], x[rows] if placed else None, y[rows] if placed else None)
+            found = unwrap(phase[rows], phase_err[rows], z_env[rows], z_env_err[rows], phase0[rows], k_found,
+                           envelope_bias=model.bias if settings.envelope_bias == "fringe" else None)
+            z_out[rows], z_err[rows] = found.z_nm, found.z_err_nm
+            fringe[rows], probability[rows] = found.fringe, found.probability
+            models[int(f)] = model
+            scatter.append(found.envelope_scale)
         scale = float(settings.z_scale)
 
         columns = dict(locs.columns)
         columns["z_env_nm"] = z_env.astype(np.float32)
         columns["z_env_err_nm"] = z_env_err.astype(np.float32)
-        columns["z_nm"] = (found.z_nm * scale).astype(np.float32)
-        columns["z_err_nm"] = (found.z_err_nm * scale).astype(np.float32)
-        columns["fringe_probability"] = found.probability.astype(np.float32)
+        columns["z_nm"] = (z_out * scale).astype(np.float32)
+        columns["z_err_nm"] = (z_err * scale).astype(np.float32)
+        columns["fringe_probability"] = probability.astype(np.float32)
         columns["cavity_phase_rad"] = np.angle(np.exp(1j * phase0)).astype(np.float32)
+        columns["phase_corrected_rad"] = np.angle(np.exp(1j * (phase - phase0))).astype(np.float32)
+        columns["fringe"] = fringe.astype(np.int32)
         metadata = dict(locs.metadata)
         metadata["fourpi"] = {**(metadata.get("fourpi") or {}), "phase_per_nm": k,
                               "phase_per_nm_used": k_found}
         out = Localizations(columns, metadata)
 
-        ok = np.isfinite(found.probability)
-        ghosts = float(np.mean(1 - found.probability[ok])) if ok.any() else float("nan")
-        unsure = int(np.sum(found.probability[ok] < 0.9))
+        ok = np.isfinite(probability)
+        ghosts = float(np.mean(1 - probability[ok])) if ok.any() else float("nan")
+        unsure = int(np.sum(probability[ok] < 0.9))
         period = 2 * np.pi / abs(k_found)
+        envelope_scale = float(np.max(scatter))
         text = (f"z from the phase of {int(ok.sum()):,} localizations, fringe period "
                 f"{period:.1f} nm" + (f" (refined from {2 * np.pi / abs(k):.1f})"
                                        if k_found != k else "")
-                + f"; median z error {np.nanmedian(found.z_err_nm) * scale:.1f} nm; "
+                + f"; median z error {np.nanmedian(z_err) * scale:.1f} nm; "
                 f"expected wrong fringes {100 * ghosts:.2f} %, {unsure:,} localizations "
-                f"below 90 % sure; the envelope's z scatters {found.envelope_scale:.2f}x "
+                f"below 90 % sure; the envelope's z scatters {envelope_scale:.2f}x "
                 "its error")
+        names = {v: n for n, v in ORDERS.items()}
+        for f, m in models.items():
+            range_rad = float(np.ptp(np.percentile(m.map(x[files == f], y[files == f]), [1, 99]))) \
+                if m.map.order else 0.0
+            text += (f"; cavity phase{f' in file {f}' if len(models) > 1 else ''}: time scale "
+                     f"{m.curve.time_scale:.0f} frames, {names[m.map.order]} over the field"
+                     + (f" ({range_rad:.2f} rad, {range_rad / abs(k_found):.0f} nm)" if m.map.order else ""))
         data = {"localizations": int(ok.sum()), "period_nm": period,
                 "expected_wrong_fringe": ghosts, "below_90_percent": unsure,
-                "envelope_scale": found.envelope_scale,
-                "cavity": {f: {"frame": c.centres.tolist(), "phase_rad": c.phase0.tolist(),
-                               "error_rad": c.error.tolist()} for f, c in cavities.items()}}
-        first = cavities[min(cavities)]
-        z_out, fringe, probability = found.z_nm * scale, found.fringe, found.probability
+                "envelope_scale": envelope_scale,
+                "cavity": {f: model_data(m) for f, m in models.items()}}
+        first = models[min(models)]
+        z_out = z_out * scale
         shares = shares_of(locs, settings, z_env)
 
         def draw(figure):
@@ -319,6 +404,8 @@ class FourPiZ(Plugin):
             draw_cavity(panels[2], first)
             draw_z_by_fringe(panels[3], z_out, fringe)
         plots = {}
+        if first.tiles is not None:
+            plots["field"] = Plot(lambda figure: draw_field(figure, first), panels=3, size=(10, 3.2))
         if shares is not None:
             data["channel_shares"] = {k: (v.tolist() if v is not None else None)
                                       for k, v in shares.items()}

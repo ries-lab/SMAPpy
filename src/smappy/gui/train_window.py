@@ -63,7 +63,7 @@ FRAMES_AUTO = {1: 7, 2: 3, 4: 3}
 #: frames and beat it on the brief dim ones (plex-plan §16, "The time model").  Widened to take in
 #: the prefit's where it lies outside.
 ON_TIME_RANGE = {1: (1.0, 3.0), 2: (1.0, 1.0), 4: (1.0, 3.0)}
-#: a 4Pi prefit fits this many frames at least: *4Pi z* follows the cavity's phase over windows of a quarter of them
+#: a 4Pi prefit fits this many frames at least: *4Pi z* needs molecules enough to follow the cavity's phase
 FOURPI_PREFIT_FRAMES = 2000
 #: what the network learns the PSF from: a calibration file (a bead average or a pupil model, whichever it
 #: holds), or Gaussians as wide as the data's spots, for 2D data without beads (`calibrate.gaussian_psf`)
@@ -696,7 +696,7 @@ def run_prefit(settings: PrepareSettings, report=lambda entry: None) -> Prepared
 
 def fourpi_fit_settings(settings: PrepareSettings, frames: Optional[int] = None):
     """*Spline 4Pi*'s settings for the prefit: the movie's first ``frames``, its microscope, the 4Pi model, the
-    *4Pi* part's channels and registration; nothing saved; *4Pi z* over windows of a quarter of the frames."""
+    *4Pi* part's channels and registration; nothing saved."""
     from ..plugins.fit import OutputSettings, SourceSettings
     from ..plugins.fit_4pi import FourPiFitSettings, FourPiModelSettings
     f = FourPiFitSettings(source=SourceSettings(path=str(settings.movie), stop=frames), camera=settings.camera,
@@ -704,8 +704,6 @@ def fourpi_fit_settings(settings: PrepareSettings, frames: Optional[int] = None)
                           model=FourPiModelSettings(calibration=str(settings.calibration),
                                                     registration=settings.fourpi.registration),
                           output=OutputSettings(path=""))
-    if frames:
-        f.finish.fourpi.window_frames = max(50, int(frames) // 4)
     return f
 
 

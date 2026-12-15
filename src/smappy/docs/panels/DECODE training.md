@@ -443,7 +443,7 @@ layout and maps written in.
 
 *Prefit* runs Spline 4Pi and [4Pi z](plugin:Analysis/After fit/4Pi z) on the
 movie's first frames (*prefit frames*, at least 2000: 4Pi z follows the
-cavity's phase over a quarter of them).  It gives the photons' range (every
+cavity's phase from them).  It gives the photons' range (every
 fit counted: a 4Pi table is not grouped into blinks, so the on-time is not
 measured and the training draws 1 -- 3 frames), each channel's background
 range, z, and how fast the cavity's phase drifts, which the status line

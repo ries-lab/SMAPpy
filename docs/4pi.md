@@ -270,7 +270,8 @@ z_env − z_n under σ_env:
   ambiguous localizations;
 - `z_err_nm` comes from σ_Φ.
 
-**Φ0(t) is estimated in time windows** by a weighted circular mean of
+**Φ0(t) is estimated in time windows** (since 2026-12 a smooth curve, plus a
+map over the field, §37) by a weighted circular mean of
 Φ − 2π·z_env/z_T, which is a von Mises maximum-likelihood estimate.  It uses
 only well-determined localizations and is smoothed over time.
 
@@ -3608,4 +3609,61 @@ to 0.1 rad with two models.  A plane over the field explains them no better than
 beads, 78 % of random sets do as well), and beads 18-23 px apart differ by 2.2-3.6 rad.  So this scan shows
 that the phase differs from bead to bead, not that it varies smoothly over the field.  It costs the
 calibration nothing, where every bead has its own phase; *4Pi z*, with one phase per time window for the whole
-field, puts it into z.
+field, put it into z (since then it fits a map over the field, §37; that follows a smooth variation only).
+
+## 37. The cavity's phase over the field, and as a curve in time (2026-12-15)
+
+*4Pi z* version 1 took one phase per window of 1000 frames for the whole field.  Version 2 fits
+
+    phase - k z_env = c(t) + F(x, y) - k b(z)
+
+on the wrapped phases (`smappy/fourpi_phase.py`): c a smoothing spline, F a polynomial up to cubic, b the
+envelope's bias at each height, the same over the field.  Data: the 2017 tubulin (§26), the Ries-lab Nup96
+(§29's `fit_bead_v2`) and the 4Pi-SMS Nup96 (§10).
+
+**The phase does vary smoothly over the field**, by about 1.5 rad on the tubulin, 0.9 on the Ries-lab Nup96
+and 2.4 on 4Pi-SMS (1st to 99th percentile over the localizations), 40-110 nm of z.  Fitted on alternate
+2000-frame blocks, the maps agree to 0.03, 0.05 and 0.17 rad rms.  Over the hour of tubulin the map changed by
+0.08-0.18 rad between ten-minute parts while c drifted by 0.6-3 rad, so one map per file is enough.  Three PSF
+models of the Nup96 give the same map (r 0.99), and so does the authors' own fit of the tubulin (0.945).
+Where the variation comes from is not known: a bead scan of the same microscope varies by 0.1 rad over
+the field and does not predict the movie's map (r 0.33).
+
+**The bias b(z) has to be in the fit.**  Without it the Nup96's relief leaks into F and doubles it.  The agreed
+plan was to use b for choosing the fringe as well.  It does not help there: the share of linked pairs (one
+molecule in consecutive frames) that land a fringe apart went up with it, most on the 6000-frame tubulin.  So it
+is off for the fringe by default and a choice (*envelope bias*).  b reaches 100 nm at the ends of the range,
+where few localizations lie and ghosts mix in.  It is fitted only on localizations whose envelope error is at most
+a sixth of the period; selected by the fringe's probability instead, it bent towards the ghosts and made more of
+them (23 to 28 % wrong on a simulation with a poor envelope).
+
+| linked pairs a fringe apart, % | pairs | version 1 | curve | curve and map (no b) | version 2 | b for the fringe too |
+| --- | --- | --- | --- | --- | --- | --- |
+| tubulin, 45 000 frames | 413,661 | 1.04 | 1.04 | 0.98 | 0.99 | - |
+| tubulin, 6000 frames | 62,800 | 1.57 | 1.55 | 1.53 | 1.53 | 2.62 |
+| Ries-lab Nup96 | 137,685 | 1.07 | 1.06 | 1.04 | 1.05 | 1.05 |
+| 4Pi-SMS Nup96 | 10,408 | 1.76 | 1.67 | 1.33 | 1.44 | 1.56 |
+
+The expected wrong fringes (the mean of 1 - probability) went from 5.84 to 5.31, 7.19 to 6.39, 10.17 to 10.22 and
+24.4 to 23.3 %.  So on real data the gain in fringes is small, since F spans less than half a fringe.
+The larger gain is in z itself: F was in it.
+
+**The curve in time.**  Against the best smooth curve, judged on held-out squares, windows of 1000 frames cost 2.6, 0.9
+and 3.5 nm of z (tubulin, Ries-lab, 4Pi-SMS), and a curve of about ten parameters 3.8, 2.3 and 3.1 nm: a real cavity moves
+within hundreds of frames.  The stiffness is therefore chosen per file, by held-out squares; held-out frames
+would share their molecules with the fit.  It came to time scales of 540-690 frames on the tubulin, 4100 on the Ries-lab
+Nup96 and 300 on 4Pi-SMS.  What COMET's fine z knots (§31) have left to follow is less, 0.95 nm on §31's
+simulation, and they still help there (0.74 nm against 1.08 with the coarse knots).
+
+**On simulations** (`simulate_fourpi_drift` with `field_rad`, `tests/test_fourpi_phase.py`): cubic maps spanning 0.7 and
+1.5 fringes come back with a phase error of 0.020 rad, the same as on a flat field, where 10-31 parameters of
+the curve are the error.  The wrong fringes fall from 5.5 and 10.9 % with a flat field to 4.1 %, what the
+true phase gives.  A flat field is found flat.  From a flat start the fit missed maps of a fringe or more, hence the
+search over tilts.  With under about 100 localizations over 300 frames and a cavity that moves by radians, the curve fails
+(0.1-1.2 rad); windows would too.
+
+**What it cannot do.**  F and an envelope bias that differs over the field are the same thing to it, so a PSF
+that changes over the field is partly in z.  A jump of the phase is smoothed over.  And F follows no
+bead-to-bead differences as §36's.
+
+It takes 5-30 s a movie, most of it for b and the choice of the order.

@@ -35,6 +35,9 @@ def files(tmp_path_factory):
     s.parts.backbone.settings.update(features=8, two_fuse="early")
     torch.manual_seed(0)
     net = network.build(s.parts, 3, s.channels).eval()
+    # sure of z to tens of nm, as a trained one is: untrained its error is five fringes, from which 4Pi z
+    # rightly refuses to follow the cavity
+    torch.nn.init.constant_(net.heads["sigma_rep"].net[-1].bias, -4.0)
     sim = SimulationSettings(photons_range=(500.0, 8000.0), background=(5.0, 20.0))
     scaling = network.Scaling.for_simulation(sim)
     four = NF.FourChannels.from_layout(layout)

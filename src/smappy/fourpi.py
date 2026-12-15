@@ -649,16 +649,16 @@ class Unwrapped:
 
     z_nm: np.ndarray
     z_err_nm: np.ndarray
-    fringe: np.ndarray          # which fringe, counted from the one through z = 0
+    fringe: np.ndarray          # which fringe, counted from the one through z = 0, upwards in z
     probability: np.ndarray     # that it is the right one
     envelope_scale: float       # how much wider z_env scatters than its error says
 
 
 def unwrap(phase, phase_err, z_env_nm, z_env_err_nm, phase0, phase_per_nm: float,
-           calibrate_errors: bool = True, reach: int = 2) -> Unwrapped:
+           calibrate_errors: bool = True, reach: int = 2, envelope_bias=None) -> Unwrapped:
     """Each localization's z on the fringe its envelope z makes most probable.
 
-    The candidates are z_n = (phase - phase0 + 2 pi n) / k; with z_env
+    The candidates are z_n = (phase - phase0) / k + n 2 pi / abs(k); with z_env
     Gaussian about the true z by its error, the probability of fringe n is
     proportional to exp(-(z_env - z_n)^2 / 2 s^2), normalised over the
     ``reach`` fringes either side of the nearest.  ``calibrate_errors``
@@ -669,6 +669,11 @@ def unwrap(phase, phase_err, z_env_nm, z_env_err_nm, phase0, phase_per_nm: float
     median absolute deviation, which the few wrong fringes do not move) and
     the errors are scaled up by it when it is above one.
 
+    ``envelope_bias`` (a function of z, nm; `fourpi_phase.EnvelopeBias`) is
+    what z_env is off by at a height: a candidate is then compared with
+    z_env less the bias *there*.  It chooses between the candidates and is
+    never in z.
+
     z's error is the phase's, |phase_err / k|: on the right fringe the
     envelope adds nothing worth having.  The probability says how likely the
     fringe is right; one minus it is the chance of a ghost a fringe away.
@@ -677,29 +682,32 @@ def unwrap(phase, phase_err, z_env_nm, z_env_err_nm, phase0, phase_per_nm: float
     period = 2 * np.pi / abs(k)
     phase, z_env = np.asarray(phase, float), np.asarray(z_env_nm, float)
     env_err = np.asarray(z_env_err_nm, float)
-    base = (phase - np.asarray(phase0, float)) / k          # the candidate of n = 0
+    # the candidate of n = 0, within half a period of z = 0: the fringes are counted from there,
+    # whatever turn phase0 has drifted to
+    base = np.angle(np.exp(1j * (phase - np.asarray(phase0, float)))) / k
     nearest = np.round((z_env - base) / period)
     n = nearest[:, None] + np.arange(-reach, reach + 1)[None, :]
     candidates = base[:, None] + n * period
+    expected = candidates if envelope_bias is None else candidates + envelope_bias(candidates)
 
     def choose(scale):
         s = np.maximum(env_err * scale, 1e-3)[:, None]
-        logp = -0.5 * ((z_env[:, None] - candidates) / s) ** 2
+        logp = -0.5 * ((z_env[:, None] - expected) / s) ** 2
         logp -= logp.max(axis=1, keepdims=True)
         p = np.exp(logp)
         p /= p.sum(axis=1, keepdims=True)
         best = np.argmax(p, axis=1)
         rows = np.arange(len(best))
-        return candidates[rows, best], n[rows, best], p[rows, best]
+        return candidates[rows, best], n[rows, best], p[rows, best], expected[rows, best]
 
     scale = 1.0
-    z, fringe, probability = choose(scale)
+    z, fringe, probability, at = choose(scale)
     if calibrate_errors:
-        chi = (z_env - z) / env_err
+        chi = (z_env - at) / env_err
         chi = chi[np.isfinite(chi)]
         if len(chi) >= 20:
             scale = max(1.4826 * float(np.median(np.abs(chi - np.median(chi)))), 1.0)
-            z, fringe, probability = choose(scale)
+            z, fringe, probability, _ = choose(scale)
     bad = ~(np.isfinite(z) & np.isfinite(env_err))
     z[bad] = np.nan
     probability[bad] = np.nan

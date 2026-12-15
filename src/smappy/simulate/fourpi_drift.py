@@ -5,8 +5,9 @@ envelope's z (``z_env_nm``, coarse, from the spot's shape) and the
 interference phase (``phase_rad``, fine but known only modulo 2 pi).  The
 sample drifts in x, y and z, which moves the envelope and the phase together;
 the cavity -- the two arms' path difference -- wanders on its own, which
-moves the phase alone.  *4Pi z* then takes the cavity's phase out window by
-window and unwraps each phase on the fringe its envelope makes most likely;
+moves the phase alone, and may differ over the field (``field_rad``).  *4Pi z*
+then takes the cavity's phase out, a smooth curve and a map over the field,
+and unwraps each phase on the fringe its envelope makes most likely;
 a localization whose envelope is far off lands a fringe away, a ghost.
 
 The numbers default to the 2017-11-28 tubulin movie's as fitted in P1
@@ -24,7 +25,7 @@ frame, each row's true position and molecule.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
+from typing import Callable, Optional
 
 import numpy as np
 
@@ -40,6 +41,7 @@ class FourPiDriftTruth:
     xyz_nm: np.ndarray          # (n, 3) each row's true position, drift included
     molecule: np.ndarray        # (n,) which molecule
     phase_per_nm: float
+    field_rad: np.ndarray       # (n,) what the cavity's phase differs by where each row lies
 
 
 def fourpi_drift(n_frames: int) -> np.ndarray:
@@ -69,6 +71,8 @@ def simulate_fourpi_drift(n_frames: int = 20000, per_frame: float = 15.0, *,
                           photons: float = 4400.0, xy_precision_nm: float = 5.9,
                           z_precision_nm: float = 3.4, envelope_error_nm: float = 22.0,
                           envelope_scale: float = 2.0, on_frames: float = 2.0,
+                          field_rad: Optional[Callable] = None,
+                          envelope_bias_nm: Optional[Callable] = None,
                           seed: int = 0):
     """A 4Pi fit's table of a drifting filament sample, and its truth.
 
@@ -79,7 +83,10 @@ def simulate_fourpi_drift(n_frames: int = 20000, per_frame: float = 15.0, *,
     localization's photons, lognormal about ``photons``; the envelope's
     error spreads lognormally on top, and the envelope scatters
     ``envelope_scale`` times its stated error -- the model's imperfection,
-    which *4Pi z* measures and allows for.  Returns ``(locs, truth)``.
+    which *4Pi z* measures and allows for.  ``field_rad(x_nm, y_nm)`` is a
+    phase that differs over the field and ``envelope_bias_nm(z_nm)`` what the
+    envelope's z is off by at each height, both none by default.  Returns
+    ``(locs, truth)``.
     """
     rng = np.random.default_rng([seed, 4])
     drift = fourpi_drift(n_frames) if drift_nm is None else np.asarray(drift_nm, float)
@@ -118,7 +125,10 @@ def simulate_fourpi_drift(n_frames: int = 20000, per_frame: float = 15.0, *,
     x = truth[:, 0] + rng.normal(0, 1, n) * xy_err
     y = truth[:, 1] + rng.normal(0, 1, n) * xy_err
     z_env = truth[:, 2] + rng.normal(0, 1, n) * env_err * envelope_scale
-    phase = np.angle(np.exp(1j * (phase_per_nm * truth[:, 2] + cavity[frame]
+    if envelope_bias_nm is not None:
+        z_env = z_env + envelope_bias_nm(truth[:, 2])
+    over_field = np.zeros(n) if field_rad is None else np.asarray(field_rad(truth[:, 0], truth[:, 1]), float)
+    phase = np.angle(np.exp(1j * (phase_per_nm * truth[:, 2] + cavity[frame] + over_field
                                   + rng.normal(0, 1, n) * abs(phase_per_nm) * z_err)))
     f32 = np.float32
     locs = Localizations(
@@ -129,19 +139,18 @@ def simulate_fourpi_drift(n_frames: int = 20000, per_frame: float = 15.0, *,
          "phase_rad": phase.astype(f32),
          "phase_err_rad": (abs(phase_per_nm) * z_err).astype(f32)},
         {"units": "nm", "fourpi": {"phase_per_nm": float(phase_per_nm)}})
-    return locs, FourPiDriftTruth(drift, cavity, truth, owner, float(phase_per_nm))
+    return locs, FourPiDriftTruth(drift, cavity, truth, owner, float(phase_per_nm), over_field)
 
 
 def apparent_drift(truth: FourPiDriftTruth, locs: Localizations) -> np.ndarray:
     """The drift a table after *4Pi z* shows, per frame, (n_frames, 3): the
     sample's, and in z also what the cavity phase *4Pi z* took out
-    (``cavity_phase_rad``) missed of the true one -- the same for every
-    molecule of a frame, so a drift correction on the phase z sees it as
-    drift.  Frames without a localization take the sample's alone."""
+    (``cavity_phase_rad``) missed of the true one, averaged over the
+    frame's molecules: a drift correction on the phase z sees it as drift.  Frames without a localization take the sample's alone."""
     n_frames = len(truth.drift_nm)
     frame = np.asarray(locs["frame"], np.int64)
     missed = np.angle(np.exp(1j * (np.asarray(locs["cavity_phase_rad"], float)
-                                   - truth.cavity_rad[frame]))) / truth.phase_per_nm
+                                   - truth.cavity_rad[frame] - truth.field_rad))) / truth.phase_per_nm
     counts = np.bincount(frame, minlength=n_frames)
     per_frame = np.bincount(frame, missed, n_frames) / np.maximum(counts, 1)
     out = truth.drift_nm.copy()

@@ -120,14 +120,15 @@ def test_4pi_z_draws_its_panels_and_the_channels_split(cal, engine_table):
     from smappy.plugins import Context
     from smappy.plugins.fourpi_z import FourPiZ, FourPiZSettings
     locs, _, _ = engine_table
-    result = FourPiZ().run(Context(locs=locs), FourPiZSettings(window_frames=100))
+    result = FourPiZ().run(Context(locs=locs), FourPiZSettings())
     figures = {f.name: f for f in result.figures()}
-    assert set(figures) == {"", "channels"}
+    assert set(figures) == {"", "field", "channels"}
     assert figures[""].panels == 4
     for figure in figures.values():
         target = Figure()
         figure.draw_into(target)
-        assert len(target.axes) == max(figure.panels, 1)
+        colour_bars = 1 if figure.name == "field" else 0
+        assert len(target.axes) == max(figure.panels, 1) + colour_bars
     shares = result.data["channel_shares"]
     assert shares["model"] is not None
 
@@ -139,8 +140,8 @@ def test_a_table_fitted_without_the_channels_photons_gets_no_split_figure(cal, e
     old = locs[np.arange(len(locs))]
     for c in range(4):
         del old.columns[f"roi_photons_ch{c}"]
-    result = FourPiZ().run(Context(locs=old), FourPiZSettings(window_frames=100))
-    assert [f.name for f in result.figures()] == [""]
+    result = FourPiZ().run(Context(locs=old), FourPiZSettings())
+    assert [f.name for f in result.figures()] == ["", "field"]
 
 
 def test_noise_free_data_equal_to_the_model_lie_on_its_line_though_the_shares_are_skewed_within_a_bin(cal):

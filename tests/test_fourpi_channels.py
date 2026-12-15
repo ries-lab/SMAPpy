@@ -172,7 +172,6 @@ def test_spline_4pi_fits_a_quadrant_series_and_puts_its_phase_into_z(cal, tmp_pa
         camera=CameraSettings(conversion=0.5, offset=100.0, pixelsize_um=0.1),
         model=FourPiModelSettings(calibration=str(model_path)),
         output=OutputSettings(path=str(tmp_path / "out_locs.hdf5")))
-    settings.finish.fourpi.window_frames = 100
     result = FourPiFit().run(Context(), settings)
     locs = result.locs
     assert "4Pi z" in result.text

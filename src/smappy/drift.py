@@ -315,8 +315,8 @@ class DriftSettings:
                                advanced=True)
     # z on knots of its own.  A 4Pi table's z, from the interference phase,
     # is ten times more precise than its x and y, and carries what *4Pi z*'s
-    # cavity phase could not follow inside its time window -- an apparent z
-    # drift of a few nm over hundreds of frames, the same for every molecule
+    # cavity phase did not follow -- an apparent z drift of a nm or so over
+    # hundreds of frames, the same for every molecule
     # (docs/4pi.md §31).  Finer knots follow it where x and y, with their
     # coarser precision, would only be made noisier.
     z_knot_frames: Optional[int] = param(None, label="z knot spacing", unit="frames",
@@ -1448,7 +1448,9 @@ def precision_variances(locs: Localizations, use_z: bool) -> Optional[np.ndarray
 # Cell01 (docs/4pi.md §31) 250 frames against 2000 followed the cavity's
 # wander that *4Pi z*'s 1000-frame windows left in z (correlation 0.84 with
 # that wander measured in 100-frame windows), at a split-half noise of
-# 0.29 nm in z against 0.16 -- and left x and y as they were.
+# 0.29 nm in z against 0.16 -- and left x and y as they were.  *4Pi z*'s
+# smooth curve (§37) leaves less, 0.95 nm on a simulation, and knots this
+# close still follow it better: 0.74 nm against 1.08.
 FOURPI_Z_KNOTS = 8
 
 

@@ -314,7 +314,7 @@ def test_the_plugin_writes_z_from_the_phase_and_can_run_again(cal, drifting):
     from smappy.plugins.fourpi_z import FourPiZ, FourPiZSettings
     fit, truth, frame, _ = drifting
     locs = _table(fit, frame, cal.phase_per_nm)
-    settings = FourPiZSettings(window_frames=500)
+    settings = FourPiZSettings()
     out = FourPiZ().run(Context(locs=locs), settings).locs
     assert np.array_equal(out["z_env_nm"], locs["z_nm"])
     d = out["z_nm"] - truth["z_nm"]
@@ -335,8 +335,7 @@ def test_without_the_slope_the_plugin_asks_for_the_model(cal, drifting, tmp_path
         FourPiZ().run(Context(locs=bare), FourPiZSettings())
     path = tmp_path / "model.h5"
     fourpi.save_fourpi_calibration(path, cal)
-    out = FourPiZ().run(Context(locs=bare), FourPiZSettings(slope="file", path=str(path),
-                                                            window_frames=500)).locs
+    out = FourPiZ().run(Context(locs=bare), FourPiZSettings(slope="file", path=str(path))).locs
     assert np.isfinite(out["z_nm"]).mean() > 0.99
 
 

@@ -332,10 +332,11 @@ def localize(predictor, four: FourChannels, channels, first_frame: int = 0, bloc
 
 # ---------------------------------------------------------------- the prefit
 
-#: the cavity's phase is read in windows of this many frames for its drift: a window a tenth of *4Pi z*'s
-#: default, so that a drift of up to pi a window is unwrapped right.  The real ones are far slower: 3e-5 rad
+#: the cavity's phase is read in windows of this many frames for its drift: short, so that
+#: a drift of up to pi a window is unwrapped right.  The real ones are far slower: 3e-5 rad
 #: a frame on the Nup96 and the tubulin movies, a walk of 0.0006 -- 0.002 rad a frame depending on the
-#: window (`cavity_phase_rad` is *4Pi z*'s smoothed estimate, so the walk is a rough measure)
+#: window (`cavity_phase_rad` is *4Pi z*'s smooth curve, plus its map over the field averaged over
+#: the window's molecules, so the walk is a rough measure)
 CAVITY_WINDOW = 100
 
 

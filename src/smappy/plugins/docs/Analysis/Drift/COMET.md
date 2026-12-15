@@ -218,11 +218,11 @@ from where it should.  Two things change for such a table (one with
 fringe is at least *sure fringe* (90 %) likely, though all are corrected;
 ghosts are too far away to pull much on the overlap, so this is a small
 gain, but a free one.  And z gets knots of its own, an eighth of the *knot
-spacing* (250 frames by default): *4Pi z* follows the cavity of the
-microscope in windows of 1000 frames, and what the cavity does inside a
-window is in z as a shift of every molecule of a frame -- drift, as far as
-COMET can tell, and it takes it out.  On Gabin's tubulin movie that was a
-few nm over a few hundred frames, and the fine z cost 0.3 nm of noise.
+spacing* (250 frames by default): *4Pi z* follows the phase
+of the microscope's cavity with a smooth curve, and what the curve misses is
+in z as a shift of every molecule of a frame -- drift, as far as COMET can
+tell, and it takes it out.  That is about a nm over a few hundred frames,
+and the fine z cost 0.3 nm of noise on a tubulin movie.
 
 **6. Correcting.**  The drift of each frame is subtracted from `x_nm`,
 `y_nm` and `z_nm` (or the pixel attributes) of every localization in that

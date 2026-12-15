@@ -1,6 +1,6 @@
 ---
-version: "1"
-covers: [smappy.fourpi.cavity_phase, smappy.fourpi.unwrap, smappy.fourpi.refine_period, smappy.fourpi._weights, smappy.fourpi._interpolate, smappy.fourpi.cavity_drift, smappy.fourpi.simulate_rois, smappy.plugins.fourpi_z.FourPiZ, smappy.plugins.fourpi_z.slope_of, smappy.plugins.fourpi_z.envelope_of, smappy.plugins.fourpi_z.draw_fringes, smappy.plugins.fourpi_z.draw_cavity, smappy.plugins.fourpi_z.draw_risk, smappy.plugins.fourpi_z.draw_z_by_fringe, smappy.plugins.fourpi_z.draw_channel_shares, smappy.plugins.fourpi_z.shares_of, smappy.plugins.fourpi_z.model_for, smappy.fourpi.fringe_risk, smappy.fourpi.roi_photons, smappy.fourpi.model_channel_sums, smappy.fourpi.model_shares, smappy.fourpi.channel_shares]
+version: "2"
+covers: [smappy.fourpi_phase.fit_phase, smappy.fourpi_phase.PhaseModel, smappy.fourpi_phase.Curve, smappy.fourpi_phase.FieldMap, smappy.fourpi_phase.EnvelopeBias, smappy.fourpi_phase._Time, smappy.fourpi_phase._solve, smappy.fourpi_phase._better, smappy.fourpi_phase._tilt, smappy.fourpi_phase._fit_bias, smappy.fourpi.unwrap, smappy.fourpi.refine_period, smappy.fourpi.cavity_drift, smappy.fourpi.simulate_rois, smappy.plugins.fourpi_z.FourPiZ, smappy.plugins.fourpi_z.slope_of, smappy.plugins.fourpi_z.envelope_of, smappy.plugins.fourpi_z.draw_fringes, smappy.plugins.fourpi_z.draw_cavity, smappy.plugins.fourpi_z.draw_field, smappy.plugins.fourpi_z.draw_risk, smappy.plugins.fourpi_z.draw_z_by_fringe, smappy.plugins.fourpi_z.draw_channel_shares, smappy.plugins.fourpi_z.shares_of, smappy.plugins.fourpi_z.model_for, smappy.fourpi.fringe_risk, smappy.fourpi.roi_photons, smappy.fourpi.model_channel_sums, smappy.fourpi.model_shares, smappy.fourpi.channel_shares]
 ---
 
 ## What it does
@@ -27,11 +27,11 @@ on the IAB model of the fit (Li et al. 2020,
 
 Two things make it more than a rounding:
 
-- **The cavity drifts.**  The path difference between the two arms changes
-  slowly, by fractions of a wavelength over minutes.  Every phase in a
-  frame then moves by the same amount.  The plugin measures this *cavity
-  phase* from the localizations themselves, in windows of time, and takes
-  it off.
+- **The cavity's phase is taken off.**  The path difference between the two
+  arms changes slowly, by fractions of a wavelength over minutes, and it is
+  not the same everywhere in the field of view.  Both shift the phase, and so
+  z.  The plugin measures this *cavity phase* from the localizations
+  themselves, as a smooth curve in time and a smooth map over the field.
 - **It says how sure it is.**  For each localization it computes the
   probability that the fringe is the right one, `fringe_probability`.  A
   wrong fringe puts the molecule a whole period, about 260 nm, above or
@@ -39,47 +39,64 @@ Two things make it more than a rounding:
   likely ghosts.
 
 It needs a table from the 4Pi fit, with `phase_rad`, `phase_err_rad` and the
-envelope's `z_env_nm` and `z_env_err_nm`.  It also needs the phase's slope
+envelope's `z_env_nm` and `z_env_err_nm`, and `x_nm` and `y_nm` for the map.  It also needs the phase's slope
 in z, which comes from the 4Pi model.
 
 ## How it works
 
 ```figure-setup
-from smappy import fourpi
+from smappy import fourpi, fourpi_phase
 from smappy.psf import Global4PiPSF
-from smappy.plugins.fourpi_z import (draw_fringes, draw_cavity, draw_risk, draw_channel_shares,
-                                    draw_z_by_fringe)
+from smappy.plugins.fourpi_z import (draw_fringes, draw_cavity, draw_field, draw_risk,
+                                    draw_channel_shares, draw_z_by_fringe)
 cal = fourpi.model_calibration()
 rng = np.random.default_rng(0)
 n, frames = 5000, 5000
 frame = np.sort(rng.integers(0, frames, n))
 drift = fourpi.cavity_drift(frames, rate_rad=0.0015, wander_rad=0.003, start_rad=1.0, seed=1)
+x, y = rng.uniform(0, 15000, (2, n))
+def over_field(x, y):
+    u, v = x / 7500 - 1, y / 7500 - 1
+    return 1.2 * u - 0.5 * v + 0.6 * u * v - 0.5 * v ** 2
+cavity = drift[frame] + over_field(x, y)
 photons = rng.lognormal(np.log(1500), 0.5, n)
 rois, truth = fourpi.simulate_rois(cal, n, photons=photons, background=10,
-                                   z_nm=(-500, 500), phase0=drift[frame], seed=2)
+                                   z_nm=(-500, 500), phase0=cavity, seed=2)
 model = Global4PiPSF(cal)
 fit = model.unpack(model.fit(rois))
 k = cal.phase_per_nm
-cav = fourpi.cavity_phase(fit["phase_rad"], fit["phase_err_rad"], fit["z_env_nm"],
-                          fit["z_env_err_nm"], frame, k, window_frames=500)
-found = fourpi.unwrap(fit["phase_rad"], fit["phase_err_rad"], fit["z_env_nm"],
-                      fit["z_env_err_nm"], cav.at, k)
+measured = [fit[c] for c in ("phase_rad", "phase_err_rad", "z_env_nm", "z_env_err_nm")]
+cav = fourpi_phase.fit_phase(*measured, frame, k, x, y)
+phase0 = cav.at(frame, x, y)
+found = fourpi.unwrap(*measured, phase0, k)
 sums = fourpi.roi_photons(rois, [fit[f"background_ch{c}"] for c in range(4)])
 shares = fourpi.channel_shares(sums, fit["phase_rad"],
                                model=fourpi.model_shares(cal, fit["z_env_nm"], fit["phase_rad"], 13))
 ```
 
-**1. The cavity's phase.**  A molecule at height z has the phase
-$\phi = k z + \phi_0(t)$.  Here $k$ is $2\pi$ over the fringe period, with
-the sign of the model, and $\phi_0$ is the cavity's phase in that frame.
-The envelope's z gives a rough $k z$, so $\phi - k z_\mathrm{env}$ is a
-rough $\phi_0$ for each localization.  Averaged over the many molecules of a
-time window, the roughness averages out, and the cavity's phase is known to
-a few hundredths of a radian.  Between windows it is interpolated.
+**1. The cavity's phase.**  A molecule at height z, at the place x, y in the
+field and the time t, has the phase
+$\phi = k z + \varphi(t) + \Phi(x, y)$.  Here $k$ is $2\pi$ over the fringe
+period, with the sign of the model.  $\varphi(t)$ is the cavity's phase as it
+drifts, and $\Phi(x, y)$ is what it differs by over the field.  The
+envelope's z gives a rough $k z$, so $\phi - k z_\mathrm{env}$ is a rough
+cavity phase for each localization.  The plugin fits a smooth curve in time
+and a smooth map over the field to all of them at once, so the roughness
+averages out.
 
-```figure The cavity's phase measured in windows of 500 frames (blue), on a simulation where it drifted steadily with a random walk on top (grey).  Each window's estimate comes from about 500 molecules.
+How smooth the curve is, and how complicated the map, the data decide.  The
+field is divided into squares like a chess board.  A fit to the molecules on
+the black squares is judged by how well it predicts those on the white ones,
+and the other way round.  A curve or a map that follows noise predicts badly.
+
+```figure The cavity's phase over time, on a simulation where it drifted steadily with a random walk on top (grey).  The curve (red) goes through all localizations at once; their means in windows (blue) are drawn only as a check.
 fig.set_size_inches(6, 3)
-draw_cavity(fig.subplots(), cav, frame, drift[frame])
+draw_cavity(fig.subplots(), cav, frame, drift[frame] + np.mean(over_field(x, y)))
+```
+
+```figure The same simulation over the field, where the cavity's phase differed by 3.9 rad from corner to corner, or 160 nm of z.  Left, the phase measured in tiles; middle, the smooth map fitted to the localizations.  Right, the envelope's z was not biased here, so there is nothing to show.
+fig.set_size_inches(9, 3)
+draw_field(fig, cav)
 ```
 
 **2. The fringe.**  With the cavity's phase taken off, each localization's
@@ -89,10 +106,12 @@ envelope's error, says how probable that fringe is against its neighbours.
 
 ```figure The phase with the cavity's phase taken off, against the envelope's z, for the same simulation.  The molecules lie on stripes: one turn of phase per fringe period, with the slope of the model (red).  The envelope's z decides which stripe a molecule is on: the dashed lines, half a period from the stripes, are where the choice turns to the next fringe.  The few molecules on the faint stripes beside the main one are ghosts.
 fig.set_size_inches(6, 3.2)
-draw_fringes(fig.subplots(), fit["phase_rad"], fit["z_env_nm"], cav.at, k)
+draw_fringes(fig.subplots(), fit["phase_rad"], fit["z_env_nm"], phase0, k)
 ```
 
-**3. z.**  The height on that fringe is `z_nm`.  Its error, `z_err_nm`, is
+**3. z.**  The height on that fringe is `z_nm`: the corrected phase
+(`phase_corrected_rad`) over $k$, plus the number of whole periods
+(`fringe`).  Its error, `z_err_nm`, is
 the phase's error over $|k|$: a few nm, where the envelope alone gave tens.
 
 ```figure z from the phase against the true z (left): on the line, apart from the few on a wrong fringe, whole periods off.  The error of each against the truth (right), against the envelope's alone (grey): the phase's z is several times sharper.
@@ -151,29 +170,57 @@ draw_channel_shares(fig.subplots(), shares)
 
 ## In detail
 
-**The cavity's phase.**  In each window of *time window* frames,
+**The cavity's phase.**  With $\psi_i = \phi_i - k z_{\mathrm{env},i}$, the fit
+maximises
 
-$$\phi_0 = \arg \sum_i w_i \, e^{i (\phi_i - k z_{\mathrm{env},i})}, \quad w_i = \frac{1}{\delta_{\phi,i}^2 + k^2 \delta_{z,i}^2}$$
+$$\sum_i w_i \cos\left(\psi_i - \varphi(t_i) - \Phi(x_i, y_i) + k \, b(z_i)\right), \quad w_i \propto \frac{1}{\delta_{\phi,i}^2 + k^2 \delta_{z,i}^2 + 0.25^2}$$
 
-with $\delta_\phi$ and $\delta_z$ the fit's errors of the phase and the
-envelope's z.  This is the maximum-likelihood mean of angles spread about
-one direction (a von Mises spread).  A localization whose envelope z is
-unsure by more than a fringe is weighted down to almost nothing.  The error
-of each window's phase is $\sqrt{-2 \ln R} / \sqrt{n_\mathrm{eff}}$.  Here
-$R$ is the length of the weighted mean of the unit vectors, and
-$n_\mathrm{eff} = (\sum w)^2 / \sum w^2$ is the effective count.
-
-Windows with fewer than 20 localizations are skipped.  *smoothing* above 1
-averages the sums of that many neighbouring windows; the sums are averaged,
-not the angles, so nothing jumps at $\pm\pi$.  The window phases are
-unwrapped along time.  They are interpolated linearly between window
-centres, and continued with the end windows' slope before the first and
-after the last.  Held constant there instead, a drift of 1.5 rad per window
-left 0.18 rad of error in the first and last half windows.  Each file of the
+less the curve's bending energy.  $\delta_\phi$ and $\delta_z$ are the fit's
+errors of the phase and of the envelope's z.  This is the likelihood of
+angles spread about one direction (a von Mises spread): it works on phases
+known only up to a turn, so no fringe has to be known first.  The 0.25 rad
+keeps a few very bright molecules from carrying the fit.  Localizations whose
+envelope z is unsure by half a period or more are left out.  The parts are
+fitted in turn, each to what the others leave, until the phase moves by less
+than 0.003 rad.  The map and the bias are fitted on at most 200,000
+localizations, spread over the movie; the curve uses all.  Each file of the
 table is done on its own, since each has its own cavity.
 
+**The curve in time**, $\varphi(t)$, is a cubic spline with closely spaced
+knots (25 frames or more apart) and a penalty on its bending.  The penalty is
+set by the *time scale* T: a swing of the phase with period T is halved,
+slower ones are kept and faster ones averaged away.  On *auto*, T is chosen on
+the chess board, from three knots to four times the movie.  On three real
+movies it chose about 300 to 4000 frames.  The error drawn around the curve
+is the fit's own.
+
+**The map over the field**, $\Phi(x, y)$, is a polynomial in x and y: flat, a
+plane, a quadratic or a cubic, zero on average over the localizations, and
+held constant outside them.  On *auto* a higher order is taken only if the
+likelihood of the squares left out of the fit grows by more than twice its
+standard error over the squares.  The fit starts from the best of 225 tilts,
+up to two fringes across the field either way: from a flat start it could
+settle in the wrong map once the phase differed by a fringe or more.  On
+simulations maps that span 0.7 and 1.5 fringes came back to 0.02 rad.
+
+**The envelope's bias**, $b(z)$, is how far the envelope's z is off at each
+height, in the same way over the whole field; a PSF model that is not quite
+right gives one.  Left out of the fit, it turns the sample's own relief into a
+false map: where the sample is higher, the envelope is off by more.  It is a
+smooth curve in z, fitted to the localizations whose envelope error is at
+most a sixth of the period, and kept only where it predicts better on the
+chess board.  It is not added to z.  The fringe is chosen without it too,
+unless *envelope bias* says otherwise: on the 2017 tubulin movie choosing with
+it put more molecules on different fringes in two consecutive frames (2.6 %
+of the pairs instead of 1.5 %).
+
+A map and an envelope bias that differs over the field cannot be told apart:
+both look like $\phi - k z_\mathrm{env}$ changing from place to place.  If the
+PSF itself changes over the field, part of that is in the map, and so in z.
+
 **The fringe.**  The candidates are
-$z_n = (\phi - \phi_0 + 2\pi n) / k$.  The probability of each is
+$z_n = \phi_c / k + n P$.  Here $\phi_c = \phi - \varphi(t) - \Phi(x, y)$ is the
+corrected phase, between $-\pi$ and $\pi$, and $P = 2\pi / |k|$ the period.  The probability of each is
 proportional to $\exp(-(z_\mathrm{env} - z_n)^2 / 2 s^2)$, normalised over
 the two fringes on either side of the nearest.  Here $s$ is the envelope's
 error.  The fit's error is the [CRLB](plugin:Panels/Glossary), the least the
@@ -183,19 +230,20 @@ scatter of $z_\mathrm{env}$ about the chosen z, in units of its error, is
 measured first.  1.4826 times the median absolute deviation is used, which
 the few wrong fringes do not move.  Where that is above one, the errors are
 scaled up by it.  The result line reports the factor.  On the simulation
-above, 1.3 % of the localizations were on a wrong fringe, and the
-probabilities predicted 1.1 %.
+above, 1.1 % of the localizations were on a wrong fringe, and the
+probabilities predicted 1.0 %.
 
 **The error.**  `z_err_nm` is $|\delta_\phi / k|$.  It does not include the
-error of the cavity's phase, 0.04 rad on the simulation, which is
-common to a whole window.  On the simulation the scatter of z on the right
-fringe was 3.8 nm, where the phase alone predicted 2.9 nm.
+error of the cavity's phase, 0.05 rad or 2 nm on the simulation, which
+neighbouring molecules share.  With one phase for the whole field (*field
+map* on *flat*) that error was 0.8 rad on the same simulation: z was off by
+34 nm, and 1.7 % of the fringes were wrong.
 
 **Refining the period.**  The fringe period of the model comes from beads
 moved by the stage.  A dye a little redder than the beads, or a sample whose
 refractive index differs from the immersion's, has another period.  *refine
 period* looks for the slope $k'$, within 10 % of the model's, at which the
-phases of each window line up best.  It scores
+phases within each 1000 frames line up best.  It scores
 $\sum_\mathrm{windows} |\sum_i w_i \, e^{i(\phi_i - k' z_{\mathrm{env},i})}|$,
 with each term divided by $e^{-k'^2 \delta_{z,i}^2/2}$.  The envelope's own
 noise shrinks every term by that factor, more for a steeper slope.  Left
@@ -235,8 +283,8 @@ one the fit recorded with the table.
 reads `z_env_nm` and its error.  On a table that has not been through it, it
 reads `z_nm` and `z_err_nm`, which the 4Pi fit writes as the envelope's.
 The envelope's values are kept as `z_env_nm`, so a second run with other
-settings starts from the fit again.  The cavity's phase is written per
-localization as `cavity_phase_rad`.
+settings starts from the fit again.  `phase_rad` is left as the fit gave it.
+A table without positions gets one phase for the whole field.
 
 ## Parameters
 
@@ -248,15 +296,21 @@ with.
 ### path
 A 4Pi model of this program's, or a uiPSF v1 `psfmodel_*_4pi.h5`.
 
-### window_frames
-Each window needs a few hundred localizations with a usable envelope z: 250
-give the cavity's phase to about 0.05 rad.  It also needs to be short enough
-that the cavity drifts by much less than a radian within it.  At 0.04 rad/s
-and 40 frames per second, 1000 frames are a radian.
+### time_scale
+Leave it on *auto*.  Type a value if the curve in the figure follows noise
+(longer) or cuts through changes that the windows' points show (shorter).  A
+few hundred frames need about ten localizations a frame.
 
-### smoothing
-Use 3-5 when the windows are short and sparse.  It averages the drift over
-that many windows, so a fast change is followed later.
+### field
+*auto* finds a flat field flat.  Choose *flat* to compare, or to get the
+plugin's earlier behaviour.  A *cubic* forced on a few hundred localizations
+follows noise.
+
+### envelope_bias
+*for the map* keeps the sample's relief out of the map and is right for most
+data.  *for map and fringe* also corrects the envelope before the fringe is
+chosen: try it when the bias in the *field* figure is large and smooth, and
+compare the expected wrong fringes.  *off* is faster.
 
 ### refine_period
 Leave it off when the model's beads were taken with the dye's filter in a
@@ -274,11 +328,19 @@ of the Ries-lab 4Pi need 1.
 - `fringe_probability`: the probability that the fringe is the right one.
   Filter it in the Render tab, at 0.9 or 0.99, to remove likely ghosts.
 - `z_env_nm`, `z_env_err_nm`: the envelope's z, as the fit gave it.
-- `cavity_phase_rad`: the cavity's phase in the localization's frame.
+- `phase_corrected_rad`: the phase with the cavity's taken off, between
+  $-\pi$ and $\pi$.
+- `fringe`: the number of the fringe, counted upwards from the one through
+  z = 0.  `z_nm` is (`phase_corrected_rad` / $k$ + `fringe` times the period)
+  times *z scale*.  This holds for the plugin's own output: a drift correction
+  or merging blinks changes `z_nm` and not these, and then `z_nm` is the one
+  to use.
+- `cavity_phase_rad`: what was taken off, at the localization's frame and
+  place: `phase_rad` - `cavity_phase_rad` is the corrected phase.
 
 The main figure has four panels.
 
-- **Top left: the stripes** of the second figure above, with the fringe
+- **Top left: the stripes** of step 2, with the fringe
   boundaries dashed.  Clean, separate stripes, well inside their dashed
   lines, mean a good result.  Stripes smeared sideways, reaching the dashed
   lines, mean an envelope z too poor to choose between fringes: the
@@ -286,13 +348,14 @@ The main figure has four panels.
   copy of a stripe beside it is ghosts.  Stripes that bend away from the
   red line mean a wrong period: try *refine period*.  A dense spot is a
   fiducial bead or another bright object that stays in place.
-- **Top right: the risk along z** (fourth figure above).  It should be low
+- **Top right: the risk along z** (the figure of step 4).  It should be low
   over the z range of the sample.  Where it is high, filter on
   `fringe_probability` or expect ghosts there.  A risk high everywhere means
   an envelope z worse than the model promises; the result line's scatter
   factor says by how much.
-- **Bottom left: the cavity's phase** in each window.  It should be smooth.
-  A window that jumps away from its neighbours had too few localizations.
+- **Bottom left: the cavity's phase** over time.  The red curve should run
+  through the blue points, which are means over windows, within their error
+  bars.
 - **Bottom right: z by fringe**, on a log scale (the figure after step 3).
   For a structure thinner than a period, such as a layer of filaments or
   a cell's base, the ghosts are copies of its peak one period away, in the
@@ -304,8 +367,15 @@ The main figure has four panels.
   cavity's phase, so one structure can be split between two colours: a
   colour is a fringe, not a structure.
 
-The second figure, *channels*, is the channels' split against the phase
-(fifth figure above).  Good: four sinusoids, the model's lines through the
+The figure *field* shows the cavity's phase over the field (third figure
+above).  The map should look like the tiles with their noise taken away.  A
+pattern in the tiles that the map misses is finer than a cubic, or is the
+structure's.  On three real movies the map spanned 0.9 to 2.4 rad.  On the
+right is the envelope's bias: a curve of tens of nm says that the PSF model
+does not quite describe the spots.
+
+The figure *channels* is the channels' split against the phase
+(last figure above).  Good: four sinusoids, the model's lines through the
 dots.  A channel whose dots are shifted along the phase from its line has
 a phase offset the model does not; dots that swing more or less than the
 line are a modulation the model has wrong; a channel above or below its
@@ -313,7 +383,7 @@ line all along gets a share of the light the model does not give it.  Any
 of these biases the phase, and with it z.
 
 The result line gives the expected fraction of wrong fringes, the mean of
-1 - `fringe_probability`.  It also gives how much more the envelope's z
+1 - `fringe_probability`, and for each file the time scale and the map.  It also gives how much more the envelope's z
 scattered than its error said.  A factor well above 1.5 means the model
 does not describe the data well.
 
@@ -335,4 +405,5 @@ does not describe the data well.
   precision and accuracy in 4Pi-STORM using dynamic spline PSF models.
   *Nat Methods* 19:603-612.
   [doi:10.1038/s41592-022-01465-8](https://doi.org/10.1038/s41592-022-01465-8).
-  Following the cavity's phase in time windows.
+  Following the cavity's phase in time windows; here it is a smooth curve,
+  and differs over the field.

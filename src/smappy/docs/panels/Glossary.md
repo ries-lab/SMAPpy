@@ -142,8 +142,8 @@ papers and in other software.
   localization put on a neighbouring fringe, a whole period above or below
   where it is.
 * **cavity phase**: the phase the 4Pi microscope's two arms add on their
-  own, which wanders as the instrument warms and settles; *4Pi z* follows it
-  over time and takes it out.
+  own, which wanders as the instrument warms and settles and differs over the
+  field of view; *4Pi z* measures both and takes them out.
 
 ## Camera
 

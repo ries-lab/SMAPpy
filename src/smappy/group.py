@@ -149,13 +149,17 @@ COMBINE_MODES: Dict[str, str] = {
     # The envelope's z is a z like any other, weighted by its own error, and
     # the probability that a fringe is right is the least sure blink's.
     "phase_rad": "circular", "cavity_phase_rad": "circular",
+    "phase_corrected_rad": "circular",
     "phase_err_rad": "precision", "z_env_err_nm": "precision",
     "z_env_nm": "mean", "fringe_probability": "min",
+    # which fringe: a whole number, so one blink's.  At a fringe's edge blinks of one molecule fall on
+    # both sides and no one number is right: a merged molecule's z is its z_nm, never made from these
+    "fringe": "min",
 }
 
 # Ids: integers after merging too, so they compare and draw as ids
 INTEGER_COLUMNS = ("tid", "trace_index", "track_id_true", "state_true", "track_id",
-                   "track_length", "tid_file", "track_id_file")
+                   "track_length", "tid_file", "track_id_file", "fringe")
 
 # Where Link tracks lists the id columns it wrote under another name than
 # `track_id` (its *output column*, `plugins/link_tracks.py`)
@@ -243,6 +247,7 @@ WEIGHT_FOR: Dict[str, Tuple[str, ...]] = {
     "x_nm": ("x_err_nm",), "y_nm": ("y_err_nm",), "z_nm": ("z_err_nm",),
     "x_pix": ("x_err_pix",), "y_pix": ("y_err_pix",),
     "z_env_nm": ("z_env_err_nm",), "phase_rad": ("phase_err_rad",),
+    "phase_corrected_rad": ("phase_err_rad",),
 }
 
 

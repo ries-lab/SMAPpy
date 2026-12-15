@@ -37,13 +37,14 @@ def rms(estimate, truth, axis):
 @pytest.fixture(scope="module")
 def tubulin():
     raw, truth = simulate_fourpi_drift(n_frames=8000, per_frame=15, seed=3)
-    return fourpi_z(raw), truth
+    # a curve too stiff for this cavity, so that some of its wander is left in z
+    return fourpi_z(raw, time_scale=2000), truth
 
 
 def test_z_on_knots_of_its_own_follows_the_cavity_that_4pi_z_missed_and_leaves_x_and_y_alone(tubulin):
     locs, truth = tubulin
     seen = apparent_drift(truth, locs)
-    # what *4Pi z*'s 1000-frame windows leave of the cavity, as z: a few nm
+    # what *4Pi z*'s stiff curve leaves of the cavity, as z: a few nm
     assert np.std(seen[:, 2] - truth.drift_nm[:, 2]) > 1.5
     one = estimate_drift(locs, DriftSettings(split_half=False, z_knot_frames=2000))
     # on auto a 4Pi table's z gets an eighth of the knot spacing: 250 frames
@@ -89,7 +90,7 @@ def test_a_drift_correction_moves_the_envelope_z_with_z_so_4pi_z_run_again_keeps
     assert "z_env_nm" in corrected.metadata["drift_correction"]["columns"]
     # *4Pi z* reads the envelope and the phase, never its own z: with the
     # envelope moved, the cavity phase takes up the shift and z stays put --
-    # as far as its windows follow it, which a drift as slow as a sample's is
+    # as far as its curve follows it, which a drift as slow as a sample's is
     again = fourpi_z(corrected)
     p = np.asarray(again["fringe_probability"], float)
     sure = p > 0.99
