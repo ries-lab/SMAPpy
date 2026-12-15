@@ -472,4 +472,4 @@ def test_maps_learnt_from_beads_in_one_corner_start_from_the_scans_registration(
     fourpi_beads.learn(corner, NA=1.35, wavelength_nm=600.0, n_imm=1.406, pixel_size_nm=100.0, steps_rad=(0.0,),
                        start_maps=found.maps)
     assert not seen["fixed"]
-    assert all(np.allclose(s, m) for s, m in zip(seen["start"]["transforms"], found.maps[1:]))
+    assert all(np.allclose(s, m) for s, m in zip(seen["start"]["transforms"], found.maps[1:], strict=True))
