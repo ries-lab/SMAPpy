@@ -117,7 +117,7 @@ def learn(beads: FourPiBeads, NA: float, wavelength_nm: float, n_imm: float, pix
           steps_rad=(2.0, 0.0, -2.0), spec=None, read_noise_var: float = 1.0, bead_radius_nm: float = 0.0,
           photons_per_observation: bool = True, device=None, progress=None, cancel=None,
           kind: str = "vector", plates: str = "aligned", warm: Optional[dict] = None, magnitude_modes=None,
-          same_magnitude: bool = True, n_med: Optional[float] = None, maps=None):
+          same_magnitude: bool = True, n_med: Optional[float] = None, maps=None, start_maps=None):
     """uiPSF's 4Pi model learnt from ``beads`` (`uipsf.workflows.fourpi.learn_fourpi`): a `FourPiFit`.
     ``steps_rad`` the deformable mirrors' steps as set; which way round they act is found from the data.
     ``spec`` the PSF model's choices (`PSFModelSettings`, default the 4Pi form's: `FourPiBeadSettings.psf`,
@@ -143,7 +143,13 @@ def learn(beads: FourPiBeads, NA: float, wavelength_nm: float, n_imm: float, pix
     which the pupils should hold, over the pixel's own blur.  ``maps``: each channel's map onto channel 0
     (`channels.ChannelLayout.maps`), held as given instead of learnt -- for beads that all sit in one place,
     which fix where the channels are there and nothing of their turn or scale (one-bead scans, docs/4pi.md
-    §26); None learns them, started from the beads' centroids."""
+    §26); None learns them, started from ``start_maps`` where given, else from the beads' centroids.
+    ``start_maps`` is the scan's own registration (`channels.register_channels`), measured on every bead the
+    scans show: the beads learnt from may be fewer and sit in one part of the field, where their centroids
+    fix a shift, or an affine map that holds only near them.  From two beads at 16 and 66 px in x, both in
+    the left 40 % of a 168 px channel, the learnt maps of interference001's channels 2 and 3 ran 4-11 px off at its
+    right, against a registration of its four beads (docs/4pi.md §35): uiPSF refines the maps where the
+    beads tell it something and leaves them near their start elsewhere, so the start is what holds there."""
     from uipsf.workflows.fourpi import learn_fourpi
     spec = spec if spec is not None else FourPiBeadSettings().psf
     batch = beads.batch(read_noise_var)
@@ -156,10 +162,11 @@ def learn(beads: FourPiBeads, NA: float, wavelength_nm: float, n_imm: float, pix
               "maps": None if maps is None else [np.asarray(m, float).tolist() for m in maps]}
     model = build_model(recipe, device=device)
     start = None
-    if maps is not None:
+    if maps is not None or start_maps is not None:
         from uipsf.model.fourpi_start import rough_start
         start = rough_start(batch, model)
-        start["transforms"] = None                   # the model's own, the maps given, not the centroids'
+        # held: the model's own, the maps given, not the centroids'; learnt: started from the registration's
+        start["transforms"] = None if maps is not None else [np.asarray(m, float) for m in start_maps[1:]]
     fit = learn_fourpi(model, batch, progress=progress, cancel=cancel, values=warm, start=start)
     if fit is not None:                              # what `save` keeps, to start from it again (in situ)
         fit.recipe = recipe
@@ -388,9 +395,14 @@ def scan_layout(settings: FourPiBeadSettings, source, camera=None):
 def scan_step_nm(path, given: float = 0.0) -> float:
     """The stage's step between slices: ``given``, or the scan's own record -- the median step of a
     ``Z Positions.txt`` beside quadrant files (`stage_z`), or the ``Step Size (um)`` of the ``.txt`` a
-    4Pi-SMS DCIMG scan's folder holds."""
+    4Pi-SMS DCIMG scan's folder holds -- or, first, the step the 4Pi software's record says it set
+    (`io.fourpi_capture.z_step_um`), which it also writes ``Z Positions.txt`` beside, as its read-back."""
     if given:
         return float(given)
+    from ..io.fourpi_capture import record, z_step_um
+    rec = record(path)
+    if rec is not None and z_step_um(rec):
+        return z_step_um(rec) * 1000
     from ..io.quadrants import read_z_positions
     folder = Path(path).parent
     positions = read_z_positions(folder)
@@ -566,6 +578,31 @@ def beads_period_nm(beads: FourPiBeads, n_beads: int = 8) -> float:
     brightest = np.argsort(-centre.sum(axis=(1, 2)))[:n_beads]
     dz = float(np.median(np.abs(np.diff(beads.z_nm))))
     return float(2 * np.pi / scan_phases(centre[brightest]).w * dz)
+
+
+#: below this share of a channel's width or height, the beads learnt from are said not to span the field
+SPAN_SHARE = 1 / 3
+
+
+def coverage_warning(beads: FourPiBeads, layout, registration=None, started: bool = False) -> Optional[str]:
+    """What to say when the beads learnt from do not span the field, None when they do: fewer than three
+    of them, or spread over less than `SPAN_SHARE` of the first channel's width or height.  The maps
+    between the channels are learnt from these beads (`learn`), so away from them they are what they
+    started as -- the scan's registration (``started``, measured on ``registration``'s beads) or these
+    beads' centroids -- and the model is only as good there as that start."""
+    xy = np.asarray(beads.roi_xy, float)[:, 0]
+    w, h = layout.regions[0][2:4]
+    span = (np.ptp(xy[:, 0]) / w, np.ptp(xy[:, 1]) / h) if len(xy) > 1 else (0.0, 0.0)
+    if len(xy) >= 3 and min(span) >= SPAN_SHARE:
+        return None
+    where = (f"{len(xy)} bead{'s' if len(xy) != 1 else ''}, over {span[0]:.0%} of the channel's width and "
+             f"{span[1]:.0%} of its height")
+    n = min(registration.pairs[1:]) if registration is not None and len(registration.pairs) > 1 else 0
+    start = (f"started from the scan's registration of {n} beads" if started else
+             "started from these beads alone")
+    return (f"The model was learnt from {where}: the maps between the channels are learnt there and, {start}, "
+            f"only extrapolated elsewhere, where Spline 4Pi's fits may be off.  Lower the peak threshold to use "
+            f"more beads, or take a scan with beads over the whole field.")
 
 
 def period_mismatch(model_nm: float, beads_nm: float, wavelength_nm=None, tolerance: float = 0.08):

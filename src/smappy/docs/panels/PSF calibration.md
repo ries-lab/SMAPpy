@@ -470,10 +470,18 @@ In the *4Pi* mode the window makes the model
 microscope sees each molecule through two objectives, in four phase images.
 
 **1. The scan comes in as the fitter's data do,** through the channel layer:
-a Hamamatsu DCIMG z stack with the four images on one chip, or MATLAB
-quadrant files.  *channels* says where the images are: the quadrant files'
-own layout, the microscope's from the microscope database, typed corners,
-or the 4Pi-SMS design.  A scan may have phase steps of the deformable
+a Hamamatsu DCIMG z stack with the four images on one chip, MATLAB
+quadrant files, or a folder written by the Vienna 4Pi's own software (an
+OME-TIFF per z step and a `metadata.json` beside them).  *channels* says where the images are: the
+file's own layout (the quadrant files', or the four rectangles the 4Pi
+software records), the microscope's from the microscope database, typed
+corners, or the 4Pi-SMS design.  The 4Pi software's folders also bring the
+camera, the microscope and the z step, so nothing has to be typed; a scan
+it took with one objective's shutter shut has no fringes and is calibrated
+in the *Single channel* mode instead, one image at a time (draw its
+rectangle as the *fit region*).  The calibration keeps the deformable mirrors'
+settings the scan was taken with, and the fitters warn when a movie was taken
+with others: the pupil learnt holds what the mirrors applied.  A scan may have phase steps of the deformable
 mirrors at every slice (*mirror steps*), or one phase per slice, as a scan
 that only moves the stage has.
 
@@ -495,7 +503,7 @@ says so.
   shared by the channels.  The two arms' fields are added with each
   channel's phase offset, coherence and arm balance, and each bead has its
   own phase.  The extra blur is round, one σ for x and y: a blur wider in x
-  than in y is astigmatism, which belongs to the pupils.  It refines the maps between the channels itself.  The saved
+  than in y is astigmatism, which belongs to the pupils.  It refines the maps between the channels itself, starting from the scan's registration, which measured every bead the scan shows: away from the beads it learns from, the maps stay near that start.  When those beads are fewer than three, or cover less than a third of the channel's width or height, the run warns that the maps are only extrapolated elsewhere: lower *peak threshold* or take a scan with beads over the whole field.  The saved
   model is rendered from it at three phases and separated into the
   incoherent part I and the interference A, B, demodulated by the fringe
   period the model itself shows.  The bead's size (*bead diameter*, 40 nm by default) is taken out:

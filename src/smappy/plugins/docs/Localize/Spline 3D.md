@@ -502,6 +502,11 @@ else to find.  A file fitted before calibrations were kept in it stands for
 the calibration it recorded, which is refused, naming it, if it has been
 moved or deleted since.
 
+On a microscope with deformable mirrors that records their settings (the
+Vienna 4Pi's software), a calibration keeps the settings its beads were
+taken with, and the form and the fitted file's warnings say when the data
+were taken with others: the calibrated PSF holds what the mirrors applied.
+
 The menu's last line, *M2's pupil, 3DA: on · far red*, is the microscope's
 pupil (above, "Without a bead calibration"): the field then reads
 `microscope`, and the run writes the drawn file's path in its place.

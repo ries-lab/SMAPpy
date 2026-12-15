@@ -142,6 +142,9 @@ def open_stack(path) -> ImageSource:
         return open_dcimg(path)
     if is_quadrant_mat(path):        # 4Pi quadrants, already cut, side by side
         return open_quadrant_frames(path)
+    from .fourpi_capture import is_capture, open_capture
+    if is_capture(path):             # the 4Pi software's OME files, its metadata.json beside them
+        return open_capture(path)
     if is_ndtiff(path):
         return open_ndtiff(path)
     if is_single_image_set(path):
@@ -249,7 +252,12 @@ def _first_of_series(paths: List[Path]) -> Path:
 
 
 def _series_files(first: Path) -> List[Path]:
-    """All files of a Micro-Manager series, in acquisition order."""
+    """All files of a Micro-Manager series, in acquisition order -- or of an acquisition of the 4Pi
+    software's, as its record says (`fourpi_capture.series`): the names would group them alike, but
+    the record also leaves out a recording that was not written whole."""
+    from .fourpi_capture import is_capture, series
+    if is_capture(first):
+        return series(first) or [first]
     name = first.name
     m = re.match(r"(?P<stem>.+?)(?:_(?P<n>\d+))?\.ome\.tiff?$", name)
     if not m:
