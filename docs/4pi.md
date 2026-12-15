@@ -3462,7 +3462,7 @@ the read-back as LabVIEW wrote it.  The TIFFs carry nothing of Micro-Manager's.
 **Read by `io/fourpi_capture.py`** through `open_stack`: the record names the files of a scan (laser, mirror
 point, and the cycle of a z scan; a recording not written whole left out), its scalars become `fourpi.<path>`
 tags and the few Micro-Manager names the databases read (`Camera-CameraID`, `PixelSizeUm`, `ROI`,
-`z-step_um`), its quadrants the source's own `layout`.  The microscope database has the camera (*4Pi Vienna
+`StartTime`, `z-step_um`), its quadrants the source's `recorded_layout`.  The microscope database has the camera (*4Pi Vienna
 Fusion BT*: conversion 0.24 and offset 100, the lab's other Fusion BTs', unmeasured) and the microscope
 (*4Pi Vienna*: identified by the software and its filter wheel's serial, silicone NA 1.35, n 1.406, the
 emission from the filter the run moved the wheel to for its laser -- the wheel's position at the start is
@@ -3553,7 +3553,15 @@ above only for older files.
 
 **The mirrors kept with a calibration.**  A pupil learnt from beads holds what the mirrors applied, so it
 is the PSF of a sample imaged with the same settings only, and lower001's calibration is not the lower
-arm of interference001.  A calibration made from this software's stacks keeps their mirrors -- the open
-arms' only -- in its file (`fourpi_capture.keep_mirrors`, the attribute `acquisition_mirrors`), and Spline
-3D and Spline 4Pi say, in the form and in the fitted file's warnings, where a movie of this software's was
-taken with mirrors that differ by 2 nm or more in any mode (`mirror_problem`).
+arm of interference001.  First built as a comparison of its own beside the microscope database; since
+2026-12-15 the arms and the mirrors are **devices of the *4Pi Vienna* entry** (docs/microscope-database.md,
+"Devices set by many numbers"), so *auto*, the form's notice and the fit's warnings compare them as they
+compare M2's 3D lens.  Before, *auto* could take an upper arm's calibration for a lower arm's movie.
+
+**What the reader says and what the entry says.**  `io/fourpi_capture.py` only turns the record into tags,
+`fourpi.recording.*` and `fourpi.mirror.<arm>` for what differs between the recordings of a run; the entry
+says what they mean.  In a run with two lasers each scan now has its own filter's emission (it had been the
+642's for both), a mirror swept by a *dm scan* or moved during the run equals no setting, the run's start
+is `StartTime`, and each frame has its z target and read-back.  The quadrants in the record are a copy of the
+software's configuration, whose flips and order it marks unconfirmed, so the entry's regions go first and a
+difference is said.

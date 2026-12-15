@@ -24,6 +24,13 @@ read by the nearest state, split at the midpoints, so a small re-trim needs
 nothing at all; a change it does not absorb is saved as a new version of
 the entry, the old one kept with the date it applied until.
 
+**A device may be set by many numbers at once**: a deformable mirror, by its
+Zernike modes.  It is read as ``modes``, a set of numbers with a tolerance,
+and shapes the PSF by its nature, so a calibration and its data are compared
+in it without a parameter having to follow it (`device_differences`).  The
+entries otherwise share nothing but this form: M2 has a lens and two sliders,
+the 4Pi two arms and their mirrors.
+
 **Nothing here overrides the file**, as in `camera_db`: what is resolved is
 what the entry says, each value with a `Source`, and the file and the user
 are laid over it where they meet a fit.  The microscopes are the
@@ -42,7 +49,10 @@ from .camera_db import (SHIPPED, Parameter, Source, read_file, read_number,
                         user_file, write_section)
 
 #: how a device's reading becomes a state
-READS = ("exact", "nearest", "value")
+READS = ("exact", "nearest", "value", "modes")
+
+#: a mode of two mirror settings is the same within this, nm RMS, unless the device has a tolerance
+MODES_TOLERANCE_NM = 2.0
 
 #: what a parameter that follows a filter reads from its state's name
 FROM_NAME = "from the name"
@@ -53,6 +63,36 @@ SIDES = ("left", "right", "upper", "lower")
 
 
 # ------------------------------------------------------------------ devices
+
+def modes_text(modes: Dict[int, float]) -> str:
+    """A mirror's setting as a tag: ``Z6 -46.8 Z11 +11.2``, nm RMS on Noll's Zernikes; ``flat`` for none."""
+    return " ".join(f"Z{int(j)} {float(v):+.1f}" for j, v in sorted(modes.items())) or "flat"
+
+
+def modes_of(text: Any) -> Optional[Dict[int, float]]:
+    """What `modes_text` wrote, ``{Noll: nm}``, {} for ``flat``; None for a setting that is not given by
+    modes (a mirror driven some other way, or moved while the file was taken)."""
+    text = str(text).strip()
+    if text.lower() == "flat":
+        return {}
+    found = re.findall(r"Z(\d+)\s*([-+]?\d+(?:\.\d+)?)", text)
+    rest = re.sub(r"Z\d+\s*[-+]?\d+(?:\.\d+)?", "", text)
+    return {int(j): float(v) for j, v in found} if found and not rest.strip(" ,;") else None
+
+
+def modes_changed(a: Dict[int, float], b: Dict[int, float], tolerance: float) -> List[int]:
+    """The modes two settings differ in by ``tolerance`` or more, the largest difference first; a mode
+    missing from one is 0 there."""
+    apart = {j: abs(a.get(j, 0.0) - b.get(j, 0.0)) for j in set(a) | set(b)}
+    return sorted((j for j, d in apart.items() if d >= tolerance), key=lambda j: (-apart[j], j))
+
+
+def modes_name(modes: Dict[int, float], most: int = 2) -> str:
+    """A setting's short name where the entry gives it none: its largest modes, ``Z6 -47 Z19 +14 ...``."""
+    largest = sorted((j for j in modes if abs(modes[j]) >= 0.5), key=lambda j: (-abs(modes[j]), j))
+    return " ".join(f"Z{j} {modes[j]:+.0f}" for j in largest[:most]) + (" ..." if len(largest) > most else "") \
+        or "flat"
+
 
 @dataclass
 class Device:
@@ -66,7 +106,9 @@ class Device:
     midpoint -- a servo sent to 28000 and read at 27900 is still in -- and,
     with a `tolerance`, rejects a reading too far from every state;
     ``value`` keeps a continuous position (a TIRF angle) as it is, with no
-    state.  `emu` is the EMU control it was imported from, which a second
+    state; ``modes`` reads a deformable mirror's Zernike modes (`modes_of`),
+    the state the one whose modes all lie within the `tolerance`
+    (`MODES_TOLERANCE_NM`), else named by the largest of them.  `emu` is the EMU control it was imported from, which a second
     import updates it by.
     """
     name: str
@@ -89,6 +131,15 @@ class Device:
         said = f"{tag} = {raw}"
         if self.read == "value":
             return None, read_number(raw), Source("metadata", said)
+        if self.read == "modes":
+            found = modes_of(raw)
+            if found is None:
+                return str(raw), raw, Source("metadata", said)
+            for name, value in self.states.items():
+                known = modes_of(value)
+                if known is not None and not modes_changed(known, found, self.modes_tolerance):
+                    return name, raw, Source("metadata", said)
+            return modes_name(found), raw, Source("metadata", said)
         if self.read == "nearest":
             found = read_number(raw)
             numbers = [(name, read_number(v)) for name, v in self.states.items()]
@@ -107,6 +158,10 @@ class Device:
             if str(value).strip() == wanted:
                 return name, raw, Source("metadata", said)
         return None, raw, Source("missing", f"{said}: no state reads that")
+
+    @property
+    def modes_tolerance(self) -> float:
+        return MODES_TOLERANCE_NM if self.tolerance is None else self.tolerance
 
     @classmethod
     def from_dict(cls, name: str, raw: Dict[str, Any]) -> "Device":
@@ -402,6 +457,11 @@ class Microscope:
         raw.pop("versions", None)
         return Microscope.from_dict(raw)
 
+    def as_of_version(self, version: Any) -> "Microscope":
+        """The entry as it stood in the setup a summary names (its ``version``, the day that setup ended)."""
+        until = read_date(version) if version else None
+        return self if until is None else self.as_of(until - _dt.timedelta(days=1))
+
     def until(self, day: Optional[_dt.date]) -> Optional[str]:
         """The `until` of the version `day` falls in, or None for the
         current entry."""
@@ -426,12 +486,13 @@ class Microscope:
 
     # ------------------------------------------------------------- resolving
     def followed(self) -> List[str]:
-        """The devices a parameter or a channel follows: the ones whose state changes the PSF or
-        its scale, which a calibration and its data must agree on.  A laser or a bright-field
-        lamp is read and kept, and never compared."""
+        """The devices a parameter or a channel follows, and those read as ``modes`` (a deformable
+        mirror): the ones whose state changes the PSF or its scale, which a calibration and its data
+        must agree on.  A laser or a bright-field lamp is read and kept, and never compared."""
         names = {raw["device"] for raw in self.parameters.values()
                  if isinstance(raw, dict) and "device" in raw}
         names |= {c.filter for c in self.channels if c.filter}
+        names |= {name for name, device in self.devices.items() if device.read == "modes"}
         return [name for name in self.devices if name in names]
 
     def device_states(self, metadata: Dict[str, Any]):
@@ -747,6 +808,7 @@ class MicroscopeResolution:
         with its side for this camera; single-channel data is the first."""
         values = {k: (list(v) if isinstance(v, tuple) else v)
                   for k, v in self.values.items() if v is not None}
+        modes = self.modes()
         return {"name": self.name, "version": self.version, "camera": self.camera,
                 "fallback": self.fallback, "chip": self.chip,
                 "states": self.state_names(), "values": values,
@@ -754,7 +816,21 @@ class MicroscopeResolution:
                 "channels": [dict({"name": c.name, "side": c.side,
                                    "wavelength_nm": c.wavelength_nm},
                                   **({"mirror": c.mirror} if c.mirror else {}))
-                             for c in self.channels]}
+                             for c in self.channels],
+                **({"modes": modes} if modes else {})}
+
+    def modes(self) -> Dict[str, Dict[str, Any]]:
+        """``{device: {"nm": {Noll: nm} or None, "tolerance": nm}}`` of the devices read as ``modes``:
+        a state's name cannot hold them, and two files are compared in the numbers.  The modes' keys
+        are text, as JSON keeps them; None, a setting not given by modes."""
+        out = {}
+        for name, device in (self.microscope.devices if self.microscope else {}).items():
+            state, raw, _ = self.states.get(name, (None, None, None))
+            if device.read == "modes" and state is not None:
+                found = modes_of(raw)
+                out[name] = {"nm": None if found is None else {str(j): v for j, v in found.items()},
+                             "tolerance": device.modes_tolerance}
+        return out
 
     def warnings(self) -> List[str]:
         return [self.camera_note] if self.microscope is not None and self.camera_note else []
@@ -769,6 +845,43 @@ class MicroscopeResolution:
                  + (f" ({c.side})" if c.side else ""), c.wavelength_nm, str(c.source))
                 for c in self.channels]
         return out
+
+
+def device_differences(before: Optional[Dict[str, Any]], now: Optional[Dict[str, Any]],
+                       devices: Optional[Sequence[str]] = None) -> List[Tuple[str, Any, Any, str]]:
+    """``[(device, state before, state now, detail)]`` of the devices the PSF follows (either
+    summary's ``followed``, or ``devices``) whose states differ between two files' summaries
+    (`MicroscopeResolution.summary`): the one comparison behind a calibration's *auto* and every
+    warning.  A state known on one side only is there with None on the other, for the caller to judge.
+
+    A device read as ``modes`` is compared mode by mode, ``detail`` naming the largest changes; a
+    setting that is not given by modes is never taken to equal another, since nothing says it does."""
+    before, now = before or {}, now or {}
+    if devices is None:
+        devices = sorted(set(before.get("followed") or []) | set(now.get("followed") or []))
+    states = (before.get("states") or {}, now.get("states") or {})
+    modes = (before.get("modes") or {}, now.get("modes") or {})
+    out = []
+    for device in devices:
+        a, b = (s.get(device) for s in states)
+        if a is None and b is None:
+            continue
+        ma, mb = (m.get(device) for m in modes)
+        if a is None or b is None or ma is None or mb is None:
+            if a != b:
+                out.append((device, a, b, ""))
+            continue
+        if ma.get("nm") is None or mb.get("nm") is None:
+            out.append((device, a, b, "the modes are not known, so the two cannot be compared"))
+            continue
+        na, nb = ({int(j): float(v) for j, v in m["nm"].items()} for m in (ma, mb))
+        # the data's tolerance: the entry as it is now
+        changed = modes_changed(na, nb, float(mb.get("tolerance") or MODES_TOLERANCE_NM))
+        if changed:
+            detail = ", ".join(f"Z{j} {na.get(j, 0.0):+.0f} -> {nb.get(j, 0.0):+.0f} nm" for j in changed[:3])
+            more = f" and {len(changed) - 3} more" if len(changed) > 3 else ""
+            out.append((device, a, b, detail + more))
+    return out
 
 
 def one_line(summary: Optional[Dict[str, Any]], short: bool = False) -> str:

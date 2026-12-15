@@ -370,7 +370,7 @@ YALE_4PI = from_corners([151, 389, 1474, 1713], [0, 0, 0, 0], 168, 168,
 
 # ----------------------------------------------------------------- 4Pi's channels part
 #: where a 4Pi's phase channels are on the chip, in the words its *channels* part offers
-FOURPI_LAYOUTS = (("auto", "the file's, the microscope's or the model's"), ("microscope", "the microscope's"),
+FOURPI_LAYOUTS = (("auto", "the microscope's, the file's or the model's"), ("microscope", "the microscope's"),
                   ("file", "as the file lays them out"), ("typed", "typed corners"),
                   ("yale", "4Pi-SMS (Bewersdorf lab)"))
 FOURPI_TYPED = ("x_corners", "y_corners", "width", "height", "mirrored")
@@ -384,7 +384,8 @@ class FourPiChannelsSettings:
     layout: str = param("auto", label="layout", choices=FOURPI_LAYOUTS,
                         help="where the phase channels are: the file's own layout, the "
                              "microscope's (the database), typed, or the 4Pi-SMS design; "
-                             "auto: the file's, else the microscope's, else the model's")
+                             "auto: quadrant files' own, else the microscope's, else what the "
+                             "file recorded, else the model's")
     x_corners: str = param("0, 200, 400, 600", label="x corners", unit="px",
                            help="each channel's left edge on the chip, comma-separated")
     y_corners: str = param("0, 0, 0, 0", label="y corners", unit="px",
@@ -398,7 +399,8 @@ class FourPiChannelsSettings:
                                "comma-separated; empty: none")
 
     def choice(self, own) -> str:
-        """The layout chosen, *auto* spelt out: the file's own where it lays its channels out."""
+        """The layout chosen, *auto* spelt out: the file's own where it lays its channels out, i.e.
+        where its frames are already cut into them (``own``; a quadrant file)."""
         if self.layout == "auto":
             return "file" if own is not None else "microscope"
         return self.layout
@@ -416,17 +418,62 @@ def _numbers(text: str) -> list:
     return [int(round(float(w))) for w in str(text).replace(";", ",").split(",") if w.strip()]
 
 
-def fourpi_layout(part: FourPiChannelsSettings, own=None, roi=(0, 0), microscope=None) -> ChannelLayout:
+def _on_frames(microscope, roi, shape) -> Optional[ChannelLayout]:
+    """The entry's chip layout on frames of ``shape`` with corner ``roi``, or None where a channel lies
+    outside them."""
+    try:
+        entry = microscope.on_camera(roi)
+    except ValueError:                               # the camera ROI cuts a channel off
+        return None
+    return entry if shape is None or entry.fits(tuple(shape)[-2:]) else None
+
+
+def layout_difference(part: FourPiChannelsSettings, recorded, roi=(0, 0), microscope=None,
+                      shape=None) -> Optional[str]:
+    """A line to warn with where *auto* chose between the microscope's channels and others the run
+    recorded; None where they agree, or where the layout was chosen."""
+    if part.layout != "auto" or recorded is None or microscope is None:
+        return None
+    entry = _on_frames(microscope, roi, shape)
+    if entry is None:
+        return ("the channels in the microscope's entry do not fit this file's frames: the file's record of "
+                "them is used; correct the entry in the microscope manager")
+    if entry.n_channels != recorded.n_channels:
+        said = f"{entry.n_channels} channels, not {recorded.n_channels}"
+    else:
+        # the maps between the channels are no part of it: neither has any
+        moved = [c + 1 for c in range(entry.n_channels) if tuple(entry.regions[c]) != tuple(recorded.regions[c])]
+        turned = [c + 1 for c in range(entry.n_channels) if tuple(entry.flips[c]) != tuple(recorded.flips[c])]
+        bits = [f"{what} of channel {', '.join(map(str, which))}"
+                for what, which in (("the rectangle", moved), ("the mirroring", turned)) if which]
+        if not bits:
+            return None
+        said = " and ".join(bits)
+    return (f"the microscope's entry and the file's record differ in where the channels are ({said}): the "
+            f"entry's are used; correct it in the microscope manager, or choose the file's under channels")
+
+
+def fourpi_layout(part: FourPiChannelsSettings, own=None, roi=(0, 0), microscope=None,
+                  recorded=None, shape=None) -> ChannelLayout:
     """The phase channels on the frames: the file's own layout ``own`` (quadrant files), the microscope's
     (``microscope``, the chip layout its database entry gives, or None), typed, or 4Pi-SMS -- the last three
-    on the chip, put on the frames of a camera ROI with corner ``roi``."""
+    on the chip, put on the frames of a camera ROI with corner ``roi``.
+
+    ``recorded`` is where the control software says the channels were, on these frames: a copy of the
+    instrument's configuration, so on *auto* the entry goes first -- it is where a wrong flip or order is
+    corrected, and a record that won would undo the correction without a word (`layout_difference`).  An
+    entry that does not fit frames of ``shape`` describes another arrangement, and the record stands."""
     choice = part.choice(own)
     if choice == "file":
-        if own is None:
+        if own is None and recorded is None:
             raise ValueError("this file does not lay out its channels itself (only the "
-                             "quadrant .mat files do): use the microscope's, or type them")
-        return own
+                             "quadrant .mat files and the 4Pi software's scans do): use the "
+                             "microscope's, or type them")
+        return own if own is not None else recorded
     if choice == "microscope":
+        if part.layout == "auto" and recorded is not None and (
+                microscope is None or _on_frames(microscope, roi, shape) is None):
+            return recorded
         if microscope is None:
             raise ValueError("the microscope database gives no channel rectangles for this "
                              "file's microscope and camera: add them to its entry (a region "

@@ -211,8 +211,9 @@ class PSFCalibration(Plugin):
         if saved is not None:
             from ..calibrate import saved_run
             saved_run.write(method, run, paths)    # its pages, settings and stacks, for opening it again
-            from ..io.fourpi_capture import keep_mirrors
-            keep_mirrors(saved, paths)             # the beads' deformable mirrors, checked by the fit
+            said = psf_run.keep_conditions(saved, paths, camera)    # how the microscope was set, for the fit
+            if said:
+                ctx.warn(said)
             psf_run.list_calibration(saved, method, dual, paths, camera)
         fitter = psf_run.fitter_of(method, dual)
         summary = method.summary(run)

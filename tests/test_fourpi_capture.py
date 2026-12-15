@@ -21,11 +21,13 @@ VIENNA = [(74, 0), (332, 0), (1518, 0), (1775, 0)]
 
 
 def write_capture(folder, frames, quadrants, size=168, roi=(0, 1004), lasers=(642,), cycles=1,
-                  upper_open=True, step_um=0.02, incomplete=(), camera_id="S/N: 501542", lower_modes=None):
+                  upper_open=True, step_um=0.02, incomplete=(), camera_id="S/N: 501542", lower_modes=None,
+                  filters=None, swept=False):
     """A folder as the 4Pi software writes it: ``frames`` (steps, h, w) written once per laser and
     cycle, a recording a file, the record's read-back z 31 nm above its targets with some scatter, as
     the instrument's are.  ``lower_modes``: the lower mirror's modes ({Noll: nm}), flat if None; the
-    upper mirror is always set, so a shut upper arm is seen to be passed over."""
+    upper mirror is always set, so a shut upper arm is seen to be passed over.  ``filters``: {laser:
+    filter}, 676/37 for all if None; ``swept``: a mirror mode swept from recording to recording."""
     folder.mkdir(parents=True, exist_ok=True)
     n, h, w = frames.shape
     rng = np.random.default_rng(0)
@@ -37,19 +39,20 @@ def write_capture(folder, frames, quadrants, size=168, roi=(0, 1004), lasers=(64
                 name = f"beads_{laser}_{cycle:05d}_{step:05d}.ome.tif"
                 tifffile.imwrite(folder / name, frames[step], ome=True)
                 recordings[name] = {"file": name, "index": index, "cycle": cycle, "step": step, "laser": laser,
-                                    "dm_point": None, "z_target_um": float(targets[step]),
+                                    "dm_point": {"mode": 6, "amp": step} if swept else None, "z_target_um": float(targets[step]),
                                     "z_actual_um": float(targets[step] + 0.031 + rng.normal(0, 0.006)),
                                     "frames_written": 1, "complete": name not in incomplete}
                 index += 1
     record = {
-        "run": {"name": "beads", "software": {"package": "fourpi", "version": "0.0.1"}},
+        "run": {"name": "beads", "start_local": "2026-12-14T15:58:51.165199+01:00", "software": {"package": "fourpi", "version": "0.0.1"}},
         "acquisition": {"frames_per_recording": 1, "number_of_steps": n, "step_size_um": step_um,
                         "exposure_ms": 100.0, "lasers": list(lasers),
                         "camera_roi": {"x": roi[0], "y": roi[1], "width": w, "height": h}},
         "z": {"active": True, "n_steps": n, "step_um": step_um, "targets_um": targets.tolist()},
         "devices": {
             "camera": {"label": "Camera", "camera_id": camera_id, "camera_name": "C15440-20UP"},
-            "lasers": {str(laser): {"wavelength_nm": laser, "filter_name": "676/37"} for laser in lasers},
+            "lasers": {str(laser): {"wavelength_nm": laser, "filter_name": (filters or {}).get(laser, "676/37"),
+                                       "aotf": {"transmission_percent": 5.0}} for laser in lasers},
             "filter_wheel": {"serial": "00000695", "filter_at_start": "685/70"},
             "shutters": {"devices": ["shutter_4pi_lower", "shutter_4pi_upper"],
                          "commanded_at_start": {"shutter_4pi_lower": True, "shutter_4pi_upper": upper_open}}},
@@ -98,7 +101,7 @@ def test_a_folder_without_the_softwares_record_is_an_ordinary_ome_series(tmp_pat
     folder = write_capture(tmp_path / "beads001", _blank(4), VIENNA)
     (folder / "metadata.json").write_text(json.dumps({"run": {"software": {"package": "other"}}}))
     assert not fourpi_capture.is_capture(folder)
-    assert not hasattr(open_stack(folder), "layout")
+    assert not hasattr(open_stack(folder), "recorded_layout")
 
 
 def test_the_camera_and_the_microscope_are_recognised_with_the_emission_of_the_runs_filter(tmp_path):
@@ -114,14 +117,80 @@ def test_the_camera_and_the_microscope_are_recognised_with_the_emission_of_the_r
     assert resolved.microscope.values["wavelength_nm"] == 676.0
 
 
-def test_the_channels_are_the_records_own_and_the_microscopes_put_on_its_roi_are_the_same(tmp_path):
+def test_each_lasers_scan_of_one_run_has_its_own_filters_emission(tmp_path):
+    folder = write_capture(tmp_path / "beads001", _blank(4), VIENNA, lasers=(560, 642),
+                           filters={560: "600/37", 642: "676/37"})
+    for laser, emission in ((560, 600.0), (642, 676.0)):
+        found = resolve_camera(open_stack(folder / f"beads_{laser}_00000_00000.ome.tif")).microscope
+        assert found.values["wavelength_nm"] == emission
+        assert found.state_names()["laser"] == str(laser)
+
+
+def test_the_day_the_planes_and_what_kind_of_acquisition_it_is_are_read_as_micro_managers(tmp_path):
+    import datetime
+
+    from smappy.calibrate.input import acquisition_kind
+    from smappy.calibrate.molecule_stack import frame_z_um, stage_z_um
+    from smappy.frametags import FrameTags
+    from smappy.io.tiff import camera_tags
+    from smappy.microscope_db import acquisition_date
+    folder = write_capture(tmp_path / "beads001", _blank(6), VIENNA)
+    source = open_stack(folder)
+    assert acquisition_date(camera_tags(source)) == datetime.date(2026, 12, 14)
+    assert acquisition_kind(folder) == ("stack", 6)
+    source.tags = FrameTags()
+    assert sum(len(block) for _, block in source.frames(chunk=4)) == 6
+    targets = 54.0 + (np.arange(6) - 3) * 0.02
+    assert np.allclose(stage_z_um(source, folder), targets)
+    assert np.allclose(frame_z_um(folder), targets)
+    assert np.allclose(source.tags.table()["ZReadBackUm"], targets + 0.031, atol=0.03)
+
+
+def _entry_with(monkeypatch, change):
+    """The shipped 4Pi Vienna changed by ``change(raw)``, as the manager saves it, in the database."""
+    from smappy import microscope_db
+    raw = microscope_db.database().get("4Pi Vienna").to_dict()
+    change(raw)
+    entry = microscope_db.Microscope.from_dict(raw)
+    changed = microscope_db.MicroscopeDatabase([entry])
+    monkeypatch.setattr(microscope_db, "database", lambda reload=False: changed)
+    return entry
+
+
+def test_the_channels_are_the_microscopes_and_a_correction_there_goes_before_the_files_record(tmp_path, monkeypatch):
+    from smappy.calibrate.fourpi_beads import layout_warning, scan_layout
     folder = write_capture(tmp_path / "beads001", _blank(4), VIENNA)
     source = open_stack(folder)
-    own = fourpi_layout(FourPiBeadSettings().channels, source.layout)
-    assert own.regions == [(x, y, 168, 168) for x, y in VIENNA]
-    assert own.flips == [(False, False), (False, False), (True, False), (True, False)]
-    from smappy.microscope_db import database
-    assert database().get("4Pi Vienna").channel_layout().on_camera((0, 1004)).regions == own.regions
+    s = FourPiBeadSettings()
+    camera = resolve_camera(source).camera_metadata()
+    found = scan_layout(s, source, camera)
+    assert found.name == "4Pi Vienna"
+    assert found.regions == source.recorded_layout.regions == [(x, y, 168, 168) for x, y in VIENNA]
+    assert found.flips == source.recorded_layout.flips == [(False, False)] * 2 + [(True, False)] * 2
+    assert layout_warning(s, source, camera) is None
+    # the record alone, where no entry says
+    assert fourpi_layout(s.channels, None, (0, 1004), None, source.recorded_layout) is source.recorded_layout
+
+    _entry_with(monkeypatch, lambda raw: raw["channels"]["4"].pop("mirror"))
+    assert scan_layout(s, source, camera).flips[3] == (False, False)
+    said = layout_warning(s, source, camera)
+    assert "the mirroring of channel 4" in said and "rectangle" not in said
+    s.channels.layout = "file"
+    assert scan_layout(s, source, camera) is source.recorded_layout
+    assert layout_warning(s, source, camera) is None      # chosen: nothing to say
+
+
+def test_spline_4pi_takes_the_microscopes_channels_and_says_where_the_record_differs(tmp_path, monkeypatch):
+    from smappy.plugins.fit_4pi import FourPiFit
+    folder = write_capture(tmp_path / "beads001", _blank(4), VIENNA)
+    fit = FourPiFit()
+    s = fit.Settings()
+    s.source.path = str(folder)
+    assert fit.channel_layout(s).name == "4Pi Vienna" and fit.setup_problems(s) == []
+    _entry_with(monkeypatch, lambda raw: raw["channels"]["1"].update(region=[80, 1004, 168, 168]))
+    fit = FourPiFit()
+    assert fit.channel_layout(s).regions[0] == (80, 0, 168, 168)
+    assert "the rectangle of channel 1" in fit.setup_problems(s)[0]
 
 
 def test_one_arm_shut_is_a_single_channel_bead_stack_with_the_step_set(tmp_path):
@@ -167,52 +236,114 @@ def test_a_4pi_scan_gives_its_beads_in_every_channel_and_its_z_with_nothing_type
     assert found.regions == [(x, y, size, size) for x, y in quadrants]
 
 
-def test_a_calibration_keeps_its_beads_mirrors_and_a_fit_of_a_movie_with_others_is_warned(tmp_path):
-    """A pupil learnt from beads holds what the mirrors applied: a calibration keeps the mirrors of
-    its stacks' arms (a shut arm's left out), and Spline 3D and Spline 4Pi name what differs in a
-    movie taken with others, and nothing for the same."""
-    import h5py
+LOWER = {6: -46.8, 11: 11.2, 7: 1.0}
 
+
+def _scope(folder):
+    return resolve_camera(open_stack(folder)).camera_metadata().microscope
+
+
+def test_the_arms_and_the_mirrors_are_devices_of_the_microscope(tmp_path):
+    both = _scope(write_capture(tmp_path / "both", _blank(4), VIENNA, lower_modes=LOWER))
+    assert both["states"]["arms"] == "both" and both["values"]["modality"] == "4Pi"
+    assert both["states"]["lower mirror"] == "Z6 -47 Z11 +11 ..."
+    assert both["modes"]["lower mirror"]["nm"] == {"6": -46.8, "7": 1.0, "11": 11.2}
+    assert both["modes"]["upper mirror"]["nm"] == {"6": 16.1, "11": -32.1}
+    assert {"arms", "lower mirror", "upper mirror", "filter wheel"} == set(both["followed"])
+    lower = _scope(write_capture(tmp_path / "lower", _blank(4), VIENNA, upper_open=False))
+    assert lower["states"]["arms"] == "lower" and lower["states"]["lower mirror"] == "flat"
+    assert lower["states"]["upper mirror"] is None        # shut: its light never reached the camera
+
+
+def test_a_correction_named_in_the_entry_is_seen_by_its_name(tmp_path, monkeypatch):
+    _entry_with(monkeypatch, lambda raw: raw["devices"]["lower mirror"]["states"].update(
+        corrected="Z6 -46.8 Z11 +11.2"))
+    assert _scope(write_capture(tmp_path / "a", _blank(4), VIENNA, lower_modes=LOWER))["states"][
+        "lower mirror"] == "corrected"                    # Noll 7 at 1 nm is within the tolerance
+    assert _scope(write_capture(tmp_path / "b", _blank(4), VIENNA, lower_modes={6: -40.0}))["states"][
+        "lower mirror"] == "Z6 -40"
+
+
+def test_auto_takes_the_calibration_of_the_same_arms_and_mirrors_only(tmp_path):
+    """Before they were devices, a lower arm's calibration and an upper's, or one with the mirror flat
+    and one corrected, were all *auto*'s for any movie of this microscope."""
+    from smappy.calibration_list import Entry, matches
+    flat = _scope(write_capture(tmp_path / "flat", _blank(4), VIENNA, upper_open=False))
+    near = _scope(write_capture(tmp_path / "near", _blank(4), VIENNA, upper_open=False, lower_modes={7: 1.5}))
+    corrected = _scope(write_capture(tmp_path / "corrected", _blank(4), VIENNA, upper_open=False, lower_modes=LOWER))
+    both = _scope(write_capture(tmp_path / "both", _blank(4), VIENNA))
+    beads = Entry("flat_3dcal.h5", microscope=json.loads(json.dumps(flat)))      # as the list's file keeps it
+    assert matches(beads, flat, None, False) and matches(beads, near, None, False)
+    assert not matches(beads, corrected, None, False)
+    assert not matches(beads, both, None, False)
+
+
+def test_a_mirror_moved_or_swept_during_the_run_equals_no_setting(tmp_path):
+    from smappy.microscope_db import device_differences
+    folder = write_capture(tmp_path / "moved", _blank(6), VIENNA)
+    record = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))
+    # logged only at the run's end, after the snapshot at its start was taken
+    record["panel"]["at_end"] = {"dm_changes_during_run": [{"event": "sending", "first_affected_index": 3}]}
+    (folder / "metadata.json").write_text(json.dumps(record), encoding="utf-8")
+    moved = _scope(folder)
+    assert moved["states"]["lower mirror"] == "changed during the run"
+    assert moved["modes"]["lower mirror"]["nm"] is None
+    assert [d[0] for d in device_differences(moved, moved)] == ["lower mirror", "upper mirror"]
+    swept = _scope(write_capture(tmp_path / "swept", _blank(6), VIENNA, swept=True))
+    assert swept["states"]["lower mirror"] == "swept during the run"
+
+
+def _saved_spline(path):
+    from smappy.io.calibration import SplineCalibration, save_spline_calibration
+    n = 6
+    coeff = np.zeros((64, n, n, n), np.float32)
+    coeff[0] = 1.0 / n ** 2
+    save_spline_calibration(path, SplineCalibration(coeff=coeff, dz=50.0, z0=n / 2, x0=n / 2, em_on=False))
+    return path
+
+
+def test_a_saved_calibration_keeps_how_its_stacks_were_taken_and_a_fit_of_others_is_warned(tmp_path):
+    from smappy.calibrate.psf_run import keep_conditions
+    from smappy.io.calibration import recorded_microscope
     from smappy.plugins.fit import SplineFit
-    from smappy.plugins.fit_4pi import FourPiFit
     flat = write_capture(tmp_path / "lower001", _blank(4), VIENNA, upper_open=False)
-    corrected = write_capture(tmp_path / "lower_corrected001", _blank(4), VIENNA, upper_open=False,
-                              lower_modes={6: -46.8, 11: 11.2, 7: 1.0})
-    both = write_capture(tmp_path / "interference001", _blank(4), VIENNA, lower_modes={6: -46.8, 11: 11.2})
-    calibration = tmp_path / "flat_3dcal.h5"
-    h5py.File(calibration, "w").close()
-    assert fourpi_capture.keep_mirrors(calibration, [flat]) == {"lower": {}}
-    assert fourpi_capture.calibrated_mirrors(calibration) == {"lower": {}}
+    corrected = write_capture(tmp_path / "lower_corrected001", _blank(4), VIENNA, upper_open=False, lower_modes=LOWER)
+    camera = resolve_camera(open_stack(flat)).camera_metadata()
+    path = _saved_spline(tmp_path / "flat_3dcal.h5")
+    assert keep_conditions(path, [flat], camera) is None
+    assert recorded_microscope(path)["states"]["lower mirror"] == "flat"
     fit = SplineFit()
     s = fit.Settings()
-    s.model.calibration = str(calibration)
-    s.source.path = str(flat / "beads_642_00000_00000.ome.tif")
-    assert fit.mirror_problem(s) is None
+    s.model.calibration, s.source.path = str(path), str(flat)
+    assert fit.calibration_problems(s) == []
+    with pytest.warns(UserWarning) as said:
+        s.model.model(resolve_camera(open_stack(corrected)).camera_metadata())
+    assert any("lower mirror" in str(w.message) for w in said)
     s.source.path = str(corrected)
-    said = fit.mirror_problem(s)
-    assert "lower: flat in the calibration, set here" in said and "Noll 6 +0 -> -47 nm" in said
-    assert "Noll 7" not in said                       # within the tolerance: the same setting
-    assert "upper" not in said                        # shut in both
-    four = tmp_path / "both_4pi.h5"
-    h5py.File(four, "w").close()
-    kept = fourpi_capture.keep_mirrors(four, [both])
-    assert set(kept) == {"lower", "upper"} and kept["upper"] == {6: 16.1, 11: -32.1}
-    fit4 = FourPiFit()
-    s4 = fit4.Settings()
-    s4.model.calibration, s4.source.path = str(four), str(both)
-    assert fit4.mirror_problem(s4) is None
-    s4.source.path = str(flat)                         # its upper arm shut: only the lower is compared
-    assert "lower: set in the calibration, flat here" in fit4.mirror_problem(s4)
-    # stacks of different settings keep nothing: there is no one state to compare with
-    mixed = tmp_path / "mixed_3dcal.h5"
-    h5py.File(mixed, "w").close()
-    assert fourpi_capture.keep_mirrors(mixed, [flat, corrected]) is None
-    assert fourpi_capture.calibrated_mirrors(mixed) is None
+    problem, = SplineFit().calibration_problems(s)
+    assert "lower mirror: flat for the beads" in problem and "Z6 +0 -> -47 nm" in problem
+    assert "Z7" not in problem and "upper" not in problem        # within the tolerance; shut in both
+    # stacks taken with different settings: no one state to compare with, and it is said
+    mixed = _saved_spline(tmp_path / "mixed_3dcal.h5")
+    assert "lower mirror" in keep_conditions(mixed, [flat, corrected], camera)
+    kept = recorded_microscope(mixed)
+    assert kept["states"]["lower mirror"] is None and kept["states"]["arms"] == "lower"
 
 
-def test_a_mirror_change_logged_only_at_the_runs_end_counts_as_changed(tmp_path):
-    folder = write_capture(tmp_path / "beads001", _blank(6), VIENNA)
-    record = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))
-    assert "changed" not in fourpi_capture.mirrors(record)
-    record["panel"]["at_end"] = {"dm_changes_during_run": [{"event": "sending", "first_affected_index": 3}]}
-    assert fourpi_capture.mirrors(record)["changed"] is True
+def test_a_4pi_model_keeps_them_too_and_spline_4pi_compares(tmp_path):
+    from smappy.calibrate.psf_run import keep_conditions
+    from smappy.fourpi import load_fourpi_calibration, save_fourpi_calibration
+    from smappy.plugins.fit_4pi import FourPiFit
+    beads = write_capture(tmp_path / "beads", _blank(4), VIENNA, lower_modes=LOWER)
+    movie = write_capture(tmp_path / "movie", _blank(4), VIENNA)
+    path = tmp_path / "beads_4pi.h5"
+    save_fourpi_calibration(path, fourpi.model_calibration())
+    keep_conditions(path, [beads], resolve_camera(open_stack(beads)).camera_metadata())
+    assert load_fourpi_calibration(path).parameters["microscope"]["states"]["arms"] == "both"
+    fit = FourPiFit()
+    s = fit.Settings()
+    s.model.calibration, s.source.path = str(path), str(movie)
+    with pytest.warns(UserWarning, match="lower mirror"):
+        fit.model(s, resolve_camera(open_stack(movie)).camera_metadata())
+    assert "lower mirror" in fit.calibration_problems(s)[0]
+    assert "lower mirror" in fit.describe(None, s).notice.text

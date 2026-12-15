@@ -473,15 +473,17 @@ microscope sees each molecule through two objectives, in four phase images.
 a Hamamatsu DCIMG z stack with the four images on one chip, MATLAB
 quadrant files, or a folder written by the Vienna 4Pi's own software (an
 OME-TIFF per z step and a `metadata.json` beside them).  *channels* says where the images are: the
-file's own layout (the quadrant files', or the four rectangles the 4Pi
-software records), the microscope's from the microscope database, typed
+quadrant files' own layout, the microscope's from the microscope database
+(or, without one that fits, the rectangles the 4Pi software recorded), typed
 corners, or the 4Pi-SMS design.  The 4Pi software's folders also bring the
 camera, the microscope and the z step, so nothing has to be typed; a scan
 it took with one objective's shutter shut has no fringes and is calibrated
 in the *Single channel* mode instead, one image at a time (draw its
-rectangle as the *fit region*).  The calibration keeps the deformable mirrors'
-settings the scan was taken with, and the fitters warn when a movie was taken
-with others: the pupil learnt holds what the mirrors applied.  A scan may have phase steps of the deformable
+rectangle as the *fit region*).  The calibration keeps how the microscope was set for the scan -- the
+arms, the filter, the deformable mirrors -- and the fitters warn when a movie
+was taken otherwise: the pupil learnt holds what the mirrors applied.  Scans
+that differ in one of these are calibrated together, with a warning, and the
+calibration then leaves it unknown.  A scan may have phase steps of the deformable
 mirrors at every slice (*mirror steps*), or one phase per slice, as a scan
 that only moves the stage has.
 
@@ -1275,7 +1277,8 @@ colour on the microscope's layout too: the entry's (its transmitted arm), or
 the other half for a calibration with the dyes the other way round.  Choose
 the layout by hand for a microscope without an entry; only then is the
 *split position* shown.  On *auto*, 4Pi takes the layout quadrant files give
-themselves, else the microscope's.
+themselves, else the microscope's, else what the 4Pi software recorded; where
+the last two differ, the detection's line says so.
 
 ### x corners
 On the chip, as SMAP's 4Pi settings give them (`x4pi`).

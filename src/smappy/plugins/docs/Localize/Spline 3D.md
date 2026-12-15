@@ -486,7 +486,7 @@ Empty, it is *auto*, and the field says in grey which calibration that is.
 Every calibration *PSF calibration* saves is kept in a list, as a link to
 its file, with the microscope its beads were taken on: the entry and its
 setup version, the state of each device the PSF depends on (the 3D lens,
-the filters), the camera and EM gain on or off.  *auto* takes one that
+the filters, a 4Pi's open arms and its deformable mirrors), the camera and EM gain on or off.  *auto* takes one that
 matches the data on all of these -- the one taken nearest in time to the
 data -- and calibrations saved in the data's folder or the folder above it
 are found too, without being listed.  A calibration that matches none of
@@ -502,10 +502,12 @@ else to find.  A file fitted before calibrations were kept in it stands for
 the calibration it recorded, which is refused, naming it, if it has been
 moved or deleted since.
 
-On a microscope with deformable mirrors that records their settings (the
-Vienna 4Pi's software), a calibration keeps the settings its beads were
-taken with, and the form and the fitted file's warnings say when the data
-were taken with others: the calibrated PSF holds what the mirrors applied.
+A calibration keeps how the microscope was set for its beads, and the form
+and the fitted file's warnings say when the data were taken otherwise: the 3D
+lens, the filter, and on a microscope with deformable mirrors (the Vienna
+4Pi) each mirror, mode by mode.  The calibrated PSF holds what the mirrors
+applied, so two settings count as the same only while every mode agrees
+within the device's *tolerance* in the microscope's entry.
 
 The menu's last line, *M2's pupil, 3DA: on · far red*, is the microscope's
 pupil (above, "Without a bead calibration"): the field then reads

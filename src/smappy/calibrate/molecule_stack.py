@@ -234,10 +234,14 @@ def frame_z_um(path) -> Optional[np.ndarray]:
                     return None
         return None
 
+    from ..io.fourpi_capture import is_capture, open_capture
+
     p = Path(path)
     out = []
     try:
-        if p.is_dir() and (p / "NDTiff.index").exists():
+        if is_capture(p):                        # its planes are in the record beside the files
+            out = [z_of(md) for md in open_capture(p).planes]
+        elif p.is_dir() and (p / "NDTiff.index").exists():
             from ..io.ndtiff import open_ndtiff
             index = open_ndtiff(p).index
             for i in range(len(index.axes)):

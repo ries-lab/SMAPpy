@@ -2,7 +2,7 @@
 title: Microscope manager
 summary: Keeps your microscopes -- which devices they have, what each state of a device is called, and what follows from it (the pixel from the 3D lens, the emission from the filter, the NA) -- so that every file is read with the optics it was taken with, without typing them.
 widget: smappy.gui.microscope_editor.MicroscopeManager
-covers: [smappy.microscope_db.Device.state, smappy.microscope_db.Follows.resolve, smappy.microscope_db.Microscope.resolve, smappy.microscope_db.Microscope.as_of, smappy.microscope_db.save_microscope, smappy.microscope_db.one_line, smappy.io.emu.draft, smappy.io.emu.update, smappy.io.tiff.with_microscope, smappy.calibrate.pupil.OpticsSettings.resolved, smappy.io.calibration.microscope_differences, smappy.gui.microscope_editor.MicroscopeManager, smappy.gui.microscope_view.FoundMicroscope, smappy.gui.microscope_editor.draw_channels, smappy.gui.microscope_editor.draw_pupil, smappy.gui.microscope_editor.unnamed_filters, smappy.microscope_db.Microscope.arrangement, smappy.microscope_db.Microscope.split_layout, smappy.microscope_db.Microscope.pupil_for, smappy.microscope_db.keep_pupil]
+covers: [smappy.microscope_db.Device.state, smappy.microscope_db.Follows.resolve, smappy.microscope_db.Microscope.resolve, smappy.microscope_db.Microscope.as_of, smappy.microscope_db.save_microscope, smappy.microscope_db.one_line, smappy.microscope_db.modes_of, smappy.microscope_db.device_differences, smappy.io.emu.draft, smappy.io.emu.update, smappy.io.tiff.with_microscope, smappy.calibrate.pupil.OpticsSettings.resolved, smappy.io.calibration.microscope_differences, smappy.gui.microscope_editor.MicroscopeManager, smappy.gui.microscope_view.FoundMicroscope, smappy.gui.microscope_editor.draw_channels, smappy.gui.microscope_editor.draw_pupil, smappy.gui.microscope_editor.unnamed_filters, smappy.microscope_db.Microscope.arrangement, smappy.microscope_db.Microscope.split_layout, smappy.microscope_db.Microscope.pupil_for, smappy.microscope_db.keep_pupil]
 ---
 
 ## What it does
@@ -58,6 +58,20 @@ takes the nearest state, so a servo re-trimmed by a few hundred counts still
 reads as the state it was sent to.  A filter's wavelength is read from its
 name: *676/37* is 676 nm.
 
+**Devices set by many numbers.**  A deformable mirror shapes the wavefront with
+a set of Zernike modes, not one position.  It is read as *modes*: the file says
+`Z6 -46.8 Z11 +11.2` (the mode's Noll number and nm RMS) or `flat`.  Two
+settings are the same while every mode agrees within the *tolerance*.  A
+setting can be named like any state (*corrected*); one without a name is shown
+by its largest modes.  A mirror that moved while the file was taken equals no
+setting.
+
+**Each microscope has its own devices.**  An entry lists what its instrument
+has and nothing else: M2 a 3D lens and two filter sliders, the *4Pi Vienna* two
+arms, two deformable mirrors and a filter wheel.  What changes the PSF is what a
+parameter or a channel follows, and every mirror; a calibration is compared with
+the data in those.  The other devices, such as the lasers, are only read.
+
 **EMU.**  An EMU (ht-SMLM) configuration knows which Micro-Manager property
 each button drives and what its states are called.  *Import EMU
 configuration...* turns each button into a device under its name, its states
@@ -111,9 +125,10 @@ the *parameters*, which are still read when the table leaves them empty.
 
 ### devices
 One row per device: its name; the Micro-Manager tags it is read from (an
-older name after `|`, for files from before a rename); *exact*, *nearest* or
-*value* (a continuous position kept as it is); a *tolerance* beyond which a
-number is no state at all; the states as `name: reading; ...`; the EMU button
+older name after `|`, for files from before a rename); *exact*, *nearest*,
+*modes* or *value* (a continuous position kept as it is); a *tolerance* beyond which a
+number is no state at all; *modes* for a deformable mirror, whose
+*tolerance* is in nm per mode (2 when empty); the states as `name: reading; ...`; the EMU button
 it came from.  When two states share one reading, the first listed wins.
 
 ### parameters

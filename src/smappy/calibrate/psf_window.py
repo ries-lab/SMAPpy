@@ -1707,16 +1707,17 @@ class PSFCalibrationWindow(QMainWindow):
 
     def _keep_run(self) -> None:
         """The run shown kept in its saved file (`saved_run.write`): pages, table, settings and where its
-        stacks are, for *Open calibration...*; and the mirrors its stacks were taken with
-        (`fourpi_capture.keep_mirrors`), for any method.  Never a failure of the calibration: said, and the file stays
-        one the fitters read."""
+        stacks are, for *Open calibration...*; and how the microscope was set for them
+        (`psf_run.keep_conditions`), for any method.  Never a failure of the calibration: said, and the
+        file stays one the fitters read."""
         from . import saved_run
-        from ..io.fourpi_capture import keep_mirrors
+        from .psf_run import keep_conditions
         run = self.run_result
         if run is None or run.saved is None:
             return
-        # the beads' deformable mirrors, for a fit to tell a movie taken with others
-        keep_mirrors(run.saved, run.extra.get("paths", self.paths))
+        said = keep_conditions(run.saved, run.extra.get("paths", self.paths), getattr(self, "optics_camera", None))
+        if said and said not in (run.extra.get("warning") or ""):
+            run.extra["warning"] = "  ".join(w for w in (run.extra.get("warning"), said) if w)
         try:
             saved_run.write(self.method, run, run.extra.get("paths", self.paths))
         except Exception as error:

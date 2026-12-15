@@ -40,10 +40,11 @@ It reads Hamamatsu DCIMG files, which hold the four channels side by side on
 one frame, MATLAB files of `qd1` to `qd4`, the channels already cut, and the
 folders the Vienna 4Pi's software writes -- an OME-TIFF per recording, with a
 `metadata.json` that gives the channels' rectangles, the camera and the
-microscope.  Such a file also records the deformable mirrors' settings: when
-the model was calibrated from beads taken with other settings, the form and
-the fitted file's warnings say so, mode by mode, since the model's pupils
-hold what the mirrors applied.
+microscope.  Such a file also records the instrument's setup: when the model
+was calibrated from beads taken with other arms open, another filter or the
+deformable mirrors set differently, the form and the fitted file's warnings
+say so, a mirror mode by mode, since the model's pupils hold what the
+mirrors applied.
 A DCIMG can be fitted *live*, while the camera is still writing it.  The
 frames are counted by their own records (each frame's footer, written after
 its pixels, holds its number), not by the file's header, which says how
@@ -309,7 +310,13 @@ put the channels side by side.  Otherwise it takes the microscope's: in its
 entry of the microscope database, each channel can have a `region`
 (`[x, y, width, height]` on the chip, or one per camera) and a `mirror`
 (`"x"`, `"y"` or `"xy"`).  Set it there once and every acquisition finds
-it, whatever its camera ROI.  The shipped entry *4Pi-SMS example*, with its
+it, whatever its camera ROI.  The Vienna 4Pi's software records the
+channels with each run as well, a copy of its own configuration.  The
+microscope's entry goes before that record, so a mirroring or an order
+corrected in the [Microscope manager](plugin:Panels/Microscope manager)
+holds for every file, and the form and the run say where the two differ.  The
+record is used where the entry has no channels or they do not fit the
+frames, or when *as the file lays them out* is chosen.  The shipped entry *4Pi-SMS example*, with its
 camera, is one: the layout of the 4Pi-SMS consortium's example data.  To try a layout first, type the corners, on
 the chip: SMAP's 4Pi settings file gives them as `x4pi`, `y4pi`,
 `width4pi`, `height4pi` and `mirror4pi`.  *4Pi-SMS* is the Bewersdorf-lab

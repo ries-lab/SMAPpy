@@ -206,10 +206,8 @@ def matches(entry: Entry, scope: Optional[Dict[str, Any]], em_on: Optional[bool]
         return False
     if beads.get("camera") and scope.get("camera") and beads["camera"] != scope["camera"]:
         return False
-    before, now = beads.get("states") or {}, scope.get("states") or {}
-    followed = set(beads.get("followed") or []) | set(scope.get("followed") or [])
-    return all(before.get(d) == now.get(d) for d in followed
-               if before.get(d) is not None or now.get(d) is not None)
+    from .microscope_db import device_differences
+    return not device_differences(beads, scope)
 
 
 def find(scope: Optional[Dict[str, Any]], em_on: Optional[bool], dual: bool, data=None,
@@ -257,11 +255,10 @@ def differences(beads: Optional[Dict[str, Any]], data: Optional[Dict[str, Any]])
                    f"{data.get('version')} for the data")
     if beads.get("camera") and data.get("camera") and beads["camera"] != data["camera"]:
         out.append(f"another camera: {beads['camera']} for the beads, {data['camera']} for the data")
-    before, now = beads.get("states") or {}, data.get("states") or {}
-    for device in sorted(set(beads.get("followed") or []) | set(data.get("followed") or [])):
-        a, b = before.get(device), now.get(device)
-        if a is not None and b is not None and a != b:
-            out.append(f"{device} {a} for the beads, {b} for the data")
+    from .microscope_db import device_differences
+    for device, a, b, detail in device_differences(beads, data):
+        if a is not None and b is not None:
+            out.append(f"{device} {a} for the beads, {b} for the data" + (f" ({detail})" if detail else ""))
     first = lambda s: ((s.get("channels") or [{}])[0] or {})          # noqa: E731 -- single channel: the first
     ca, cb = first(beads), first(data)
     wa, wb = ca.get("wavelength_nm"), cb.get("wavelength_nm")

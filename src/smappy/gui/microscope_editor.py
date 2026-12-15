@@ -6,7 +6,7 @@ file with: the tags that recognise the microscope, its devices and their named s
 parameters that follow them, the arms of a split and the cameras it has had
 (`docs/microscope-database.md`).  Here each part is a table, and what does not fit a cell
 is typed the way the camera editor types a map: ``on: 28000; off: 4000``, a pixel as
-``127 116``.
+``127 116``, a mirror's setting as ``corrected: Z6 -46.8 Z11 +11.2``.
 
 An entry starts from an EMU configuration (*Import EMU configuration...*, `io.emu`), from
 scratch, or from a shipped one; *Check with a file...* shows, as it is edited, what the
@@ -270,7 +270,8 @@ TABS = (
      "band (676/37) needs no row"),
     ("devices", ["name", "tags", "read", "tolerance", "states", "EMU control"],
      "each device: the Micro-Manager tags it is read from (an older name after a ' | '), how "
-     "(exact, nearest, value), and its states as 'name: reading; ...'"),
+     "(exact, nearest, value; modes for a deformable mirror, 'Z6 -46.8 Z11 +11.2'), and its states "
+     "as 'name: reading; ...'"),
     ("parameters", ["parameter", "follows", "value"],
      "n_coverslip, coverslip_design_um, wavelength_nm, pixel_nm, modality, astigmatism_nm ...: a "
      "value, or a device it follows "

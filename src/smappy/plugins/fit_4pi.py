@@ -192,7 +192,7 @@ def layout_of(settings: FourPiFitSettings, base=None, calibration=None, camera=N
     The geometry: the file's own (quadrant files), the microscope's
     (`microscope_db.Microscope.channel_layout`), typed, or 4Pi-SMS -- the
     last three on the chip, put on the camera ROI's frames -- and on *auto*
-    without either of the first two, the model's (`model_geometry`).  The
+    without either of the first two or a record of the run's, the model's (`model_geometry`).  The
     maps: the model's, the beads', a registration file's, or none.
     """
     from ..channels import fourpi_layout, load_registration
@@ -201,10 +201,12 @@ def layout_of(settings: FourPiFitSettings, base=None, calibration=None, camera=N
     own = getattr(base, "layout", None)
     roi = camera.roi_offset if camera is not None else (0, 0)
     entry = microscope_layout(resolution) if part.choice(own) == "microscope" else None
+    recorded = getattr(base, "recorded_layout", None)
     geometry = model_geometry(calibration, base) if entry is None and part.layout == "auto" and own is None \
-        else None
+        and recorded is None else None
     # the model's rectangles are on its scans' frames, as this file's are: not moved by a camera ROI
-    layout = geometry if geometry is not None else fourpi_layout(part, own, roi, entry)
+    layout = geometry if geometry is not None else fourpi_layout(part, own, roi, entry, recorded,
+                                                                              getattr(base, "shape", None))
     maps = None
     if registration.source == "beads":
         maps = registration_from_beads(registration.beads, layout)
@@ -325,9 +327,13 @@ class FourPiFit(_FitPlugin):
         return cal
 
     def model(self, settings, camera: CameraMetadata):
+        from ..io.calibration import warn_on_microscope_mismatch
         from ..psf import Global4PiPSF
         xy = bool(settings.model.link_xy)
-        return Global4PiPSF(self._calibration(settings),
+        calibration = self._calibration(settings)
+        if camera is not None:
+            warn_on_microscope_mismatch(calibration, camera.microscope)
+        return Global4PiPSF(calibration,
                             shared=(xy, xy, True, False, True, True),
                             n_starts=int(settings.model.starts),
                             phase_starts=int(settings.model.phase_starts))
@@ -344,6 +350,20 @@ class FourPiFit(_FitPlugin):
         resolution = self.resolution(settings)
         camera = resolution.camera_metadata() if resolution is not None else None
         return layout_of(settings, base, calibration, camera, resolution)
+
+    def setup_problems(self, settings) -> list:
+        """Also where the microscope's entry and the run's record disagree about the channels."""
+        from ..channels import layout_difference
+        from .fit import _open
+        out = super().setup_problems(settings)
+        resolution = self.resolution(settings) if settings.source.path else None
+        if resolution is not None:
+            base = _open(settings.source, watch=False)
+            said = layout_difference(settings.channels, getattr(base, "recorded_layout", None),
+                                     resolution.camera_metadata().roi_offset, microscope_layout(resolution),
+                                     base.shape)
+            out += [said] if said else []
+        return out
 
     def open_source(self, settings, watch: bool = False, stop_event=None):
         """The acquisition read as channels (`channels.ChannelSource`): from

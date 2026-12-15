@@ -13,12 +13,20 @@ What this module adds, all of it read from ``metadata.json``:
   when the stage scans z, its cycle -- each cycle of a z scan is a stack of its own, as a 4Pi bead
   scan's repeats are -- its files in step order.  The file names say the same, but the record says
   it without parsing them, and `io.tiff._series_files` asks here first.
-* **The tags** (`CaptureSource.summary`): the record flattened to ``fourpi.<path>`` keys, so the
-  microscope database can recognise the instrument by its devices, and the few that Micro-Manager's
-  own names stand for -- the camera's ``CameraID``, ``PixelSizeUm``, ``ROI``, the exposure and the z
-  step -- so the camera database and the bead stacks read them as they read any Micro-Manager file.
-* **The channels** (`CaptureSource.layout`): the four quadrants, mirrored as the record says, so the
-  4Pi mode and Spline 4Pi read the chip on *auto* without typed corners.
+* **The tags** (`CaptureSource.summary`): the record flattened to ``fourpi.<path>`` keys, and what the
+  databases read under names of their own.  Micro-Manager's for what it has a name for -- the camera's
+  ``CameraID``, ``PixelSizeUm``, ``ROI``, the exposure, the z step, ``StartTime`` -- so the camera database,
+  the setup's versions and the bead stacks read them as they read any file; and `recording_tags` for what
+  differs between the recordings of one run -- the laser, its filter, the arms that were open, each
+  arm's deformable mirror -- which the microscope's entry makes its devices.  **What they mean is the
+  entry's, not this module's**: which of them shape the PSF, what the states are called, how close two
+  mirror settings have to be.
+* **The planes** (`CaptureSource.planes`): what each frame's Micro-Manager metadata would say, the stage's
+  z target and its read-back, for the bead stacks, the coverslip sweeps and the frame tags alike.
+* **The channels** (`CaptureSource.recorded_layout`): the four quadrants, mirrored as the record says.  It
+  is the instrument's configuration copied into the run, not a property of the file, and the software
+  marks its flips and order unconfirmed: the microscope's entry, where a correction is made, goes
+  first (`channels.fourpi_layout`), and a difference is said.
 * **Whether the arms interfered** (`interferes`): both 4Pi shutters open.  With one shutter shut the
   four images are one objective's, with no fringes, and the stack is a single-channel bead stack
   (each quadrant on its own), not a 4Pi scan.
@@ -129,11 +137,76 @@ def _flatten(value, key: str, out: Dict[str, object]) -> None:
         out[key] = list(value)
 
 
-def tags(rec: dict) -> Dict[str, object]:
-    """The record as tags: ``fourpi.<path>`` for each scalar of it, and Micro-Manager's names for what
-    the camera and the bead stacks read (module docstring)."""
+def arms_open(rec: dict) -> Optional[Dict[str, bool]]:
+    """``{"lower": True, "upper": False}``: each 4Pi arm's shutter as commanded at the start; None where
+    the record names none."""
+    shutters = ((rec.get("devices") or {}).get("shutters") or {}).get("commanded_at_start") or {}
+    arms = {k.lower().rsplit("_", 1)[-1]: bool(v) for k, v in shutters.items() if "4pi" in k.lower()}
+    return arms or None
+
+
+def recording_tags(rec: dict, recording: dict) -> Dict[str, object]:
+    """The tags of one acquisition of a run, which the record has per recording or leaves to be put together:
+
+    * ``fourpi.recording.laser`` and ``.filter``: its own laser's and the filter the wheel was moved to
+      for it.  A run with 560 and 642 nm has a filter for each, and the wheel's position at the start is
+      neither's.
+    * ``fourpi.recording.arms``: ``both``, ``lower``, ``upper`` or ``none``.
+    * ``fourpi.recording.aotf_percent``: its laser's transmission.
+    * ``fourpi.mirror.<arm>``: that arm's deformable mirror (`microscope_db.modes_text`), absent where the
+      arm was shut -- its light never reached the camera.  A mirror moved during the run, or swept from
+      recording to recording (``dm_point``), was not where the record of the start has it, and says so in
+      words, which compare equal to no setting."""
+    from ..microscope_db import modes_text
+    out: Dict[str, object] = {}
+    devices = rec.get("devices") or {}
+    laser = recording.get("laser")
+    if laser is not None:
+        out[PREFIX + "recording.laser"] = laser
+    own = (devices.get("lasers") or {}).get(str(laser)) or {}
+    name = own.get("filter_name") or (devices.get("filter_wheel") or {}).get("filter_at_start")
+    if name:
+        out[PREFIX + "recording.filter"] = name
+    percent = (own.get("aotf") or {}).get("transmission_percent")
+    if percent is not None:
+        out[PREFIX + "recording.aotf_percent"] = percent
+    arms = arms_open(rec)
+    if arms:
+        lit = sorted(a for a, is_open in arms.items() if is_open)
+        out[PREFIX + "recording.arms"] = "both" if len(lit) > 1 else lit[0] if lit else "none"
+    panel = rec.get("panel") or {}
+    # both snapshots carry the log, and only the one taken at the end can hold a change made during the run
+    moved = any((panel.get(when) or {}).get("dm_changes_during_run") for when in ("at_start", "at_end"))
+    for arm, mirror in (((panel.get("at_start") or {}).get("dm") or {}).get("mirrors") or {}).items():
+        if arms and not arms.get(arm.lower(), True):
+            continue
+        kind = str((mirror or {}).get("state") or "unknown")
+        if recording.get("dm_point") is not None:
+            said = "swept during the run"
+        elif moved:
+            said = "changed during the run"
+        elif kind.lower() == "flat":
+            said = "flat"
+        elif kind.lower() == "modes":
+            said = modes_text({int(j): float(v) for j, v in ((mirror or {}).get("modes_nm") or {}).items()})
+        else:
+            said = kind
+        out[f"{PREFIX}mirror.{arm.lower()}"] = said
+    return out
+
+
+def tags(rec: dict, recording: Optional[dict] = None) -> Dict[str, object]:
+    """The record as tags: ``fourpi.<path>`` for each scalar of it, `recording_tags` of ``recording`` (the
+    run's first if not given), and Micro-Manager's names for what the camera, the setup's version and
+    the bead stacks read (module docstring)."""
     out: Dict[str, object] = {}
     _flatten(rec, PREFIX, out)
+    if recording is None:
+        recording = next(iter(_recordings(rec)), {})
+    out.update(recording_tags(rec, recording))
+    started = (rec.get("run") or {}).get("start_local") or (rec.get("run") or {}).get("date")
+    if started:
+        out["StartTime"] = str(started)
     camera = (rec.get("devices") or {}).get("camera") or {}
     device = str(camera.get("label") or "Camera")
     acquisition = rec.get("acquisition") or {}
@@ -173,12 +246,15 @@ def z_step_um(rec: dict) -> Optional[float]:
 
 def plane_metadata(files) -> List[dict]:
     """Per file, what Micro-Manager's per-image metadata would say of its plane: the stage's z target
-    (``ZPositionUm``) and the plane's index in the scan (``SliceIndex``), where the record has them."""
+    (``ZPositionUm``) and read-back (``ZReadBackUm``) and the plane's index in the scan (``SliceIndex``),
+    where the record has them."""
     out = []
     for r in recordings_of(files):
         md = {}
         if r.get("z_target_um") is not None:
             md["ZPositionUm"] = float(r["z_target_um"])
+        if r.get("z_actual_um") is not None:
+            md["ZReadBackUm"] = float(r["z_actual_um"])
         if r.get("step") is not None:
             md["SliceIndex"] = int(r["step"])
         out.append(md)
@@ -188,145 +264,8 @@ def plane_metadata(files) -> List[dict]:
 def interferes(rec: dict) -> Optional[bool]:
     """Whether both 4Pi arms reached the camera: each 4Pi shutter commanded open at the start.  None
     where the record names no 4Pi shutters."""
-    shutters = ((rec.get("devices") or {}).get("shutters") or {}).get("commanded_at_start") or {}
-    arms = {k: v for k, v in shutters.items() if "4pi" in k.lower()}
-    if len(arms) < 2:
-        return None
-    return all(bool(v) for v in arms.values())
-
-
-#: a mode differing by less than this between a calibration's mirrors and a movie's is the same setting
-MIRROR_TOLERANCE_NM = 2.0
-
-
-def mirrors(rec: dict) -> Optional[dict]:
-    """The deformable mirrors in the light path at the start of the run: ``{arm: {Noll: nm RMS}}`` for
-    each arm whose 4Pi shutter was open ({} a flat mirror; an arm whose state is neither *Flat* nor
-    *Modes* as ``{"state": ...}``), and ``"changed": True`` where the run logged a change of them.  None
-    where the record says nothing of mirrors.
-
-    A pupil learnt from beads holds whatever the mirrors applied, so it is the PSF of a sample imaged
-    with the same settings only: on 2026-12-14 the lower arm's learnt astigmatism was -50 nm with the
-    mirror flat and -1 nm with it correcting (docs/4pi.md §35).  A closed arm's mirror plays no part."""
-    dm = ((rec.get("panel") or {}).get("at_start") or {}).get("dm") or {}
-    state = dm.get("mirrors") or {}
-    if not state:
-        return None
-    shutters = ((rec.get("devices") or {}).get("shutters") or {}).get("commanded_at_start") or {}
-    shutters = {k.lower(): bool(v) for k, v in shutters.items() if "4pi" in k.lower()}
-    out: dict = {}
-    for arm, m in sorted(state.items()):
-        named = [open_ for name, open_ in shutters.items() if arm.lower() in name]
-        if named and not any(named):
-            continue                                 # its arm shut: its light never reached the camera
-        kind = str((m or {}).get("state") or "")
-        if kind.lower() == "flat":
-            out[arm] = {}
-        elif kind.lower() == "modes":
-            out[arm] = {int(j): float(v) for j, v in ((m or {}).get("modes_nm") or {}).items()}
-        else:
-            out[arm] = {"state": kind or "unknown"}
-    # Both snapshots carry the log, and only the one taken at the end can hold a change made during the run.
-    panel = rec.get("panel") or {}
-    if any((panel.get(when) or {}).get("dm_changes_during_run") for when in ("at_start", "at_end")):
-        out["changed"] = True
-    return out
-
-
-def _mirror_text(modes: dict) -> str:
-    if "state" in modes:
-        return str(modes["state"])
-    return "flat" if not any(abs(v) >= MIRROR_TOLERANCE_NM for v in modes.values()) else "set"
-
-
-def mirror_differences(calibrated: dict, imaged: dict, tolerance_nm: float = MIRROR_TOLERANCE_NM) -> List[str]:
-    """What differs between the mirrors a calibration was taken with and a movie's (`mirrors`), an arm
-    a line: the arms both had open only (a single-channel calibration of one arm fits that arm's
-    light).  Modes are compared in nm RMS, a missing one 0; the largest few are named."""
-    lines = []
-    for arm in sorted(set(calibrated) & set(imaged) - {"changed"}):
-        a, b = calibrated[arm], imaged[arm]
-        if "state" in a or "state" in b:
-            if a != b:
-                lines.append(f"{arm}: {_mirror_text(a)} in the calibration, {_mirror_text(b)} here")
-            continue
-        diff = {j: b.get(j, 0.0) - a.get(j, 0.0) for j in set(a) | set(b)}
-        big = sorted((j for j in diff if abs(diff[j]) >= tolerance_nm), key=lambda j: -abs(diff[j]))
-        if big:
-            named = ", ".join(f"Noll {j} {a.get(j, 0.0):+.0f} -> {b.get(j, 0.0):+.0f} nm" for j in big[:3])
-            more = f" and {len(big) - 3} more" if len(big) > 3 else ""
-            lines.append(f"{arm}: {_mirror_text(a)} in the calibration, {_mirror_text(b)} here ({named}{more})")
-    for name, m in (("the calibration", calibrated), ("this movie", imaged)):
-        if m.get("changed"):
-            lines.append(f"the mirrors changed during {name}'s acquisition")
-    return lines
-
-
-#: the calibration file's root attribute holding its beads' mirrors (`keep_mirrors`), as JSON
-MIRRORS_ATTRIBUTE = "acquisition_mirrors"
-
-
-def _as_json(m: dict) -> dict:
-    return {arm: ({str(j): v for j, v in modes.items()} if isinstance(modes, dict) else modes)
-            for arm, modes in m.items()}
-
-
-def _from_json(m: dict) -> dict:
-    return {arm: ({(j if j == "state" else int(j)): v for j, v in modes.items()} if isinstance(modes, dict)
-                  else modes) for arm, modes in m.items()}
-
-
-def keep_mirrors(calibration, stacks) -> Optional[dict]:
-    """Write into the calibration at ``calibration`` (an HDF5 file) the mirrors its bead ``stacks`` were
-    taken with (`mirrors`), so a fit can tell a movie taken with others (`calibrated_mirrors`).  Several
-    stacks taken with different settings keep nothing: there is no one state to compare with.  Never a
-    failure of the calibration: a file that cannot take it is left as it is."""
-    found = []
-    for path in stacks:
-        rec = record(path)
-        if rec is None:
-            return None                              # a stack of another software's: nothing known
-        found.append(mirrors(rec))
-    if not found or any(m is None or m != found[0] for m in found):
-        return None
-    try:
-        import h5py
-        with h5py.File(calibration, "a") as f:
-            f.attrs[MIRRORS_ATTRIBUTE] = json.dumps(_as_json(found[0]))
-    except Exception as error:                       # a .mat, a read-only file: the fit cannot check
-        print(f"the mirrors could not be kept in {Path(calibration).name}: {error}")
-        return None
-    return found[0]
-
-
-def calibrated_mirrors(calibration) -> Optional[dict]:
-    """The mirrors a calibration's beads were taken with, as `keep_mirrors` wrote them; None for any
-    other file."""
-    try:
-        import h5py
-        with h5py.File(calibration, "r") as f:
-            text = f.attrs.get(MIRRORS_ATTRIBUTE)
-    except Exception:
-        return None
-    if text is None:
-        return None
-    return _from_json(json.loads(text if isinstance(text, str) else text.decode()))
-
-
-def mirror_problem(calibrated: Optional[dict], movie) -> Optional[str]:
-    """A line to warn with where the mirrors a calibration was taken with (`mirrors`, as kept in its
-    file) differ from those of ``movie``, a scan or movie of this software's; None where they agree
-    or either is not known."""
-    rec = record(movie) if movie else None
-    imaged = mirrors(rec) if rec is not None else None
-    if not calibrated or imaged is None:
-        return None
-    lines = mirror_differences(calibrated, imaged)
-    if not lines:
-        return None
-    return ("the deformable mirrors differ between the calibration's beads and this movie -- "
-            + "; ".join(lines) + ": the PSF is not the one calibrated, so z and the photons may be off; "
-            "calibrate with beads taken with the mirrors as they are here")
+    arms = arms_open(rec)
+    return None if arms is None or len(arms) < 2 else all(arms.values())
 
 
 def layout(rec: dict):
@@ -352,22 +291,30 @@ def open_capture(path) -> "CaptureSource":
     with tifffile.TiffFile(files[0]) as tf:
         page = tf.pages[0]
         shape, dtype = tuple(page.shape), page.dtype
+    recordings = recordings_of(files)
     per_file = int((rec.get("acquisition") or {}).get("frames_per_recording") or 1)
-    written = [int(r.get("frames_written") or per_file) for r in recordings_of(files)]
-    return CaptureSource(files=files, shape=shape, dtype=dtype, n_frames=int(sum(written)),
-                         n_frames_declared=None, mm_metadata={}, summary=tags(rec),
-                         layout=layout(rec), interference=interferes(rec),
-                         stage_z_um=[r.get("z_actual_um") for r in recordings_of(files)])
-
+    written = [int(r.get("frames_written") or per_file) for r in recordings]
+    n = int(sum(written))
+    summary = tags(rec, recordings[0])
+    # a z stack or a movie, in the words Micro-Manager's summary has for it (`calibrate.input.acquisition_kind`)
+    z_scan = bool((rec.get("z") or {}).get("active"))
+    summary.update(Slices=len(files) if z_scan else 1, Frames=1 if z_scan else n)
+    return CaptureSource(files=files, shape=shape, dtype=dtype, n_frames=n,
+                         n_frames_declared=None, mm_metadata={}, summary=summary,
+                         recorded_layout=layout(rec), interference=interferes(rec),
+                         planes=[md for md, k in zip(plane_metadata(files), written) for _ in range(k)])
 
 
 @dataclass
 class CaptureSource(ImageSource):
     """An acquisition of the 4Pi software's: an OME series whose metadata is its ``metadata.json``."""
 
-    #: the four channels on the frames as written (`layout`), the file's own layout for the 4Pi readers
-    layout: object = None
+    #: the four channels on the frames as written (`layout`), as the run's record has them
+    recorded_layout: object = None
     #: both arms open (`interferes`); None where the record does not say
     interference: Optional[bool] = None
-    #: each file's read-back stage z, µm (None where not recorded)
-    stage_z_um: list = field(default_factory=list)
+    #: per frame, its plane's metadata (`plane_metadata`)
+    planes: list = field(default_factory=list)
+
+    def frame_metadata(self, page, index: int) -> Optional[dict]:
+        return self.planes[index] if index < len(self.planes) else None

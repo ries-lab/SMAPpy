@@ -989,13 +989,24 @@ class _FourPi:
                if settings.registration.source == "scans" else
                "the channels registered " + dict(SCAN_REGISTRATIONS)[settings.registration.source])
         outliers = brightness_outliers(beads, settings.brightness_range)
-        found = {"beads": beads, "layout": layout, "registration": registration, "outliers": outliers}
+        found = {"beads": beads, "layout": layout, "registration": registration, "outliers": outliers,
+                 "channels": self._layout_warning(paths, settings, camera)}
         text = (f"{E} beads in {C} channels, {J} slices x {M} phase step{'s' if M > 1 else ''}"
                 + (f" ({len(outliers)} marked out by brightness)" if outliers else "")
-                + f"; {how}")
+                + f"; {how}" + (f".  {found['channels']}" if found["channels"] else ""))
         detected = Detected(found, text, [(r["stack"], r["x_px"], r["y_px"], i) for i, r in enumerate(beads.records)])
         detected.seconds = self.seconds(detected, self.detected_marks(detected))
         return detected
+
+    @staticmethod
+    def _layout_warning(paths, settings, camera) -> Optional[str]:
+        """Where the microscope's entry and the scan's own record disagree about the channels
+        (`fourpi_beads.layout_warning`)."""
+        from ..io.tiff import open_stack
+        from .fourpi_beads import layout_warning
+        from .input import discover_acquisitions
+        first = next(iter(discover_acquisitions([paths[0]])), paths[0])
+        return layout_warning(settings, open_stack(first), camera)
 
     def seconds(self, detected: Detected, marks: dict) -> Optional[float]:
         """About how long learning the beads not marked out takes (`SECONDS_PER_FRAME`)."""
@@ -1028,6 +1039,8 @@ class _FourPi:
         if run.result.get("fit") is not None:
             tell({"message": "checking the model's fringe period against the beads'", "fraction": 0.93})
             self.check_period(run)
+        elif run.result["found"].get("channels"):
+            run.extra["warning"] = run.result["found"]["channels"]
         cal = run.result.get("calibration")
         if cal is None:
             return run
@@ -1043,7 +1056,8 @@ class _FourPi:
         from .fourpi_beads import beads_period_nm, period_mismatch
         warnings = [period_mismatch(self._calibration(run).period_nm, beads_period_nm(run.result["found"]["beads"]),
                                     run.result.get("wavelength_nm")),
-                    run.result.get("coverage")]           # the learning beads' span (`coverage_warning`)
+                    run.result.get("coverage"),           # the learning beads' span (`coverage_warning`)
+                    run.result["found"].get("channels")]  # the entry's channels against the record's
         run.extra["warning"] = "  ".join(w for w in warnings if w) or None
         return run.extra["warning"]
 

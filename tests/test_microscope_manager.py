@@ -528,3 +528,20 @@ def test_the_fitters_channels_part_is_one_line_on_the_microscope_and_its_fields_
     state = plugin.describe(None, settings)
     assert state.titles["channels"] == "two channels, up-down, main lower"
     assert state.shown["channels.main_channel"] and state.shown["channels.split_position"]
+
+
+def test_a_mirrors_settings_survive_the_tables():
+    """The 4Pi's entry shown and read back is the same entry, its mirrors' *modes* and a named
+    correction included."""
+    from smappy.gui.microscope_editor import MicroscopeManager
+    from smappy.microscope_db import Microscope, database
+    raw = database().get("4Pi Vienna").to_dict()
+    raw["devices"]["lower mirror"]["states"]["corrected"] = "Z6 -46.8 Z11 +11.2"
+    window = MicroscopeManager()
+    try:
+        window.show_entry(Microscope.from_dict(raw))
+        kept = window.entry()
+    finally:
+        window.close()
+    assert kept.devices == Microscope.from_dict(raw).devices
+    assert kept.channel_layout().flips == Microscope.from_dict(raw).channel_layout().flips

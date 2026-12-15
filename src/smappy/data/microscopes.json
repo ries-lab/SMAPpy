@@ -538,7 +538,7 @@
     },
     {
       "name": "4Pi-SMS example camera",
-      "comment": "The camera of the 4Pi-SMS consortium's Example Data II (zenodo 4022827), as SMAP's 4Pi settings give it (Cell01_642_000_000_3dcal.mat): an ORCA-Flash 4.0, 100 nm pixels on the sample, offset 100, 0.5 photons per ADU. No tag identifies it in a DCIMG file: chosen by hand. An example until the Ries-lab 4Pi has its own entry.",
+      "comment": "The camera of the 4Pi-SMS consortium's Example Data II (zenodo 4022827), as SMAP's 4Pi settings give it (Cell01_642_000_000_3dcal.mat): an ORCA-Flash 4.0, 100 nm pixels on the sample, offset 100, 0.5 photons per ADU. No tag identifies it in a DCIMG file: chosen by hand. An example.",
       "parameters": {
         "em_on": {
           "fixed": false
@@ -559,7 +559,7 @@
     },
     {
       "name": "uiPSF 4Pi example camera",
-      "comment": "The camera of uiPSF's 4Pi example data (zenodo 10823308: 4pi_40nm_bead, 4pi_smlm_nup96), as uiPSF v1's settings for them give it: 129 nm pixels on the sample, offset 100, 0.44 photons per ADU. The quadrant files carry no camera tags: chosen by hand. An example until the Ries-lab 4Pi has its own entry.",
+      "comment": "The camera of uiPSF's 4Pi example data (zenodo 10823308: 4pi_40nm_bead, 4pi_smlm_nup96), as uiPSF v1's settings for them give it: 129 nm pixels on the sample, offset 100, 0.44 photons per ADU. The quadrant files carry no camera tags: chosen by hand. An example.",
       "parameters": {
         "em_on": {
           "fixed": false
@@ -1140,7 +1140,7 @@
     },
     {
       "name": "4Pi Vienna",
-      "comment": "The Ries lab's 4Pi in Vienna, run by its own software (fourpi, D:/4pi-mmcore-plus), whose acquisitions io/fourpi_capture.py reads: one OME-TIFF per recording and a metadata.json beside them. Identified by that software's name and its filter wheel's serial (Optec HSFW, 00000695). Silicone objectives, NA 1.35 (the owner, hw-runs 2026-11-26); the emission from the filter the run moved the wheel to for its laser (the wheel's position at the start is before that move: 685/70 in a scan run with 676/37). Its four detection channels as 168 x 168 rectangles at x 74, 332, 1518, 1775 of the camera ROI [0, 1004, 2048, 200], the last two mirrored in x, as the software's capture-instrument.yaml gives them (which marks the flips and the order unconfirmed) -- an acquisition's own record of them wins (the file's layout, Spline 4Pi's and the 4Pi beads' auto).",
+      "comment": "The Ries lab's 4Pi in Vienna, run by its own software (fourpi, D:/4pi-mmcore-plus), whose acquisitions io/fourpi_capture.py reads: one OME-TIFF per recording and a metadata.json beside them. Identified by that software's name and its filter wheel's serial (Optec HSFW, 00000695). Silicone objectives, NA 1.35 (the owner, hw-runs 2026-11-26). Its PSF follows the arms that were open (with one shut there are no fringes, and each arm has its own aberrations), the filter the wheel was moved to for the file's laser, and each open arm's deformable mirror: Noll modes in nm RMS, two settings the same while every mode agrees within the tolerance. Name a correction in use under the mirror's states (corrected: Z6 -46.8 Z11 +11.2) to see it by that name. The lasers are read and never compared. Its four detection channels are rectangles of the chip, the last two mirrored in x, as the software's capture-instrument.yaml gives them, which marks the flips and the order unconfirmed: correct them here, this entry goes before the file's record, and a difference is said.",
       "identify": {
         "fourpi.run.software.package": "fourpi",
         "fourpi.devices.filter_wheel.serial": "00000695"
@@ -1153,23 +1153,62 @@
       },
       "devices": {
         "filter wheel": {
-          "tag": [
-            "fourpi.devices.lasers.642.filter_name",
-            "fourpi.devices.lasers.560.filter_name",
-            "fourpi.devices.filter_wheel.filter_at_start"
-          ],
+          "tag": "fourpi.recording.filter",
           "states": {
             "676/37": "676/37",
             "600/37": "600/37",
             "525/50": "525/50",
             "685/70": "685/70"
           }
+        },
+        "arms": {
+          "tag": "fourpi.recording.arms",
+          "states": {
+            "both": "both",
+            "lower": "lower",
+            "upper": "upper"
+          }
+        },
+        "lower mirror": {
+          "tag": "fourpi.mirror.lower",
+          "read": "modes",
+          "tolerance": 2.0,
+          "states": {
+            "flat": "flat"
+          }
+        },
+        "upper mirror": {
+          "tag": "fourpi.mirror.upper",
+          "read": "modes",
+          "tolerance": 2.0,
+          "states": {
+            "flat": "flat"
+          }
+        },
+        "laser": {
+          "tag": "fourpi.recording.laser",
+          "states": {
+            "560": "560",
+            "642": "642"
+          }
+        },
+        "AOTF transmission": {
+          "tag": "fourpi.recording.aotf_percent",
+          "read": "value"
         }
       },
       "parameters": {
         "wavelength_nm": {
           "device": "filter wheel",
           "values": "from the name"
+        },
+        "modality": {
+          "device": "arms",
+          "values": {
+            "both": "4Pi",
+            "lower": "one objective",
+            "upper": "one objective"
+          }
         }
       },
       "channels": {
@@ -1216,7 +1255,7 @@
     },
     {
       "name": "4Pi-SMS example",
-      "comment": "The Bewersdorf-design astigmatic 4Pi-SMS of the consortium's Example Data II (zenodo 4022827), as an example of a 4Pi microscope's entry until the Ries-lab 4Pi has its own. Its four phase images on one chip, from SMAP's 4Pi settings of that data (x4pi 93, 469, 1409, 1769; 168 px; the last two mirrored in x), the geometry Spline 4Pi and 4Pi beads read under 'the microscope's'. Silicone objectives (NA 1.35, n 1.406); the emission is a placeholder: a model learnt with 680 nm gave a period 4 % longer than its beads show, so the beads' is nearer 660 nm. Not identified from a file: chosen by hand.",
+      "comment": "The Bewersdorf-design astigmatic 4Pi-SMS of the consortium's Example Data II (zenodo 4022827), as an example of a 4Pi microscope's entry. Its four phase images on one chip, from SMAP's 4Pi settings of that data (x4pi 93, 469, 1409, 1769; 168 px; the last two mirrored in x), the geometry Spline 4Pi and 4Pi beads read under 'the microscope's'. Silicone objectives (NA 1.35, n 1.406); the emission is a placeholder: a model learnt with 680 nm gave a period 4 % longer than its beads show, so the beads' is nearer 660 nm. Not identified from a file: chosen by hand.",
       "identify": {},
       "devices": {},
       "parameters": {

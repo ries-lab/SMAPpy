@@ -106,18 +106,14 @@ def discover_acquisitions(paths, recursive=True):
 
 
 def is_fourpi_scan(path) -> bool:
-    """True for 4Pi data: a Hamamatsu DCIMG, a MATLAB quadrant file (`io.quadrants`), or a scan of the
-    4Pi software's with both arms open (`io.fourpi_capture.interferes`), which only the 4Pi mode reads;
-    a folder when every acquisition in it is one.  The software's scan with one arm shut is one
-    objective's images, no fringes: a single-channel bead stack."""
-    from ..io.fourpi_capture import interferes, is_capture, record
-    from ..io.quadrants import is_quadrant_mat
+    """True for 4Pi data (`io.tiff.holds_phase_images`), which only the 4Pi mode reads; a folder when
+    every acquisition in it is one."""
+    from ..io.tiff import holds_phase_images
     try:
         found = discover_acquisitions([path])
     except (OSError, ValueError):
         return False
-    return bool(found) and all(p.suffix.lower() == '.dcimg' or is_quadrant_mat(p)
-                               or (is_capture(p) and bool(interferes(record(p)))) for p in found)
+    return bool(found) and all(holds_phase_images(p) for p in found)
 
 
 def _plane_axes(md):
@@ -273,23 +269,20 @@ def read_bead_stacks(path, dz_nm=None):
             records.append(((source, i, frame.shape, frame.dtype), axes, md))
         summary = source.summary
     else:
-        summary = {}
-        from ..io.fourpi_capture import is_capture, plane_metadata, record, tags
-        if is_capture(path):
-            # the 4Pi software's record: its pixel and camera as Micro-Manager's summary would give
-            # them, and each file's plane as its per-image metadata (`plane_metadata`)
-            summary.update(tags(record(path)))
-            for f, md in zip(_series_files(path), plane_metadata(_series_files(path))):
-                with tifffile.TiffFile(f) as tf:
-                    for page in tf.pages:
-                        records.append(((f, page.index, page.shape, page.dtype), _plane_axes(md), md))
-            return _assemble(records, summary, path, dz_nm)
+        summary, planes = {}, None
+        from ..io.fourpi_capture import is_capture, open_capture
+        if is_capture(path):                         # its metadata is beside the files, not in them
+            source = open_capture(path)
+            summary, planes = dict(source.summary), iter(source.planes)
         for f in _series_files(path):
             with tifffile.TiffFile(f) as tf:
                 summary.update((tf.micromanager_metadata or {}).get('Summary', {}))
                 for page in tf.pages:
-                    tag = page.tags.get('MicroManagerMetadata')
-                    md = tag.value if tag is not None else {}
+                    if planes is not None:
+                        md = next(planes, {})
+                    else:
+                        tag = page.tags.get('MicroManagerMetadata')
+                        md = tag.value if tag is not None else {}
                     if isinstance(md, str):
                         md = json.loads(md)
                     records.append(((f, page.index, page.shape, page.dtype), _plane_axes(md), md))

@@ -66,7 +66,7 @@ class ImageSource:
         for page, index in self._pages(start, stop):
             buffer.append(page.asarray())
             if self.tags is not None:
-                self.tags.add(index, tags_of_page(page))
+                self.tags.add(index, self.frame_metadata(page, index))
             if len(buffer) == chunk:
                 yield buffer_start, np.stack(buffer)
                 buffer_start += len(buffer)
@@ -74,6 +74,11 @@ class ImageSource:
 
         if buffer:
             yield buffer_start, np.stack(buffer)
+
+    def frame_metadata(self, page, index: int) -> Optional[dict]:
+        """What the microscope said of frame ``index``, read from its ``page``: Micro-Manager's tag.  A
+        format that keeps it elsewhere says it from there (`fourpi_capture.CaptureSource`)."""
+        return tags_of_page(page)
 
     def _pages(self, start: int, stop: int):
         """``(page, frame index)`` of frames ``start`` to ``stop``: by the index map's offsets where
@@ -221,6 +226,19 @@ def _page_at(tf, offset, index: int):
     every page before it."""
     tf.filehandle.seek(int(offset))
     return tifffile.TiffPage(tf, index=int(index))
+
+
+def holds_phase_images(path) -> bool:
+    """Whether each frame of the acquisition at ``path`` is the phase images of a 4Pi, the two arms
+    interfering: Hamamatsu's DCIMG and the quadrant ``.mat`` files, which only 4Pi microscopes wrote here,
+    and the 4Pi software's scans with both arms open.  With one arm shut that software's images are
+    one objective's, an ordinary stack.  The one place that says which formats those are; judged without
+    reading a frame."""
+    from .dcimg import is_dcimg
+    from .fourpi_capture import interferes, is_capture, record
+    from .quadrants import is_quadrant_mat
+    return (is_dcimg(path) or is_quadrant_mat(path)
+            or (is_capture(path) and bool(interferes(record(path)))))
 
 
 STACK_SUFFIXES = (".tif", ".tiff")      # ".ome.tif" ends in one of them

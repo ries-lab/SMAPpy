@@ -16,6 +16,7 @@ had no calibration at all.  So the gathering is here, Qt-free, and the window ca
 """
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, Callable, Optional
 
 from .psf_methods import Run, for_mode, methods_of
@@ -163,6 +164,48 @@ def calibrate(method, dual: bool, paths, inputs: dict, progress=None, cancel=Non
     return method.finish(run, report)
 
 
+def stack_conditions(paths, camera=None):
+    """``(summary, differing)``: the microscope all the stacks of a calibration were taken with
+    (`MicroscopeResolution.summary`), and the devices the PSF follows that were set differently between
+    them.  ``camera`` is the first stack's, as the method read it, and the microscope chosen by hand
+    with it; a device that differs is left unknown, since the model is of no one state of it."""
+    import copy
+
+    from ..io.tiff import open_stack, resolve_camera
+    from ..microscope_db import device_differences
+    from .input import discover_acquisitions
+    first = getattr(camera, "microscope", None) or None
+    if not first or not first.get("name"):
+        return None, []
+    differing = set()
+    files = [f for p in paths for f in (discover_acquisitions([p]) if Path(p).is_dir() else [p])]
+    for path in files:
+        try:
+            found = resolve_camera(open_stack(path), microscope=str(first["name"])).camera_metadata().microscope
+        except Exception:                       # a stack that says nothing of itself
+            continue
+        differing |= {device for device, a, b, _ in device_differences(first, found) if b is not None}
+    if not differing:
+        return first, []
+    first = copy.deepcopy(first)
+    for device in differing:
+        first["states"][device] = None
+        (first.get("modes") or {}).pop(device, None)
+    return first, sorted(differing)
+
+
+def keep_conditions(path, paths, camera=None):
+    """The stacks' microscope, its devices' states, kept in the calibration saved at ``path``
+    (`io.calibration.keep_microscope_in`), whatever the method: what a fit's form, its warnings and
+    *auto* compare a movie with.  Returns a line to say where the stacks were not taken alike, or None."""
+    from ..io.calibration import keep_microscope_in
+    scope, differing = stack_conditions(paths, camera)
+    if scope is not None:
+        keep_microscope_in(path, scope)
+    return (f"the stacks were taken with {', '.join(differing)} set differently: the model is an average over "
+            f"them, and no fit can be checked against it in that") if differing else None
+
+
 def list_calibration(path, method, dual: bool, paths, camera=None) -> None:
     """List a saved calibration where the fitters' *auto* chooses from (`calibration_list`), described
     by the stacks' microscope -- a bead average does not record it in its file -- and the day they were
@@ -179,7 +222,9 @@ def list_calibration(path, method, dual: bool, paths, camera=None) -> None:
     except Exception:
         pass
     try:
-        calibration_list.add(path, microscope=getattr(camera, "microscope", None) or None,
+        # as the file keeps it (`keep_conditions`), else as the first stack says
+        from ..io.calibration import recorded_microscope
+        calibration_list.add(path, microscope=recorded_microscope(path) or getattr(camera, "microscope", None) or None,
                              em_on=getattr(camera, "em_on", None), dual=dual, made=made, method=method.label)
     except Exception as error:
         print(f"PSF calibration: could not list {path}: {error}")

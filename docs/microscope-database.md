@@ -930,6 +930,30 @@ derived numbers shown beside it as it is typed.  Three things the proposal lacke
 The sheet is information to fill the entry from (Jonas, 2026-12-09): **the entry is the record**, the sheet a
 starting point.
 
+## Devices set by many numbers (2026-12-15)
+
+The Vienna 4Pi brought devices the model could not say: a deformable mirror per arm, set by some twenty
+Zernike modes at once, and shutters whose combination decides whether there is interference at all.  Two
+ways were open.  **The metadata**: leave them in the file's tags and let each fitter read what it needs --
+then every fitter, *auto* and each warning would learn the 4Pi's tag names, and another microscope with a
+mirror would need the code again.  **The entry**: make them devices, and everything that compares a
+calibration with its data has them already.  The second, with the first kept for what it is good for: the
+whole record stays in the tags and in the fitted file, and the entry picks from it.
+
+* **`read: modes`**: a device whose reading is a set of numbers, ``Z6 -46.8 Z11 +11.2`` or ``flat``
+  (`modes_text`, `modes_of`), compared mode by mode within its `tolerance`.  Its state is a name the entry
+  gives the setting, else its largest modes; the numbers travel in the summary's ``modes``.
+* It is always among `followed`: a mirror shapes the PSF by its nature, with no parameter to say it.  The
+  arms are followed because ``modality`` follows them (*4Pi*, *one objective*), as M2's follows 3DA --
+  which also keeps a pupil per arm (`lens_device`).
+* **One comparison**, `device_differences`, behind `calibration_list.matches` and `differences` and
+  `io.calibration.microscope_differences`, which each had their own.
+* Every saved calibration keeps its stacks' microscope in its file (`psf_run.keep_conditions`), a bead
+  average and a 4Pi model too, which had it only in the list or nowhere; a device set differently between
+  the stacks is left unknown.
+* **Not covered**: a pupil kept with the microscope (`keep_pupil`) is kept per arm and colour, not per
+  mirror setting.
+
 ## Next
 
 * Manual elements, when needed (above).

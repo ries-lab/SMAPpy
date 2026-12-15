@@ -375,6 +375,25 @@ def fourpi_shown(settings: FourPiBeadSettings, ring: bool = False) -> dict:
     return shown
 
 
+def _chip_layout(camera):
+    """The channels' rectangles on the chip from the entry of the microscope ``camera`` names, in the setup
+    of the scan's day, as Spline 4Pi reads a movie's (`fit_4pi.microscope_layout`); None without one."""
+    from ..microscope_db import database, speaks_for_chip
+    summary = getattr(camera, "microscope", None) or {}
+    entry = database().get(summary["name"]) if summary.get("name") and speaks_for_chip(summary) else None
+    if entry is None:
+        return None
+    return entry.as_of_version(summary.get("version")).channel_layout(str(summary.get("camera") or ""))
+
+
+def layout_warning(settings: FourPiBeadSettings, source, camera=None):
+    """`channels.layout_difference` for a scan: the entry's channels taken where the run recorded others."""
+    from ..channels import layout_difference
+    return layout_difference(settings.channels, getattr(source, "recorded_layout", None),
+                             camera.roi_offset if camera is not None else (0, 0), _chip_layout(camera),
+                             source.shape)
+
+
 def scan_layout(settings: FourPiBeadSettings, source, camera=None):
     """The layout of a scan's frames (`channels.fourpi_layout`, as Spline 4Pi reads a movie's): the source's
     own, the microscope's for ``camera``, typed or 4Pi-SMS, the last three on the chip and put on the camera's
@@ -383,26 +402,25 @@ def scan_layout(settings: FourPiBeadSettings, source, camera=None):
     part = settings.channels
     roi = camera.roi_offset if camera is not None else (0, 0)
     own = getattr(source, "layout", None)
-    entry = None
-    if part.choice(own) == "microscope":
-        from ..microscope_db import database
-        scope = (getattr(camera, "microscope", None) or {}).get("name") if camera is not None else None
-        found = database().get(scope) if scope else None
-        entry = found.channel_layout(getattr(camera, "camera_name", "") or "") if found else None
-    return fourpi_layout(part, own, roi, entry)
+    entry = _chip_layout(camera) if part.choice(own) == "microscope" else None
+    return fourpi_layout(part, own, roi, entry, getattr(source, "recorded_layout", None),
+                         source.shape)
 
 
 def scan_step_nm(path, given: float = 0.0) -> float:
-    """The stage's step between slices: ``given``, or the scan's own record -- the median step of a
-    ``Z Positions.txt`` beside quadrant files (`stage_z`), or the ``Step Size (um)`` of the ``.txt`` a
-    4Pi-SMS DCIMG scan's folder holds -- or, first, the step the 4Pi software's record says it set
-    (`io.fourpi_capture.z_step_um`), which it also writes ``Z Positions.txt`` beside, as its read-back."""
+    """The stage's step between slices: ``given``, or the scan's own record -- the step its metadata says was
+    set (``z-step_um``), the median step of a ``Z Positions.txt`` beside it (`stage_z`), or the ``Step Size
+    (um)`` of the ``.txt`` a 4Pi-SMS DCIMG scan's folder holds.  The set step goes first: the 4Pi software
+    writes ``Z Positions.txt`` too, as its stage's scattered read-back."""
     if given:
         return float(given)
-    from ..io.fourpi_capture import record, z_step_um
-    rec = record(path)
-    if rec is not None and z_step_um(rec):
-        return z_step_um(rec) * 1000
+    from ..io.tiff import open_stack
+    try:
+        step = float(open_stack(path).summary.get("z-step_um") or 0)
+    except (OSError, ValueError, TypeError):
+        step = 0.0                                   # not a file that opens: what lies beside it may say
+    if step:
+        return abs(step) * 1000
     from ..io.quadrants import read_z_positions
     folder = Path(path).parent
     positions = read_z_positions(folder)

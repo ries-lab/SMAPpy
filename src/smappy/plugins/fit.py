@@ -802,15 +802,23 @@ class _FitPlugin(Plugin):
                      f"the path {path} alone")
             return None
 
-    def mirror_problem(self, settings) -> Optional[str]:
-        """Where the calibration's beads and this movie were taken with the deformable mirrors set
-        differently, a line saying so (`io.fourpi_capture.mirror_problem`); None where they agree or
-        either does not record them.  A pupil learnt from beads holds what the mirrors applied."""
+    def calibration_problems(self, settings) -> List[str]:
+        """How the calibration's beads were taken otherwise than this movie, as its file records it: the
+        3D lens, the filter, a 4Pi's arms and mirrors (`io.calibration.microscope_differences`).  For
+        the form, before a run; the run says the same when it loads the calibration."""
         path = getattr(getattr(settings, "model", None), "calibration", None)
-        if not path or not settings.source.path or not Path(str(path)).is_file():
-            return None
-        from ..io.fourpi_capture import calibrated_mirrors, mirror_problem
-        return mirror_problem(calibrated_mirrors(path), settings.source.path)
+        if self.calibration_kind is None or not path or not settings.source.path \
+                or not Path(str(path)).is_file():
+            return []
+        from ..io.calibration import microscope_differences, recorded_microscope
+        found = microscope_differences(recorded_microscope(path), self._microscope_summary(settings))
+        return ["the calibration does not match the data's microscope: " + "; ".join(found)
+                + ".  Use beads taken as the data were."] if found else []
+
+    def setup_problems(self, settings) -> List[str]:
+        """What about the instrument's setup is worth saying at a run beside what loading the model warns
+        of; none by default."""
+        return []
 
     def checks(self, ctx: Context, settings, locs: Localizations) -> List[str]:
         """Warnings about the fit as a whole, made when its last block is in and before its file
@@ -914,8 +922,8 @@ class _FitPlugin(Plugin):
             pass
         try:
             if state.notice is None:
-                problem = self.mirror_problem(settings)
-                state.notice = Notice(problem) if problem else None
+                problems = self.calibration_problems(settings) + self.setup_problems(settings)
+                state.notice = Notice("  ".join(problems)) if problems else None
         except Exception:
             pass
         try:
@@ -1493,8 +1501,7 @@ class _FitPlugin(Plugin):
         src = settings.source
         if not src.path:
             raise ValueError("choose a source file")
-        problem = self.mirror_problem(settings)
-        if problem:
+        for problem in self.setup_problems(settings):
             ctx.warn(problem)                    # kept in the fitted file with the run's other warnings
         source = self.open_source(settings, watch=src.live, stop_event=ctx.stop)
         camera = settings.camera.resolve(source)

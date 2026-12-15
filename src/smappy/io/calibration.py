@@ -28,8 +28,10 @@ the fitter, the simulator, a saved ``.h5`` -- knows that mirroring exists.
 
 from __future__ import annotations
 
+import json
 import warnings
 from dataclasses import dataclass, field, replace
+from functools import lru_cache
 from math import comb
 from pathlib import Path
 from typing import Optional
@@ -322,6 +324,56 @@ def keep_microscope(cal, camera) -> None:
         cal.parameters["microscope"] = dict(scope)
 
 
+def keep_microscope_in(path, scope: Optional[dict]) -> bool:
+    """Write the beads' microscope (``scope``, a `MicroscopeResolution.summary`) into the calibration
+    saved at ``path``, a spline's, a dual colour's or a 4Pi model: a bead average and a 4Pi model are
+    saved without it, and nothing could then tell a movie taken with the devices set otherwise.  False
+    where there is nothing to keep or no place for it (a ``.mat``); never a failure of the calibration."""
+    import h5py
+    if not scope or not scope.get("name") or Path(path).suffix.lower() == ".mat":
+        return False
+    kept = False
+    try:
+        with h5py.File(path, "a") as f:
+            for group in (f, f.get("main")):
+                if group is None or "parameters_json" not in group:
+                    continue
+                parameters = dict(json.loads(group["parameters_json"][()]), microscope=dict(scope))
+                del group["parameters_json"]
+                group.create_dataset("parameters_json", data=json.dumps(parameters))
+                kept = True
+    except (OSError, ValueError) as error:
+        print(f"the microscope could not be kept in {Path(path).name}: {error}")
+        return False
+    return kept
+
+
+def recorded_microscope(path) -> Optional[dict]:
+    """The microscope a calibration's beads were taken on, as its file keeps it (or the calibration
+    inside a fitted file): read without the spline, and once per change of the file, since a form asks
+    with every change.  None where it says nothing."""
+    try:
+        return _microscope_at(str(path), Path(path).stat().st_mtime)
+    except OSError:
+        return None
+
+
+@lru_cache(maxsize=32)
+def _microscope_at(path: str, stamp: float) -> Optional[dict]:
+    import h5py
+    try:
+        with h5py.File(path, "r") as root:
+            f = root.get("calibration") if root.attrs.get("format") == "smappy-localizations" else root
+            for group in (f, f.get("main") if f is not None else None):
+                if group is not None and "parameters_json" in group:
+                    found = json.loads(group["parameters_json"][()]).get("microscope")
+                    if found:
+                        return found
+    except Exception:
+        return None
+    return None
+
+
 def microscope_differences(cal_scope: Optional[dict], data_scope: Optional[dict]) -> list:
     """How the beads' microscope and the data's differ, in words: another microscope, or a device
     the PSF follows (the 3D lens, a filter) in another state.  Empty when either is unknown."""
@@ -329,11 +381,11 @@ def microscope_differences(cal_scope: Optional[dict], data_scope: Optional[dict]
         return []
     if cal_scope.get("name") != data_scope.get("name"):
         return [f"the beads were taken on {cal_scope.get('name')}, the data on {data_scope.get('name')}"]
-    before, now = cal_scope.get("states") or {}, data_scope.get("states") or {}
-    return [f"{device}: {before[device]} for the beads, {now[device]} for the data"
-            for device in cal_scope.get("followed") or []
-            if before.get(device) is not None and now.get(device) is not None
-            and before[device] != now[device]]
+    from ..microscope_db import device_differences
+    return [f"{device}: {a} for the beads, {b} for the data" + (f" ({detail})" if detail else "")
+            for device, a, b, detail in device_differences(cal_scope, data_scope,
+                                                           cal_scope.get("followed") or [])
+            if a is not None and b is not None]
 
 
 def warn_on_microscope_mismatch(cal, data_scope: Optional[dict]) -> None:
