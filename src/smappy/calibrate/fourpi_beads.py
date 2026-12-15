@@ -321,16 +321,17 @@ class FourPiBeadSettings:
     # every channel through the maps
     region: Optional[object] = param(None, label="region", hidden=True,
                                      help="shapes in the scans' frame pixels: only beads found inside are used")
-    z_step_nm: float = param(0.0, label="z step", unit="nm", min=0.0,
-                             help="the stage's step between slices; 0: from the scan's own record")
+    z_step_nm: float = param(0.0, label="z step", unit="nm", min=0.0, auto_value=0.0,
+                             help="the stage's step between slices; auto (0): from the scan's own record")
     mirror_steps: str = param("2, 0, -2", label="mirror steps", unit="rad",
-                              help="a scan's phase steps per slice, as set; a scan of one phase per slice "
-                                   "has none")
+                              help="the scan's phase steps per slice, as set; shown for a scan that has them")
     roi_size: int = param(21, label="box", unit="px", min=9, help="the box each bead is cut to, per channel")
-    threshold: float = param(0.2, label="peak threshold", min=0.01, max=1.0,
-                             help="a bead's peak, as a fraction of the brightest's: lower finds dimmer beads")
-    min_distance_px: float = param(0.0, label="isolation", unit="px", min=0.0, beside=True,
-                                   help="beads closer than this are both left out; 0: the box")
+    threshold: float = param(0.05, label="peak threshold", min=0.01, max=1.0,
+                             help="a bead's peak, as a fraction of the brightest's (and at least 5 times the "
+                                  "noise): lower finds dimmer beads")
+    min_distance_px: float = param(0.0, label="isolation", unit="px", min=0.0, beside=True, auto_value=0.0,
+                                   help="auto (0): a bead is left out if its neighbours put more than 5 % of its "
+                                        "own light into its box; typed: beads closer than this are both left out")
     brightness_range: float = param(2.5, label="outlier factor", min=0.0,
                                     help="beads brighter or dimmer than the median by more than this factor are "
                                          "marked excluded (clusters, dim specks); 0: none")
@@ -360,11 +361,13 @@ class FourPiBeadSettings:
                                help="the saved model's z step")
 
 
-def fourpi_shown(settings: FourPiBeadSettings, ring: bool = False) -> dict:
+def fourpi_shown(settings: FourPiBeadSettings, ring: bool = False, phases: int = 1) -> dict:
     """Which of the 4Pi form's fields it shows (`FormState.shown`, dotted for the PSF part): the typed corners
     only while the channels are typed; the PSF model's as the bead form's (`pupil.model_shown`), the SAF damping
     only with ``ring``, a buffer's index typed below the NA (on *auto* the sample is index-matched, `learn`);
-    *learn sample index* always; the *magnitude modes* only for a Zernike magnitude, whose modes they are."""
+    *learn sample index* always; the *magnitude modes* only for a Zernike magnitude, whose modes they are;
+    the *mirror steps* only for scans with more than one of the ``phases`` per slice: `steps_of` reads them for
+    no other."""
     from .pupil import model_shown
     shown = {f"channels.{n}": flag for n, flag in settings.channels.shown().items()}
     shown.update({f"registration.{n}": flag for n, flag in settings.registration.shown().items()})
@@ -372,6 +375,7 @@ def fourpi_shown(settings: FourPiBeadSettings, ring: bool = False) -> dict:
     for name in ("psf.saf_damping", "psf.learn_na", "psf.learn_n_med"):
         shown[name] = beads[name]
     shown["magnitude_modes"] = settings.psf.magnitude in ("free", "symmetric")
+    shown["mirror_steps"] = phases > 1
     return shown
 
 
@@ -434,6 +438,37 @@ def scan_step_nm(path, given: float = 0.0) -> float:
     raise ValueError(f"{Path(path).name}: no record of the z step beside it; give the z step")
 
 
+def phases_per_slice(path) -> int:
+    """How many mirror steps a scan has at every slice: a quadrant file's own (`read_quadrant_mat`), read
+    from its shape; one for every other scan, as `read_scan` takes them."""
+    from ..io.quadrants import is_quadrant_mat
+    if not is_quadrant_mat(path):
+        return 1
+    import h5py
+    with h5py.File(path, "r") as f:
+        shape = f[next(k for k in f if k.lower().startswith("qd"))].shape
+    return int(shape[1]) if len(shape) == 4 else 1
+
+
+def scan_facts(paths) -> dict:
+    """What the form says of the scans ``paths`` before any is read: ``step``, the z step on *auto* as words
+    (`scan_step_nm` of the first scan, as `scan_beads` takes it), and ``phases``, the most mirror steps per
+    slice.  Never raises: a scan that cannot be read says so when it is run."""
+    from .input import discover_acquisitions
+    if not paths:
+        return {"step": None, "phases": 1}
+    try:
+        scans = sorted({Path(s) for p in paths for s in (discover_acquisitions([p]) or [p])}, key=str)
+        phases = max(phases_per_slice(s) for s in scans)
+    except (OSError, ValueError, StopIteration):
+        return {"step": "no record: type it", "phases": 1}
+    try:
+        step = f"{scan_step_nm(scans[0]):.4g} nm (from the scan)"
+    except (OSError, ValueError):
+        step = "no record: type it"
+    return {"step": step, "phases": phases}
+
+
 def read_scan(path, settings: FourPiBeadSettings, camera):
     """One scan in photons as (channel, slice, mirror step, y, x), and its layout.  Quadrant files keep
     their mirror steps; any other scan is one phase per slice, its frames the slices."""
@@ -458,7 +493,7 @@ def scan_beads(paths, settings: FourPiBeadSettings, camera, progress=None):
     """Every bead of the scans ``paths`` in every channel (`FourPiBeads`), with the layout and the
     registration the ROIs were cut by.  A series of files (one DCIMG per slice) is read once, through
     any of its files; a folder is each scan found in it (`input.discover_acquisitions`)."""
-    from ..channels import bead_positions, register_channels
+    from ..channels import register_channels
     from .input import discover_acquisitions
     tell = progress or (lambda text: None)
     scans, seen, skipped = [], set(), []
@@ -509,12 +544,15 @@ def scan_beads(paths, settings: FourPiBeadSettings, camera, progress=None):
         C, J, M, H, W = stack.shape
         if M != steps:
             raise ValueError("the scans' mirror steps differ")
-        found = bead_positions(projections[k][0], threshold=settings.threshold)
+        found, light = find_spots(projections[k][0], settings.threshold, settings.roi_size)
+        wanted = np.ones(len(found), bool)
         if settings.region is not None and len(found):
             from ..drawn_region import keep
-            found = np.asarray(found)[keep(np.asarray(found)[:, 0], np.asarray(found)[:, 1], settings.region,
-                                           layout, 0)]
-        for p0 in isolated(found, settings.min_distance_px or settings.roi_size):
+            wanted &= keep(found[:, 0], found[:, 1], settings.region, layout, 0)
+        if not settings.min_distance_px:
+            wanted &= light <= NEIGHBOUR_LIGHT
+        found = found[wanted]
+        for p0 in isolated(found, settings.min_distance_px) if settings.min_distance_px else found:
             exact = [np.asarray(p0, float) if c == 0 else layout.to_channel(c, [p0])[0] for c in range(C)]
             centres = [np.rint(e).astype(int) for e in exact]
             if any(not (half <= cx < W - half and half <= cy < H - half) for cx, cy in centres):
@@ -531,6 +569,52 @@ def scan_beads(paths, settings: FourPiBeadSettings, camera, progress=None):
     J = scans[0][1].shape[1]
     z_nm = -(np.arange(J) - (J - 1) // 2) * scan_step_nm(scans[0][0], settings.z_step_nm)
     return FourPiBeads(np.stack(data), np.asarray(roi_xy, float), z_nm, records), layout, registration
+
+
+#: A bead whose neighbours put more than this share of its own light into its box is left out.
+NEIGHBOUR_LIGHT = 0.05
+#: The share of a bead's light that falls into a box whose centre lies this far (px) beyond the box's half
+#: width from it: measured with 21 px boxes on the summed scans of three microscopes, pixels of 100-130 nm
+#: (docs/4pi.md §36).  At the half width itself 0.8: the box's corner directions keep more than its sides.
+_REACH_PX = (-100, -2, 0, 2, 4, 6, 8, 10, 12, 20)
+_REACH = (1.0, 0.93, 0.80, 0.53, 0.22, 0.10, 0.04, 0.015, 0.01, 0.0)
+
+
+def find_spots(image: np.ndarray, threshold: float, box: int, border: int = 6, sigma: float = 1.5,
+               noise: float = 5.0) -> tuple:
+    """The beads of one summed scan: their sub-pixel (x, y), and how much of its neighbours' light each has
+    in its ``box``, as a share of its own.
+
+    A bead is a maximum of the smoothed image above ``threshold`` of the brightest and ``noise`` robust
+    standard deviations.  Both, because each fails alone: a bright bead's diffraction orders lie 18-36 px
+    around it at 1-3 % of its peak, 20-40 standard deviations on a clean camera, and a scan whose beads are
+    all dim reaches the fraction with its noise.  The background is the local median: under the haze of a
+    thick sample the global one took the haze's slope for noise, five times too high.
+
+    **A neighbour counts by its light, not its distance**: its peak over the bead's times the share of a
+    bead's light that reaches a box so far away (`_REACH`).  So a speck a box's width off costs a good bead
+    nothing, the brighter of a pair may stay where the dimmer goes, and a speck inside the box counts.  Every
+    maximum above the noise is a neighbour, also those below ``threshold`` and at the image's edge."""
+    from scipy.ndimage import gaussian_filter, maximum_filter, median_filter
+
+    from ..channels import fit_beads
+    image = np.asarray(image, np.float64)
+    smooth = gaussian_filter(image - median_filter(image, size=41, mode="nearest"), sigma)
+    smooth -= np.median(smooth)
+    floor = noise * 1.4826 * np.median(np.abs(smooth))
+    ys, xs = np.nonzero((smooth == maximum_filter(smooth, size=7)) & (smooth > floor))
+    height = smooth[ys, xs]
+    h, w = image.shape
+    bead = ((smooth == maximum_filter(smooth, size=2 * border + 1))[ys, xs]
+            & (height > threshold * smooth.max())
+            & (xs >= border) & (xs < w - border) & (ys >= border) & (ys < h - border))
+    light = []
+    for i in np.nonzero(bead)[0]:
+        distance = np.hypot(xs - xs[i], ys - ys[i])
+        reach = np.interp(distance - int(box) // 2, _REACH_PX, _REACH)
+        reach[i] = 0.0
+        light.append(float((height * reach).sum() / height[i]))
+    return fit_beads(image, xs[bead], ys[bead]), np.asarray(light, float)
 
 
 def isolated(positions: np.ndarray, distance: float) -> np.ndarray:

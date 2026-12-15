@@ -214,6 +214,8 @@ def _format_default(spec) -> str:
     info = spec.info
     if value is None:
         return "auto" if spec.optional else "&ndash;"
+    if info.auto_value is not None and value == info.auto_value:
+        return "auto"
     if isinstance(value, bool):
         return "on" if value else "off"
     choices = info.choices

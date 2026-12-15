@@ -6,6 +6,7 @@ with its own form inside, so a fitter assembled from parts reads as one.
 from __future__ import annotations
 
 import dataclasses
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -21,7 +22,8 @@ from .widgets import CollapsibleSection, fixed_font, note_style
 
 
 class _Field(QWidget):
-    """One parameter.  Optional ones get an "auto" box that stands for None.
+    """One parameter.  Optional ones get an "auto" box that stands for None, a number with an
+    `ParamInfo.auto_value` one that stands for that value.
 
     An auto field still shows a number: whatever *auto* would resolve to, in
     grey, put there by `set_hint`.  "auto" alone tells the user that the value
@@ -97,12 +99,14 @@ class _Field(QWidget):
             row.addWidget(self.widget, 100)
         elif info.kind not in ("open_file", "save_file", "dir", "text"):
             row.addWidget(self.widget)
-        if spec.optional and choices is None and spec.type is not bool:
+        self._auto_value = info.auto_value       # what *auto* stands for: None, or the number that means it
+        if (spec.optional or info.auto_value is not None) and choices is None and spec.type is not bool:
             self.auto = QCheckBox("auto")
             self.auto.toggled.connect(self._on_auto)
             row.addWidget(self.auto)
-        if info.unit:
-            row.addWidget(QLabel(info.unit))
+        self._unit = QLabel(info.unit) if info.unit else None
+        if self._unit is not None:
+            row.addWidget(self._unit)
         if info.kind not in ("open_file", "save_file", "dir", "text"):
             row.addStretch(1)
         if info.help:
@@ -212,6 +216,8 @@ class _Field(QWidget):
     def _enable(self) -> None:
         on = self.auto is not None and self.auto.isChecked()
         self.widget.setEnabled(not self.locked and (self._typed_over or not on))
+        if self._auto_value is not None and self._unit is not None:
+            self._unit.setVisible(not on)            # the hint's words name the unit themselves
         if self.reset_button is not None:
             self.reset_button.setVisible(not on)
             self.reset_button.setEnabled(not self.locked)
@@ -250,7 +256,11 @@ class _Field(QWidget):
     def _on_auto(self, on: bool) -> None:
         self._enable()
         if on and (self._hint or self._typed_over) and isinstance(self.widget, QLineEdit):
-            self.widget.setText(self._hint)      # leaving it blank says less
+            self._show_hint()                    # leaving it blank says less
+        elif not on and self._auto_value is not None and self.widget.text() == self._hint:
+            # unticked: the hint's number to start from, not its words, which are no number
+            number = re.match(r"[0-9.]+", self._hint)
+            self.widget.setText(number.group(0) if number else "")
         self._paint()
         self.changed.emit()
 
@@ -291,8 +301,18 @@ class _Field(QWidget):
         self.setToolTip("\n".join(filter(None, (
             self.spec.info.help, f"auto: {self._hint}" if self._hint else ""))))
         if self.auto.isChecked():
-            self.widget.setText(self._hint)
+            self._show_hint()
             self._paint()
+
+    def _show_hint(self) -> None:
+        """The hint in the field.  One with words ("20 nm (from the scan)") is given the room it needs and
+        read from its start: cut at a number's 80 px it would say the number and not where it is from."""
+        if self._auto_value is not None:
+            width = self.widget.fontMetrics().horizontalAdvance(self._hint) + 20
+            self.widget.setMaximumWidth(max(80, width))
+            self.widget.setMinimumWidth(min(width, 200))
+        self.widget.setText(self._hint)
+        self.widget.setCursorPosition(0)
 
     def _browse(self) -> None:
         kind, name_filter = self.spec.info.kind, self.spec.info.file_filter
@@ -320,11 +340,12 @@ class _Field(QWidget):
 
     def set(self, value: Any) -> None:
         if self.auto is not None:
-            self.auto.setChecked(value is None)
+            on = value is None or (self._auto_value is not None and value == self._auto_value)
+            self.auto.setChecked(on)
             self._paint()
-            if value is None:
+            if on:
                 if isinstance(self.widget, QLineEdit):
-                    self.widget.setText(self._hint)
+                    self._show_hint()
                 return
         w = self.widget
         if isinstance(w, QComboBox):
@@ -348,7 +369,7 @@ class _Field(QWidget):
 
     def value(self) -> Any:
         if self.auto is not None and self.auto.isChecked():
-            return None
+            return self._auto_value
         w = self.widget
         if isinstance(w, QComboBox):
             return w.currentData()

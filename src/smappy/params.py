@@ -62,6 +62,9 @@ class ParamInfo:
     # an optional number without an *auto* box: the value it stands for shown in grey, typing over it
     # makes it the user's, ↺ gives it back (`gui.params._Field.type_over`, the microscope control's way)
     type_over: bool = False
+    # a number whose value here means *auto* (a 0 that files already hold): shown with an *auto* box and
+    # what it resolves to (`set_hint`) instead of as the number, while the setting stays this value
+    auto_value: Optional[float] = None
 
 
 def param(default: Any = MISSING, *, default_factory: Any = MISSING, **info):

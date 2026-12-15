@@ -527,8 +527,9 @@ class PSFCalibrationWindow(QMainWindow):
 
     def _show_fourpi(self) -> None:
         """The typed corners only while the channels are typed, the magnitude modes only for a Zernike
-        magnitude, the SAF damping only for a buffer typed below the NA (`fourpi_beads.fourpi_shown`)."""
-        from .fourpi_beads import fourpi_shown
+        magnitude, the SAF damping only for a buffer typed below the NA, the mirror steps only for scans that
+        have them (`fourpi_beads.fourpi_shown`); and the z step the scans' record gives on *auto*."""
+        from .fourpi_beads import fourpi_shown, scan_facts
         try:
             settings = self.fourpi_form.value()
         except ValueError:                           # a field that does not read: leave the form as it is
@@ -539,7 +540,16 @@ class PSFCalibrationWindow(QMainWindow):
             ring = na is not None and self._sample_index(optics, True) < na
         except Exception:                            # no stacks, or values that do not read: index-matched
             ring = False
-        self.fourpi_form.set_shown(fourpi_shown(settings, ring))
+        # once per list of files, and only where the form is shown: a folder of scans is looked through
+        if self.sections["4Pi"].isHidden():
+            facts = {"step": None, "phases": 1}
+        else:
+            key = tuple(self.paths)
+            if getattr(self, "_fourpi_facts", (None,))[0] != key:
+                self._fourpi_facts = (key, scan_facts(key))
+            facts = self._fourpi_facts[1]
+        self.fourpi_form.set_hints({"z_step_nm": facts["step"], "min_distance_px": "by light"})
+        self.fourpi_form.set_shown(fourpi_shown(settings, ring, facts["phases"]))
         self.fourpi_form.set_titles({"channels": settings.channels.title(),
                                      "registration": settings.registration.title()})
 

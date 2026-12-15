@@ -645,9 +645,8 @@ def bead_positions(image: np.ndarray, border: int = 6, sigma: float = 1.5,
                    threshold: float = 0.2, roisize: int = 11) -> np.ndarray:
     """Sub-pixel (x, y) of the beads in one projection: maxima of the
     smoothed image above ``threshold`` of its brightest, each fitted with a
-    free-width Gaussian in a ``roisize`` box."""
+    free-width Gaussian in a ``roisize`` box (`fit_beads`)."""
     from scipy.ndimage import gaussian_filter, maximum_filter
-    from . import _fit3d
     image = np.asarray(image, np.float64)
     smooth = gaussian_filter(image - np.median(image), sigma)
     peaks = (smooth == maximum_filter(smooth, size=2 * border + 1)) & \
@@ -657,9 +656,16 @@ def bead_positions(image: np.ndarray, border: int = 6, sigma: float = 1.5,
     ys, xs = np.nonzero(peaks)
     keep = (xs >= max(half, border)) & (xs < w - max(half, border)) & \
         (ys >= max(half, border)) & (ys < h - max(half, border))
-    xs, ys = xs[keep], ys[keep]
+    return fit_beads(image, xs[keep], ys[keep], roisize)
+
+
+def fit_beads(image: np.ndarray, xs, ys, roisize: int = 11) -> np.ndarray:
+    """The sub-pixel (x, y) of the beads at the whole pixels ``xs``, ``ys``, each a free-width Gaussian in
+    a ``roisize`` box, which must lie inside the image."""
+    from . import _fit3d
     if not len(xs):
         return np.empty((0, 2))
+    image, half = np.asarray(image, np.float64), roisize // 2
     rois = np.stack([image[y - half:y + half + 1, x - half:x + half + 1] for x, y in zip(xs, ys)])
     rois = rois - rois.min(axis=(1, 2), keepdims=True)
     # scaled to a few thousand photons, so the Poisson fit weighs the pixels sensibly

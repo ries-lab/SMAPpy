@@ -347,3 +347,77 @@ def test_a_4pi_model_keeps_them_too_and_spline_4pi_compares(tmp_path):
         fit.model(s, resolve_camera(open_stack(movie)).camera_metadata())
     assert "lower mirror" in fit.calibration_problems(s)[0]
     assert "lower mirror" in fit.describe(None, s).notice.text
+
+
+# ---------------------------------------------------------------- the beads of a scan, and the form
+
+def _spots(beads, size=120, noise=1.0, haze=0.0, seed=0):
+    """A summed scan of Gaussian beads (x, y, peak) on noise and a slope of haze."""
+    y, x = np.mgrid[:size, :size]
+    image = np.random.default_rng(seed).normal(100, noise, (size, size)) + haze * x / size
+    for bx, by, peak in beads:
+        image += peak * np.exp(-((x - bx) ** 2 + (y - by) ** 2) / (2 * 2.0 ** 2))
+    return image
+
+
+def _kept(image, threshold=0.05):
+    from smappy.calibrate.fourpi_beads import NEIGHBOUR_LIGHT, find_spots
+    xy, light = find_spots(image, threshold, 21)
+    return sorted(tuple(int(v) for v in np.rint(p)) for p in xy[light <= NEIGHBOUR_LIGHT])
+
+
+def test_a_very_bright_bead_does_not_hide_the_others_and_its_diffraction_spots_are_no_beads():
+    beads = [(30, 30, 5000), (90, 30, 500), (30, 90, 400)]
+    orders = [(30 + 22, 30, 100), (30, 30 + 22, 100)]                 # 2 % of it, 100 times the noise
+    assert _kept(_spots(beads + orders)) == [(30, 30), (30, 90), (90, 30)]
+
+
+def test_noise_is_no_bead_in_a_scan_of_dim_beads_nor_does_haze_hide_one():
+    assert _kept(_spots([(60, 60, 12)]), threshold=0.01) == [(60, 60)]
+    assert _kept(_spots([(30, 60, 1000), (90, 60, 200)], haze=200)) == [(30, 60), (90, 60)]
+
+
+def test_a_neighbour_costs_a_bead_its_place_by_the_light_it_puts_into_the_box():
+    """A faint one just outside the box nothing; of a pair 18 px apart the dimmer goes and the brighter
+    stays; a faint one inside the box counts."""
+    assert (30, 30) in _kept(_spots([(30, 30, 1000), (50, 30, 280)]))
+    assert _kept(_spots([(30, 60, 450), (48, 60, 1000)])) == [(48, 60)]
+    assert (30, 30) not in _kept(_spots([(30, 30, 1000), (41, 30, 300)]))
+
+
+def test_the_mirror_steps_are_shown_only_for_a_scan_that_has_them(tmp_path):
+    import h5py
+    from smappy.calibrate.fourpi_beads import fourpi_shown, scan_facts
+    folder = write_capture(tmp_path / "interference001", _blank(8), VIENNA)
+    assert scan_facts([folder]) == {"step": "20 nm (from the scan)", "phases": 1}
+    quadrants = tmp_path / "bead.mat"
+    with h5py.File(quadrants, "w") as f:
+        for c in range(4):
+            f[f"qd{c + 1}"] = np.zeros((5, 3, 8, 8), np.uint16)
+    facts = scan_facts([quadrants])                                   # no Z Positions.txt beside it
+    assert facts == {"step": "no record: type it", "phases": 3}
+    assert not fourpi_shown(FourPiBeadSettings())["mirror_steps"]
+    assert fourpi_shown(FourPiBeadSettings(), phases=3)["mirror_steps"]
+
+
+def test_the_window_shows_the_z_step_of_the_scan_on_auto_and_saves_it_as_0(tmp_path):
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    from smappy.calibrate.psf_window import PSFCalibrationWindow
+    QApplication.instance() or QApplication([])
+    folder = write_capture(tmp_path / "interference001", _blank(8), VIENNA)
+    window = PSFCalibrationWindow([])
+    window.show()
+    window.add_paths([str(folder)])                                   # turns the window to the 4Pi mode
+    form = window.fourpi_form
+    step = form.fields["z_step_nm"]
+    assert step.auto.isChecked() and step.widget.text() == "20 nm (from the scan)"
+    assert form.value().z_step_nm == 0.0 and form.value() == FourPiBeadSettings()
+    assert not form.fields["mirror_steps"].isVisibleTo(window)
+    form.set(FourPiBeadSettings(z_step_nm=25.0))
+    assert not step.auto.isChecked() and form.value().z_step_nm == 25.0
+    form.set(FourPiBeadSettings(z_step_nm=0.0))                       # a file saved with 0
+    assert step.auto.isChecked() and step.widget.text() == "20 nm (from the scan)"
+    step.auto.setChecked(False)                                       # typed over from the number shown
+    assert form.value().z_step_nm == 20.0
+    window.close()

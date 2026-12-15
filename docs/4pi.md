@@ -3565,3 +3565,47 @@ says what they mean.  In a run with two lasers each scan now has its own filter'
 is `StartTime`, and each frame has its z target and read-back.  The quadrants in the record are a copy of the
 software's configuration, whose flips and order it marks unconfirmed, so the entry's regions go first and a
 difference is said.
+
+## 36. Which beads of a scan to learn from (2026-12-15)
+
+The defaults (*peak threshold* 0.2 of the brightest, no other bead within the box's 21 px) found 2 beads in
+interference001.  By hand, 0.04 and 16 px gave 8, one of them 18 px from a brighter bead.  Judged on
+channel 1 of 32 scans -- interference001, the 26 of Zenodo `4pi_40nm_bead`, the 4Pi-SMS Nup96 and
+`4pi_dcimg_astig` bead scans, the three of the 2017 tubulin data -- since values tuned to one scan are that
+scan's:
+
+- **What lies below the beads.**  On Zenodo each bright bead has a lattice of spots 18-36 px around it, its
+  diffraction orders, at 1-3 % of its peak: 20-40 robust σ there, so a threshold in σ alone takes them for
+  beads.  On the tubulin scans what follows the one bead is at most 3.1 % of it.  A fraction of the brightest is
+  therefore right, at 0.05; the noise (5 robust σ) is the second floor, for scans whose beads are all dim.
+- **The background is the local median** (41 px).  Under haze the global one put 5σ at 5-8 % of the brightest
+  bead on interference001, the tubulin scans and `4pi_dcimg_astig`, the local one at 0.6-0.9 %; it hid a
+  neighbour 12 px from a bead on interference001.
+- **A neighbour counts by the light it puts into the bead's box** (`fourpi_beads.find_spots`).  The share of
+  a bead's light in a 21 px box d px from it, measured on single beads: 0.80 at 10 px, 0.53 at 12, 0.22 at 14, 0.10
+  at 16, 0.04 at 18, 0.015 at 20 -- times the neighbour's peak over the bead's, summed over the
+  neighbours, at most 5 %.  On interference001 it leaves out the bead taken out by hand and the one of the
+  close pair, and keeps the bead whose faint neighbour, 20.6 px away, had cost it.  A distance typed under
+  *isolation* is a distance, as before.
+
+| beads found | before | 0.04, 16 px | now |
+| --- | --- | --- | --- |
+| interference001 | 3 | 9 | 7 |
+| 4Pi-SMS Nup96 | 3 | 7 | 7 |
+| Zenodo `4pi_40nm_bead` | 102 | 140 | 124 |
+| the four others | 5 | 5 | 5 |
+
+(Those whose box fits channel 1; the other channels' edges cost one more on interference001.)  *Outlier
+factor* stays 2.5: with the crowded beads gone, 2.5 and 4 mark the same one bead on interference001, 4.1
+times the median.  interference001 learnt from the old default's 2 beads, from the 8 found by hand (7
+used) and from now's 6 (5 used), each model fitted back to the same 8: the median scatter of z about the
+stage 23, 20 and 21 nm, periods 299.2, 298.7 and 299.1 nm (the beads' own 300.7).  So the model is
+much the same; what the beads bring is the field they cover, and the warning that they do not is gone.
+
+**The cavity's phase at each bead** (the circular mean of phase - k z_env over the middle half of the scan,
+the same 8 beads): spread over the whole fringe, 1.6 rad circular sd, the differences between beads the same
+to 0.1 rad with two models.  A plane over the field explains them no better than it explains random phases (8
+beads, 78 % of random sets do as well), and beads 18-23 px apart differ by 2.2-3.6 rad.  So this scan shows
+that the phase differs from bead to bead, not that it varies smoothly over the field.  It costs the
+calibration nothing, where every bead has its own phase; *4Pi z*, with one phase per time window for the whole
+field, puts it into z.
