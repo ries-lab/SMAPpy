@@ -575,7 +575,7 @@ def test_the_pupils_page_draws_the_same_from_the_numbers_a_saved_run_keeps(tmp_p
     draw_pupils(live, fit, "nm")
     draw_pupil_values(again, kept, "nm")
     assert [a.get_title() for a in live.axes] == [a.get_title() for a in again.axes]
-    for a, b in zip(live.axes, again.axes):
-        for x, y in zip(a.get_images(), b.get_images()):
+    for a, b in zip(live.axes, again.axes, strict=True):
+        for x, y in zip(a.get_images(), b.get_images(), strict=True):
             assert np.allclose(np.ma.filled(x.get_array(), np.nan), np.ma.filled(y.get_array(), np.nan),
                                equal_nan=True)
