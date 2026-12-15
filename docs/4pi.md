@@ -3545,7 +3545,11 @@ shift); and the Noll 7 run moved the astigmatism by about -6 nm.  The learnt tot
 flat, 6.3-7.7 corrected, the quadrants' spread 2-4 nm against a 1 nm CRLB.  To set the mirror from a
 learnt pupil, keep the sign of the cosine and symmetric modes and reverse the sine modes'; a correction
 the panel scanned needs no such turn.  Bead stacks with +20 nm of Noll 8 and of Noll 12, and Noll 7 on
-the upper arm, would settle the rest.
+the upper arm, would settle the rest.  From 2026-12-15 the control software writes these signs into each
+run's record, `panel.at_start.dm.convention.orientation_to_camera.<lower|upper>` (`status`, and
+`cos_sign` / `sin_sign`, the sign of the pupil's change for a mode set on the mirror: lower -1 / +1 from
+these stacks, upper not measured); a transfer of a learnt pupil to the mirror reads them there, the rule
+above only for older files.
 
 **The mirrors kept with a calibration.**  A pupil learnt from beads holds what the mirrors applied, so it
 is the PSF of a sample imaged with the same settings only, and lower001's calibration is not the lower
