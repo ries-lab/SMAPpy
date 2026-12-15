@@ -955,6 +955,52 @@ class EllipticalGaussian:
                 f"{cal.residual_nm[0]:.1f} / {cal.residual_nm[1]:.1f} nm in x / y")
 
 
+def pages_of(cal, numbers: dict, excluded=(), mirror_steps: int = 1, fitted: bool = False,
+             brightest=None) -> list:
+    """A 4Pi bead run's pages from its saved model ``cal`` and its numbers, each a callable asked only when
+    its page is drawn -- ``fits`` (`fourpi_beads.bead_fits`), ``sections`` (`fit_sections`), ``modulation``
+    ({z_nm, data, model}), ``parameters`` (the table's rows), ``pupils`` (`pupil_values`) -- a fresh run's
+    computed from its beads (`_FourPi.pages`), a saved one's read from its file (`saved_run`): one drawing
+    for both.  ``fitted``: a model learnt from the beads (the pupil model), which has *Model vs data* and
+    *Pupils*; ``brightest(used)`` the bead *Model vs data* shows when none is selected."""
+    from .fourpi_beads import MODEL_PARTS, draw_against_stage, draw_fit, draw_model, draw_modulation, \
+        draw_pupil_values
+    excluded = list(excluded)
+
+    def against_stage(figure, selected, excluded_now):
+        fits = numbers["fits"]()
+        if fits is None:
+            return _not_yet(figure, "the beads are fitted back after calibrating")
+        return draw_against_stage(figure, fits, selected, excluded)
+
+    def model_vs_data(figure, selected, excluded_now, chosen):
+        sections = numbers["sections"]()
+        used = list(sections["used"])
+        chosen_beads = [b for b in selected if b in used]
+        bead = chosen_beads[0] if chosen_beads else (brightest(used) if brightest else used[0])
+        return draw_fit(figure, sections, bead, int(chosen["mirror step"]) - 1)
+
+    def curves(figure, selected, excluded_now):
+        m = numbers["modulation"]()
+        return draw_modulation(figure, np.asarray(m["z_nm"], float), m["data"], m["model"],
+                               cal.parameters.get("coherence"))
+
+    pages = [Page("Model", lambda f, s, e, chosen: draw_model(f, cal, chosen["show"]), follows_selection=False,
+                  controls={"show": MODEL_PARTS}),
+             Page("z against the stage", against_stage),
+             Page("Modulation", curves, follows_selection=False),
+             Page("Parameters", None, follows_selection=False,
+                  table=lambda: (("parameter", "value"), [tuple(r) for r in numbers["parameters"]()]))]
+    if fitted:
+        pages.insert(1, Page("Model vs data", model_vs_data,
+                             controls={"mirror step": tuple(str(m + 1) for m in range(mirror_steps))}))
+        from uipsf.diagnostics.figures import unit_choices
+        pages.append(Page("Pupils", lambda f, s, e, chosen: draw_pupil_values(f, numbers["pupils"](),
+                                                                              chosen["units"]),
+                          follows_selection=False, controls={"units": unit_choices()}))
+    return pages
+
+
 class _FourPi:
     """What the 4Pi mode's methods share: bead scans read through the channel layer -- quadrant files, or
     a DCIMG z stack of the four images on one chip -- their layout the mode's own section (*4Pi*), each bead
@@ -1095,57 +1141,54 @@ class _FourPi:
         run.saved = Path(path)
         return run.saved
 
-    def pages(self, run: Run) -> list:
-        from .fourpi_beads import draw_against_stage, draw_model
+    def _sections(self, run: Run):
+        """*Model vs data*'s numbers (`fourpi_beads.fit_sections`), once; None without a fit of the beads."""
+        images = self._images(run)
+        if images is None:
+            return None
+        if "sections" not in run.extra:
+            from .fourpi_beads import fit_sections
+            run.extra["sections"] = fit_sections(run.result["found"]["beads"], images)
+        return run.extra["sections"]
+
+    def kept(self, run: Run) -> dict:
+        """What a saved run keeps of a 4Pi run to draw its pages again without the bead scans (`saved_run`):
+        the beads fitted back, *Model vs data*'s sections, the modulation curves, the parameters' table, the
+        pupils and the mirror steps -- a few hundred kB; the beads' boxes, tens of MB, come back with the
+        scans.  Every page draws from the same numbers when the run is fresh (`pages_of`)."""
+        from .fourpi_beads import modulation_of, parameter_rows, pupil_values
         cal = self._calibration(run)
-        from .fourpi_beads import (MODEL_PARTS, demodulate, draw_fit, draw_modulation, draw_pupils,
-                                   modulation_curves, parameter_rows)
-        fits = run.extra.get("fits")
         beads = run.result["found"]["beads"]
-        M = beads.data.shape[3]
-        pages = [Page("Model", lambda f, s, e, chosen: draw_model(f, cal, chosen["show"]), follows_selection=False,
-                      controls={"show": MODEL_PARTS}),
-                 Page("z against the stage",
-                      lambda f, s, e: (draw_against_stage(f, fits, s, run.result["excluded"]) if fits is not None
-                                       else _not_yet(f, "the beads are fitted back after calibrating")))]
+        data, model = modulation_of(beads, self._images(run), cal)
         fit = run.result.get("fit")
+        return {"fits": run.extra.get("fits"), "sections": self._sections(run),
+                "modulation": {"z_nm": np.asarray(beads.z_nm, float), "data": data, "model": model},
+                "parameters": [list(r) for r in parameter_rows(run.result, cal)[1]],
+                "pupils": pupil_values(fit) if fit is not None else None,
+                "mirror_steps": int(beads.data.shape[3]), "excluded": [int(b) for b in run.result["excluded"]]}
 
-        def bead_of(selected, images):
-            chosen = [b for b in selected if b in images["used"]]
-            if chosen:
-                return chosen[0]
-            light = beads.data[images["used"]].sum(axis=(1, 2, 3, 4, 5))
-            return images["used"][int(np.argmax(light))]
+    def pages(self, run: Run) -> list:
+        """The pages, from the run's numbers as `kept` gives them, each computed only when its page is drawn."""
+        from .fourpi_beads import modulation_of, parameter_rows, pupil_values
+        cal = self._calibration(run)
+        beads = run.result["found"]["beads"]
+        fit = run.result.get("fit")
+        light = beads.data.sum(axis=(1, 2, 3, 4, 5))
+        cached = {}
 
-        def model_vs_data(figure, selected, excluded, chosen):
-            images = self._images(run)
-            return draw_fit(figure, beads, images, bead_of(selected, images), int(chosen["mirror step"]) - 1)
-
-        def curves(figure, selected, excluded):
-            images = self._images(run)
-            data = model = None
-            if images is not None and M >= 3:
-                used = images["used"]
-                data = modulation_curves(*demodulate(beads.data[used].astype(float), images["background"],
-                                                     images["psi"]))
-                model = modulation_curves(*demodulate(images["model"], images["background"], images["psi"]))
-            if model is None:
-                # no fit of the beads, or no steps to demodulate them with: the saved model's own
-                from ..fourpi import modulation
-                model = {key: np.stack([modulation(cal, zz, r) for zz in beads.z_nm], 1)
-                         for key, r in (("centre", 0.5), ("integrated", 4.0))}
-            return draw_modulation(figure, beads.z_nm, data, model, cal.parameters.get("coherence"))
-
-        pages.append(Page("Modulation", curves, follows_selection=False))
-        pages.append(Page("Parameters", None, follows_selection=False,
-                          table=lambda: parameter_rows(run.result, cal)))
-        if fit is not None:
-            pages.insert(1, Page("Model vs data", model_vs_data,
-                                 controls={"mirror step": tuple(str(m + 1) for m in range(M))}))
-            from uipsf.diagnostics.figures import unit_choices
-            pages.append(Page("Pupils", lambda f, s, e, chosen: draw_pupils(f, fit, chosen["units"]),
-                              follows_selection=False, controls={"units": unit_choices()}))
-        return pages
+        def once(name, make):
+            if name not in cached:
+                cached[name] = make()
+            return cached[name]
+        return pages_of(cal, numbers={
+            "fits": lambda: run.extra.get("fits"),
+            "sections": lambda: self._sections(run),
+            "modulation": lambda: once("modulation", lambda: dict(zip(
+                ("data", "model"), modulation_of(beads, self._images(run), cal)), z_nm=beads.z_nm)),
+            "parameters": lambda: parameter_rows(run.result, cal)[1],
+            "pupils": lambda: once("pupils", lambda: pupil_values(fit)),
+        }, excluded=run.result["excluded"], mirror_steps=beads.data.shape[3], fitted=fit is not None,
+            brightest=lambda used: used[int(np.argmax(light[used]))])
 
     def rows(self, run: Run, marks: dict) -> list:
         beads = run.result["found"]["beads"]
@@ -1669,6 +1712,12 @@ def by_key(key: str):
 def methods_of(sample: str) -> tuple:
     """The methods a sample offers, as the method box names them."""
     return tuple(by_key(k) for k in SAMPLE_METHODS[sample])
+
+
+def base_of(method):
+    """The method as the method box names it: a 4Pi entry's (`FOURPI`) the one it is in the other modes,
+    any other method itself."""
+    return by_key(next((key for key, entry in FOURPI.items() if entry is method), method.key))
 
 
 def sample_of(method) -> str:

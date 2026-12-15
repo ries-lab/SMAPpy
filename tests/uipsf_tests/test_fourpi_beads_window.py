@@ -244,15 +244,11 @@ def test_a_beads_stack_is_its_scan_in_the_order_the_stacks_page_lists_them(tmp_p
     assert {r["stack"] for r in beads.records if Path(r["path"]).parent.name == "a"} == {0}
 
 
-def test_the_pupils_page_draws_both_objectives_phase_and_magnitude():
-    """The *Pupils* page: each objective's phase and magnitude over the aperture, and the coefficients."""
+def _learnt_pupils():
+    """A 4Pi model as the pupil model's fit holds it, with some magnitude, unfitted."""
     import types
 
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
     import torch
-    from smappy.calibrate.fourpi_beads import draw_pupils
 
     import uipsf
     from uipsf.model.fourpi import FourPiModel
@@ -264,8 +260,17 @@ def test_the_pupils_page_draws_both_objectives_phase_and_magnitude():
     values = Params(model.specs(batch, start), 1).physical()
     values["pupil.magnitude"] = torch.linspace(-0.1, 0.1, values["pupil.magnitude"].numel())
     shared = {k: v for k, v in values.items() if not k.startswith("emitter.")}
+    return types.SimpleNamespace(model=model, shared=lambda: shared)
+
+
+def test_the_pupils_page_draws_both_objectives_phase_and_magnitude():
+    """The *Pupils* page: each objective's phase and magnitude over the aperture, and the coefficients."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from smappy.calibrate.fourpi_beads import draw_pupils
     figure = plt.figure()
-    text = draw_pupils(figure, types.SimpleNamespace(model=model, shared=lambda: shared))
+    text = draw_pupils(figure, _learnt_pupils())
     titles = [ax.get_title() for ax in figure.axes]
     rows = [ax.get_ylabel() for ax in figure.axes]
     assert "upper" in rows and "lower" in rows and "mismatch" in rows and "magnitude" in text
@@ -473,3 +478,104 @@ def test_maps_learnt_from_beads_in_one_corner_start_from_the_scans_registration(
                        start_maps=found.maps)
     assert not seen["fixed"]
     assert all(np.allclose(s, m) for s, m in zip(seen["start"]["transforms"], found.maps[1:], strict=True))
+
+
+def _capture_scan(folder, n=31, step_nm=20.0):
+    """A 4Pi bead scan as the Vienna 4Pi's software writes it (`tests.test_fourpi_capture.write_capture`),
+    so the camera and the layout are read from it with nothing typed."""
+    from tests.test_fourpi_capture import write_capture
+    quadrants, size = [(4, 2), (54, 2), (104, 2), (154, 2)], 44
+    layout = from_corners([x for x, _ in quadrants], [y for _, y in quadrants], size, size, flip_x=[0, 0, 1, 1])
+    xy = np.array([[12.3, 12.6], [31.4, 14.2], [14.7, 31.1], [30.2, 29.8]])
+    z = -(np.arange(n) - (n - 1) // 2) * step_nm
+    photons = fourpi.render_frames(fourpi.model_calibration(), layout, np.repeat(np.arange(n), len(xy)),
+                                   np.tile(xy[:, 0], n), np.tile(xy[:, 1], n), np.repeat(z, len(xy)), 30000,
+                                   phase0=0.4, n_frames=n, background=5, seed=0, frame_shape=(48, 200))
+    adu = (photons / 0.24 + 100).astype(np.uint16)
+    return write_capture(folder, adu, quadrants, size=size, roi=(0, 1004), step_um=step_nm / 1000)
+
+
+def _draw(page):
+    import matplotlib
+    matplotlib.use("Agg")
+    from matplotlib.figure import Figure
+    if page.table is not None:
+        return len(page.table()[1])
+    figure = Figure()
+    chosen = {k: (v if isinstance(v, bool) else list(v)[0]) for k, v in (page.controls or {}).items()}
+    page.draw(figure, [], set(), chosen) if page.controls else page.draw(figure, [], set())
+    return len(figure.axes)
+
+
+def test_a_saved_4pi_bead_average_opens_again_with_its_pages_table_and_settings(tmp_path):
+    """A 4Pi bead average saved by the plugin keeps its run (`saved_run`): opened again without the scan its
+    pages draw as the run's did, its beads are in the table, its 4Pi settings come back, and the window opens
+    it in the 4Pi mode.  Before December 2026 a 4Pi calibration kept no run and could not be looked at again."""
+    import shutil
+
+    from smappy.calibrate import saved_run
+    from smappy.plugins import Context, get, settings_from
+    folder = _capture_scan(tmp_path / "interference001")
+    cls = get("Localize/PSF calibration")
+    result = cls().run(Context(), settings_from(cls.Settings, {
+        "stacks": str(folder), "method": "average", "mode": "4Pi", "fourpi.roi_size": 13,
+        "save_as": str(tmp_path / "beads_4pi.h5")}))
+    path = tmp_path / "beads_4pi.h5"
+    assert result.data["saved"] == str(path)
+    run = saved_run.load(path)
+    record = run.result.record
+    assert (record["method"], record["mode"], record["sample"]) == ("average", "4Pi", "beads in a z stack")
+    assert isinstance(run.result.calibration, fourpi.FourPiCalibration)
+    drawn = {p.title: _draw(p) for p in saved_run.ENTRY.pages(run)}
+    assert set(drawn) == {"Model", "z against the stage", "Modulation", "Parameters"}
+    assert drawn["z against the stage"] > 0 and drawn["Modulation"] == 2 and drawn["Parameters"] > 0
+    fits = record["fourpi"]["fits"]
+    assert all(abs(s - 1) < 0.1 for s in fits["slope"].values())
+    assert len(saved_run.ENTRY.rows(run, {})) == len(record["rows"]) == 4
+    assert saved_run.settings_of(record)["fourpi"].roi_size == 13
+    assert "beads" in saved_run.ENTRY.summary(run)
+
+    # the window: the 4Pi mode, the bead average, its pages; the scan found where it was
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    from smappy.calibrate.psf_window import PSFCalibrationWindow
+    QApplication.instance() or QApplication([])
+    window = PSFCalibrationWindow([])
+    try:
+        assert window.open_calibration(path)
+        assert window.mode_box.currentText() == "4Pi" and window.method.key == "fourpi_average"
+        assert window.fourpi_form.value().roi_size == 13 and len(window.paths) == 1
+        assert "Modulation" in [window.tabs.tabText(i) for i in range(window.tabs.count())]
+        assert window.bead_table.rowCount() == 4
+        # without its scan, Cancel to the question where it is now: the pages alone; Browse stacks... says why
+        shutil.rmtree(folder)
+        window._ask = lambda box: [b.click() for b in box.buttons()
+                                   if box.buttonRole(b) == box.ButtonRole.RejectRole]
+        assert window.open_calibration(path) and window.paths == []
+        assert window.tabs.count() >= 4
+    finally:
+        window.close()
+
+
+def test_the_pupils_page_draws_the_same_from_the_numbers_a_saved_run_keeps(tmp_path):
+    """*Pupils* of a learnt model and of the numbers kept of it (`pupil_values`, through the saved run's
+    HDF5 tree) are the same figure: the same axes, titles and images."""
+    import h5py
+    import matplotlib
+    matplotlib.use("Agg")
+    from matplotlib.figure import Figure
+    from smappy.calibrate import saved_run
+    from smappy.calibrate.fourpi_beads import draw_pupil_values, draw_pupils, pupil_values
+    fit = _learnt_pupils()
+    with h5py.File(tmp_path / "t.h5", "w") as f:
+        saved_run._put(f, "pupils", pupil_values(fit))
+    with h5py.File(tmp_path / "t.h5", "r") as f:
+        kept = saved_run._get(f["pupils"])
+    live, again = Figure(), Figure()
+    draw_pupils(live, fit, "nm")
+    draw_pupil_values(again, kept, "nm")
+    assert [a.get_title() for a in live.axes] == [a.get_title() for a in again.axes]
+    for a, b in zip(live.axes, again.axes):
+        for x, y in zip(a.get_images(), b.get_images()):
+            assert np.allclose(np.ma.filled(x.get_array(), np.nan), np.ma.filled(y.get_array(), np.nan),
+                               equal_nan=True)

@@ -26,8 +26,11 @@ its pages show of a run (the user's, November 2026):
 `load` reads it back as a `Run` whose result is a `SavedRun`, and `ENTRY` is the method entry the window
 uses for such a run (pages, table, summary), whatever method made it.  All of it is a few hundred kB.
 
-For the pupil model and the bead average, one channel or two (`RECORDED`): their pages are what is kept
-here.  The other methods' files are opened as before, from what the fitters read.
+For the pupil model and the bead average, one channel or two, and in the 4Pi mode (`RECORDED`): their pages
+are what is kept here.  A 4Pi run keeps, in place of the views and the fit quality, the numbers its own pages
+draw from (`psf_methods._FourPi.kept`): the beads fitted back, each bead's centre and row against the model,
+the modulation curves, the parameters' table and the pupils -- the beads' boxes, tens of MB, come back with
+the scans.  The other methods' files are opened as before, from what the fitters read.
 
 The layout: the group's values as a tree -- a dict a group, a list or tuple a group of numbered entries
 (attribute ``kind``), an array a dataset, anything else a JSON string dataset (attribute ``json``): JSON in
@@ -50,8 +53,11 @@ GROUP = "psf_window"
 #: the model a pupil model's run started from, as a uipsf model group of the file (`uipsf.load_model`'s group)
 START = "psf_window_start"
 VERSION = 1
-#: the methods whose runs are kept, by key
-RECORDED = ("pupil", "average")
+#: the methods whose runs are kept, by key: the 4Pi mode's beads too (2026-12-15: a 4Pi bead calibration
+#: could not be looked at again at all), not its in situ, whose run is a movie's
+RECORDED = ("pupil", "average", "fourpi_pupil", "fourpi_average")
+#: the mode a 4Pi run is kept in, and opened again in
+FOURPI_MODE = "4Pi"
 
 
 # ------------------------------------------------------------------ the tree
@@ -144,6 +150,8 @@ def _camera(camera) -> Optional[dict]:
 
 def _records(run):
     result = run.result
+    if isinstance(result, dict):                  # a 4Pi run's: its beads as the scans gave them
+        return result["found"]["beads"].records
     rois = getattr(result, "rois", None)
     return getattr(rois, "records", None) if rois is not None else result.beads.records
 
@@ -165,14 +173,18 @@ def _views(views) -> Optional[dict]:
 def record_of(method, run, paths=None) -> dict:
     """What `write` keeps of ``run``, as a tree of plain values and arrays (module docstring)."""
     from .. import __version__
-    from .psf_methods import _positions, sample_of
+    from .psf_methods import _positions, base_of, sample_of
     inputs = run.extra.get("inputs") or {}
     paths = list(paths if paths is not None else run.extra.get("paths") or [])
     marks = method.initial_marks(run)
     rows = method.rows(run, marks)
+    fourpi = hasattr(method, "kept")
+    # a 4Pi method by the method box's key and the mode, as the window is set to open it again
+    base = base_of(method)
     record = {
-        "version": VERSION, "method": method.key, "sample": sample_of(method),
-        "mode": "Dual colour" if run.dual else "Single channel", "dual": bool(run.dual),
+        "version": VERSION, "method": base.key, "sample": sample_of(base),
+        "mode": FOURPI_MODE if fourpi else "Dual colour" if run.dual else "Single channel",
+        "dual": bool(run.dual),
         "date": datetime.now().isoformat(timespec="seconds"),
         "smappy": __version__, "settings": _settings(inputs), "camera": _camera(inputs.get("camera")),
         "sources": [_source(p, Path(run.saved)) for p in paths],
@@ -185,6 +197,8 @@ def record_of(method, run, paths=None) -> dict:
         "detected": run.extra.get("detected") or "",
         "views": _views(run.extra.get("views")), "quality": run.extra.get("quality"),
     }
+    if fourpi:
+        record["fourpi"] = method.kept(run)
     spline = getattr(run.result, "calibration", None)
     if spline is not None:
         # where the PSF is narrowest in x and in y, kept as numbers: the summary says it in words
@@ -276,7 +290,10 @@ class SavedRun:
         return SimpleNamespace(sources=self.sources, records=[])
 
 
-def _load_calibration(path, dual: bool):
+def _load_calibration(path, dual: bool, fourpi: bool = False):
+    if fourpi:
+        from ..fourpi import load_fourpi_calibration
+        return load_fourpi_calibration(path)
     if dual:
         from .dual import load_dual_color_calibration
         return load_dual_color_calibration(path)
@@ -295,15 +312,14 @@ def _views_of(saved: Optional[dict]):
 
 def load(path):
     """The run kept in the calibration at ``path`` as a `psf_methods.Run` (`extra["loaded"]`), its result a
-    `SavedRun`; a ValueError where the file keeps none (saved before November 2026, or by another method)."""
+    `SavedRun`; a ValueError where the file keeps none (`no_run`)."""
     import h5py
 
     from .psf_methods import Run
     path = Path(path)
     with h5py.File(path, "r") as f:
         if GROUP not in f:
-            raise ValueError(f"{path.name} keeps no run of the PSF calibration window: it was saved before "
-                             f"November 2026 or by a method that keeps none, and only its spline can be used")
+            raise ValueError(no_run(path, f))
         version = int(f[GROUP].attrs.get("version", 0))
         if version > VERSION:
             raise ValueError(f"{path.name} keeps its run as version {version}; this SMAPpy reads up to "
@@ -311,8 +327,9 @@ def load(path):
         record = {name: _get(f[GROUP][name]) for name in f[GROUP]}
         has_start = START in f
     dual = bool(record.get("dual"))
-    saved = SavedRun(path, record, _load_calibration(path, dual))
-    if record.get("method") == "pupil":
+    fourpi = record.get("mode") == FOURPI_MODE
+    saved = SavedRun(path, record, _load_calibration(path, dual, fourpi))
+    if record.get("method") == "pupil" and not fourpi:          # a 4Pi file holds no uipsf model
         import uipsf
         saved.learned = uipsf.load_model(path)
         if has_start:
@@ -323,15 +340,31 @@ def load(path):
     return Run(saved, dual, path, extra)
 
 
+def no_run(path: Path, f) -> str:
+    """Why the calibration at ``path`` (open as ``f``) keeps no run to show again, in words the user can act
+    on: a file the fitters read is still a calibration, only its pages are not in it."""
+    from ..fourpi import FORMAT
+    if f.attrs.get("format") == FORMAT:
+        what, when = "4Pi model", ("saved before 4Pi runs were kept (December 2026), or by 4Pi in situ, "
+                                   "whose run is a movie's and is not kept")
+    else:
+        what, when = "spline", ("saved before November 2026, or by a method whose runs are not kept: only the "
+                                "pupil model's and the bead average's are")
+    return (f"{path.name} keeps no run of the PSF calibration window to show again: it was {when}.  Its "
+            f"{what} can still be used by the fitters")
+
+
 def settings_of(record: dict) -> dict:
     """The parts' settings as kept, as the dataclasses the window's forms hold: run, optics, model, spline
     and detection (the dual form's in dual colour), each only where it was kept."""
     from ..plugins import settings_from
     from .core import CalibrationSettings
     from .dual import DualColorSettings
+    from .fourpi_beads import FourPiBeadSettings
     from .pupil import BeadSettings, OpticsSettings, RunSettings, SplineSettings
     classes = {"run": RunSettings, "optics": OpticsSettings, "model": BeadSettings, "spline": SplineSettings,
-               "detection": DualColorSettings if record.get("dual") else CalibrationSettings}
+               "detection": DualColorSettings if record.get("dual") else CalibrationSettings,
+               "fourpi": FourPiBeadSettings}
     kept = record.get("settings") or {}
     return {name: settings_from(cls, kept[name]) for name, cls in classes.items() if name in kept}
 
@@ -406,12 +439,14 @@ class Loaded:
     def summary(self, run) -> str:
         record = run.result.record
         text = record.get("summary", "")
-        if "focal separation" not in text:           # kept before the summary said it
+        if "focal separation" not in text and record.get("mode") != FOURPI_MODE:   # kept before it said it
             from .psf_methods import focal_text
             text += focal_text(run.result.calibration)
         return f"opened {run.result.path.name} ({record.get('date', '?')}): {text}"
 
     def stacks(self, run):
+        """The beads' views and the calibration; no views for a 4Pi run, whose beads' boxes come back only
+        with the scans (the window says so)."""
         cal = run.result.calibration
         return run.extra.get("views"), getattr(cal, "main", cal)
 
@@ -428,6 +463,8 @@ class Loaded:
         from .psf_methods import Page, _model_page, _not_yet
         saved = run.result
         method, dual = saved.method, run.dual
+        if saved.record.get("mode") == FOURPI_MODE:
+            return _fourpi_pages(saved)
         pages = []
         if saved.learned is not None:
             from uipsf.diagnostics.figures import draw_atlas, draw_pupil_and_zernikes, unit_choices, zernike_table
@@ -474,6 +511,36 @@ class Loaded:
             table = SimpleNamespace(beads=BeadTable(rows, {}))
             pages.append(Page("Beads", lambda f, s, e: draw_beads(f, table, s)))
         return pages
+
+
+def _fourpi_pages(saved: SavedRun) -> list:
+    """A 4Pi run's pages from what its file kept (`psf_methods._FourPi.kept`), drawn as a fresh run's are
+    (`psf_methods.pages_of`)."""
+    from .psf_methods import pages_of
+    kept = saved.record.get("fourpi") or {}
+    sections = kept.get("sections")
+    light = None
+    if sections is not None:
+        light = {b: float(np.nansum(v)) for b, v in zip(sections["used"], np.asarray(sections["centre"]["data"]))}
+    return pages_of(saved.calibration, numbers={
+        "fits": lambda: _fits(kept.get("fits")), "sections": lambda: sections,
+        "modulation": lambda: kept.get("modulation"), "parameters": lambda: kept.get("parameters") or [],
+        "pupils": lambda: kept.get("pupils")},
+        excluded=kept.get("excluded", ()), mirror_steps=int(kept.get("mirror_steps", 1)),
+        fitted=kept.get("pupils") is not None and sections is not None,
+        brightest=(lambda used: max(used, key=light.get)) if light else None)
+
+
+def _fits(fits: Optional[dict]) -> Optional[dict]:
+    """`fourpi_beads.bead_fits` as kept: its per-bead numbers back under the beads' numbers."""
+    if fits is None:
+        return None
+    out = dict(fits)
+    for key in ("slope", "scatter", "phase_slope"):
+        out[key] = {int(k): float(v) for k, v in (fits.get(key) or {}).items()}
+    for key in ("z", "phase", "stage"):
+        out[key] = np.asarray(fits[key], float)
+    return out
 
 
 def _pixel_nm(record: dict):
