@@ -3532,15 +3532,20 @@ lower_noll7002 (only Noll 7 = +20 nm).
 The x/y focal separation fell from 243-275 nm to 4-15 nm.  For the cosine and symmetric modes a learnt
 coefficient A is corrected by a mirror setting D of the same sign (learnt after = A - D); the x-odd modes
 (coma x) change sign between quadrants 1-2 and 3-4, which the layout mirrors.  **The sine modes are
-reversed**: Noll 7, 17, 19 and 21 moved against their settings between flat and corrected (21 from +4.5
-to +12.5 nm), and +20 nm of Noll 7 alone raised the learnt Noll 7 by +10 to +15.5 nm in all four
-quadrants, where a cosine mode falls.  A y flip between the mirror's pupil coordinates and the image's
-does that; the lower arm's only, the upper's untested.  Open: Noll 12 (a cosine mode) moved as if
-reversed in the corrected stack and barely in the Noll 7 one; coma comes through at about 65 % (some of
-it the model's drift through focus); and the Noll 7 run moved the astigmatism by about -6 nm.  The
-learnt totals: 13.6-14.7 nm RMS flat, 6.3-7.7 corrected, the quadrants' spread 2-4 nm against a
-1 nm CRLB.  To set the mirror from a learnt pupil, keep the sign of the cosine and symmetric modes and
-reverse the sine modes' -- until the control software's convention is settled.
+reversed**: +20 nm of Noll 7 alone raised the learnt Noll 7 by +10 to +15.5 nm in all four quadrants,
+where a cosine mode falls.  A y flip between the mirror's calibration frame and the image's does that;
+the control software applies none (its `compose` is dmlib's control matrix as it is), so the flip is in
+the optical path -- the lower arm's only, the upper's untested.  The corrected stack is weaker evidence:
+its correction came from the panel's own mode scans (a camera metric's peak, which no frame flip can
+reverse), and the sine modes that grew there (Noll 7, 17, 19, 21; 21 from +4.5 to +12.5 nm) are where
+those scans' curves were nearly flat, so they were set poorly, not the wrong way round.  Open: Noll 12
+(a cosine mode) moved as if reversed in the corrected stack and barely in the Noll 7 one; coma comes
+through at about 65 % (some of it the model's drift through focus, some of it turned into a sideways
+shift); and the Noll 7 run moved the astigmatism by about -6 nm.  The learnt totals: 13.6-14.7 nm RMS
+flat, 6.3-7.7 corrected, the quadrants' spread 2-4 nm against a 1 nm CRLB.  To set the mirror from a
+learnt pupil, keep the sign of the cosine and symmetric modes and reverse the sine modes'; a correction
+the panel scanned needs no such turn.  Bead stacks with +20 nm of Noll 8 and of Noll 12, and Noll 7 on
+the upper arm, would settle the rest.
 
 **The mirrors kept with a calibration.**  A pupil learnt from beads holds what the mirrors applied, so it
 is the PSF of a sample imaged with the same settings only, and lower001's calibration is not the lower

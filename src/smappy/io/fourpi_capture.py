@@ -226,7 +226,9 @@ def mirrors(rec: dict) -> Optional[dict]:
             out[arm] = {int(j): float(v) for j, v in ((m or {}).get("modes_nm") or {}).items()}
         else:
             out[arm] = {"state": kind or "unknown"}
-    if ((rec.get("panel") or {}).get("at_start") or {}).get("dm_changes_during_run"):
+    # Both snapshots carry the log, and only the one taken at the end can hold a change made during the run.
+    panel = rec.get("panel") or {}
+    if any((panel.get(when) or {}).get("dm_changes_during_run") for when in ("at_start", "at_end")):
         out["changed"] = True
     return out
 

@@ -208,3 +208,11 @@ def test_a_calibration_keeps_its_beads_mirrors_and_a_fit_of_a_movie_with_others_
     h5py.File(mixed, "w").close()
     assert fourpi_capture.keep_mirrors(mixed, [flat, corrected]) is None
     assert fourpi_capture.calibrated_mirrors(mixed) is None
+
+
+def test_a_mirror_change_logged_only_at_the_runs_end_counts_as_changed(tmp_path):
+    folder = write_capture(tmp_path / "beads001", _blank(6), VIENNA)
+    record = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))
+    assert "changed" not in fourpi_capture.mirrors(record)
+    record["panel"]["at_end"] = {"dm_changes_during_run": [{"event": "sending", "first_affected_index": 3}]}
+    assert fourpi_capture.mirrors(record)["changed"] is True
