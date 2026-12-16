@@ -1,6 +1,8 @@
 .venv/
 build/
 *.so
+# the C++ extensions as Windows builds them (`python setup.py build_ext --inplace`)
+*.pyd
 *.png
 # the icon PNGs ship in the wheel (package-data); scripts/make_icon.py draws them
 !src/smappy/data/icons/*.png
