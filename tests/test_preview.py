@@ -154,3 +154,16 @@ def test_the_reported_cutoff_is_the_one_detection_applied(stack, mode, value):
     lines = [line.get_ydata()[0] for line in bar.lines]
     assert lines == [pytest.approx(cutoff)]
     plt.close(figure)
+
+
+def test_a_preview_past_the_end_warns_and_shows_the_last_frame(stack):
+    plugin, session = GaussianFit(), Session()
+    last = plugin.preview(session.context(), settings_for(plugin, stack), frame=0)
+    ctx = session.context()
+    result = plugin.preview(ctx, settings_for(plugin, stack), frame=5000)
+    assert result.data["frame"] > 0 and last.data["frame"] == 0
+    assert [w for w in ctx.warnings if "frame 5000 is not in the movie" in w
+            and f"frame {result.data['frame']} is shown" in w]
+    ctx = session.context()
+    plugin.preview(ctx, settings_for(plugin, stack), frame=result.data["frame"])
+    assert not [w for w in ctx.warnings if "not in the movie" in w]

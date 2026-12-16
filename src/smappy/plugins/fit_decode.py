@@ -63,6 +63,7 @@ from .fit import (
     _FitPlugin,
     _open,
     move_shown,
+    preview_index,
 )
 from .fit_4pi import FourPiRegistrationSettings
 
@@ -770,7 +771,7 @@ class DecodeFit(_FitPlugin):
             raise ValueError(f"could not read the camera from {src.path}")
         camera.require("conversion", "offset")
         predictor = self.model(settings, camera)
-        index = int(np.clip(frame, 0, max(source.n_frames - 1, 0)))
+        index = preview_index(ctx, frame, source.n_frames)
         k = predictor.window
         start, stop = max(index - k, 0), min(index + k + 1, source.n_frames)
         frames = np.concatenate([block for _, block in source.frames(chunk=stop - start, start=start, stop=stop)])

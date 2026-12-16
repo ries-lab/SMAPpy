@@ -16,7 +16,8 @@ import traceback
 from typing import List, Optional, Type
 
 from PySide6.QtCore import QElapsedTimer, QObject, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QKeySequence, QShortcut, QTextCursor
+from PySide6.QtGui import (QColor, QKeySequence, QShortcut, QSyntaxHighlighter, QTextCharFormat,
+                           QTextCursor)
 from PySide6.QtWidgets import (QCheckBox, QHBoxLayout, QLabel, QMainWindow,
                                QMessageBox, QPlainTextEdit, QPushButton,
                                QSizePolicy, QSpinBox, QToolButton, QVBoxLayout,
@@ -34,7 +35,19 @@ from .widgets import ColumnScroll, note_style
 MAX_CHOICES = 8
 
 # the status of a run that warned: what was said is in the output box
-WARNING_STYLE = "color: #c06000; font-weight: bold;"
+WARNING_COLOUR = "#c06000"
+WARNING_STYLE = f"color: {WARNING_COLOUR}; font-weight: bold;"
+
+
+class _WarningLines(QSyntaxHighlighter):
+    """The output box's warnings in the warning colour.  A highlighter, because a colour given to the
+    appended text itself is inherited by every plain line appended after it."""
+
+    def highlightBlock(self, text: str) -> None:
+        if text.startswith("warning: "):
+            style = QTextCharFormat()
+            style.setForeground(QColor(WARNING_COLOUR))
+            self.setFormat(0, len(text), style)
 RESULT_TIP = ("show what the run made: its figures (the drift curves, say), "
               "or, when it drew none, its text in a window of its own")
 
@@ -297,6 +310,7 @@ class PluginPanel(QWidget):
         layout.addLayout(status_row)
         self.output = QPlainTextEdit(readOnly=True, maximumBlockCount=500)
         self.output.setFixedHeight(90)
+        self._warning_lines = _WarningLines(self.output.document())
         layout.addWidget(self.output)
         # Copy settings / Paste settings on a right-click, wherever the panel
         # sits -- a tab, a detached section, a window of its own: on the

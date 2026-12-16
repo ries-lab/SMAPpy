@@ -1364,7 +1364,7 @@ class _FitPlugin(Plugin):
         if not src.path:
             raise ValueError("choose a source file")
         source = _open(src, watch=False)
-        index = int(np.clip(frame, 0, max(source.n_frames-1, 0)))
+        index = preview_index(ctx, frame, source.n_frames)
         # not `resolve`: that insists on a complete camera, and a preview is
         # how a threshold gets set -- a missing pixel size must not stand in
         # the way of looking at one frame.  What detection needs (conversion
@@ -1772,6 +1772,19 @@ def _until(blocks, stop_event):
         if stop_event is not None and stop_event.is_set():
             return
         yield item
+
+
+def preview_index(ctx: Context, frame: int, n_frames: int) -> int:
+    """The frame a preview shows: the one asked for, or the movie's nearest, with a warning -- shown in
+    silence, the last frame was taken for the one asked for."""
+    last = max(int(n_frames) - 1, 0)
+    index = min(max(int(frame), 0), last)
+    if index != frame:
+        text = (f"frame {frame} is not in the movie, whose frames are 0 to {last}: "
+                f"frame {index} is shown instead")
+        if text not in ctx.warnings:            # a two-channel preview may be drawn twice
+            ctx.warn(text)
+    return index
 
 
 def _open(src: SourceSettings, watch: bool, stop_event=None):
@@ -3243,7 +3256,7 @@ class _TwoChannelFit(_FitPlugin):
         except Exception as error:
             return self._frame_preview(ctx, settings, frame, unfitted=f"the channels not cut: {error}")
         layout = source.layout
-        index = int(np.clip(frame, 0, max(source.n_frames - 1, 0)))
+        index = preview_index(ctx, frame, source.n_frames)
         camera = self._camera(settings)
         if camera is None:
             raise ValueError(f"could not read the camera from {src.path}")

@@ -50,6 +50,7 @@ from .fit import (
     SourceSettings,
     _FitPlugin,
     _open,
+    preview_index,
 )
 from .overlay_channels import SOURCES, OverlaySettings
 
@@ -529,7 +530,7 @@ class FitTracks(_FitPlugin):
         camera.require("conversion", "offset")
         options = options_of(settings)
         n = source.n_frames
-        index = int(np.clip(frame, 0, max(n - 1, 0)))
+        index = preview_index(ctx, frame, n)
         half = options.static_half_frames
         # every other frame may be another half's: twice the own frames, and the filter's window
         span = 2 * (max(half, 8) + 6)

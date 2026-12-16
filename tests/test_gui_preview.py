@@ -273,3 +273,16 @@ def test_a_chain_step_hides_what_its_plugin_hides(app):
     step = panel.form.fields["algorithms"]          # the step, by its title
     assert step.sections["dbscan"].isHidden()
     assert not step.sections["voronoi"].isHidden()
+
+
+def test_a_warning_is_coloured_in_the_output_and_the_line_after_it_is_not(app):
+    from smappy.gui.plugin_panel import WARNING_COLOUR, PluginPanel
+    panel = PluginPanel(GaussianFit, Session())
+    panel._on_stream("warning", "frame 9 is not in the movie")
+    panel.output.appendPlainText("frame 2: 4 candidates")
+    app.processEvents()
+    document = panel.output.document()
+    warned, plain = (document.findBlockByNumber(document.blockCount() - k).layout().formats()
+                     for k in (2, 1))
+    assert warned[0].format.foreground().color().name() == WARNING_COLOUR
+    assert not plain

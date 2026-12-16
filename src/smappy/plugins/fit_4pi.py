@@ -31,7 +31,8 @@ import numpy as np
 from ..channels import FourPiChannelsSettings
 from ..figure_layout import best_grid
 from . import Context, FormState, Notice, Plot, Result, param, register
-from .fit import (_FitPlugin, _Finishing, _Reading, _Writing, CameraMetadata, channel_photons)
+from .fit import (_FitPlugin, _Finishing, _Reading, _Writing, CameraMetadata, channel_photons,
+                  preview_index)
 
 MODEL_FILTER = "4Pi models (*.h5)"
 REGISTRATION_FILTER = "Channel registrations (*.json)"
@@ -620,7 +621,7 @@ class FourPiFit(_FitPlugin):
             raise ValueError("choose a source file")
         source = self.open_source(settings)
         layout = source.layout
-        index = int(np.clip(frame, 0, max(source.n_frames - 1, 0)))
+        index = preview_index(ctx, frame, source.n_frames)
         camera = self._camera(settings)
         if camera is None:
             raise ValueError(f"could not read the camera from {src.path}")

@@ -42,6 +42,7 @@ into the camera fields.  **Preview** runs detection on one frame and shows it, w
 way to set the detection threshold.  The red line on the filtered image's
 colour bar, and the number in its title, is the cutoff detection applied to
 that frame -- for a dynamic cutoff, worked out from that frame's local maxima.
+A frame number past the end of the movie shows the last frame, with a warning.
 
 ## How it works
 

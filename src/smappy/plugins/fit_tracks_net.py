@@ -39,6 +39,7 @@ from .fit import (
     OutputSettings,
     SourceSettings,
     _open,
+    preview_index,
 )
 from .fit_decode import DEVICES
 from .fit_tracks import LABEL as FMS_LABEL
@@ -428,7 +429,7 @@ class FitTracksNet(FitTracks):
         camera.require("conversion", "offset")
         predictors = self.model(settings, camera)
         n = source.n_frames
-        index = int(np.clip(frame, 0, max(n - 1, 0)))
+        index = preview_index(ctx, frame, n)
         span = 4 * (max(p.window for p in predictors) + 3)
         start, stop = max(index - span, 0), min(index + span + 1, n)
         frames = np.concatenate([b for _, b in source.frames(chunk=stop - start, start=start, stop=stop)])
