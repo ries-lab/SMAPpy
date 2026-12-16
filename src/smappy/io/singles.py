@@ -51,11 +51,12 @@ def single_image_files(folder) -> List[Path]:
     claiming them here would take those paths away from the readers that
     understand their metadata.
     """
+    from .abbelight import is_acquisition, is_rendered
     folder = Path(folder)
-    if not folder.is_dir() or (folder / "NDTiff.index").exists():
-        return []
+    if not folder.is_dir() or (folder / "NDTiff.index").exists() or is_acquisition(folder):
+        return []                # Abbelight's snapshots are an image each, not the frames of one movie
     files = [p for p in folder.iterdir()
-             if p.is_file() and p.suffix.lower() in (".tif", ".tiff")]
+             if p.is_file() and p.suffix.lower() in (".tif", ".tiff") and not is_rendered(p)]
     if len(files) < 2 or any(OME_SERIES.search(p.name) for p in files):
         return []
     files = sorted(files, key=_order)

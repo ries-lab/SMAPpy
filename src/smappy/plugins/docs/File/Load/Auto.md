@@ -1,6 +1,6 @@
 ---
-version: "9"
-covers: [smappy.io.formats.load, smappy.io.formats.wanted_columns, smappy.io.formats.catalog, smappy.io.formats.estimate_bytes, smappy.io.column_types.narrow, smappy.io.column_types.is_time, smappy.io.column_types.offset_heavy, smappy.plugins.file.columns_of, smappy.io.formats.reader_for, smappy.io.formats._is_smappy, smappy.io.formats._has_saveloc, smappy.session.read_localizations, smappy.io.formats._load_smappy, smappy.io.hdf5.load_localizations, smappy.io.formats._load_sml, smappy.io.formats._sml_entries_h5, smappy.io.formats._sml_file, smappy.io.formats._in_files, smappy.io.formats.sml_sites_project, smappy.io.formats._sml_shape, smappy.io.mcos.Store, smappy.io.formats._load_minflux, smappy.io.minflux.records, smappy.io.minflux.from_json, smappy.io.minflux.table, smappy.io.minflux._fields, smappy.io.minflux._cfr_iteration, smappy.io.minflux._joined, smappy.io.minflux.crlb_xy, smappy.io.minflux.crlb_z, smappy.io.minflux.photon_split, smappy.io.minflux.pattern_sizes, smappy.io.minflux.iteration_patterns, smappy.io.minflux.leading_index, smappy.io.minflux._unnested, smappy.io.minflux.sequences, smappy.io.minflux.wavelength_nm, smappy.io.minflux.excitation_nm, smappy.io.minflux._bound, smappy.io.minflux.sequence, smappy.io.minflux.is_tracking, smappy.io.msr.contents, smappy.io.msr.load, smappy.io.msr.read_files, smappy.io.msr.read_measurement, smappy.io.msr.select, smappy.io.msr.merge, smappy.io.msr.bead_table, smappy.io.msr.mbm_key, smappy.io.msr.mbm_partner, smappy.io.msr.image, smappy.io.obf.stacks, smappy.io.obf.read_stack, smappy.io.zarr_lite.archive_files, smappy.io.zarr_lite.read_array, smappy.io.blosc.decode, smappy.io.blosc.lz4_block, smappy.session._saved_files, smappy.group.by_trace, smappy.io.formats._load_csv, smappy.io.formats.guess_csv_mapping, smappy.io.formats.csv_columns, smappy.io.formats.column_name, smappy.io.conversions.conversion_for, smappy.io.picasso.load, smappy.io.picasso.unwritten, smappy.io.picasso.read_info, smappy.io.decode.load, smappy.io.decode._per_channel]
+version: "10"
+covers: [smappy.io.formats.load, smappy.io.formats.wanted_columns, smappy.io.formats.catalog, smappy.io.formats.estimate_bytes, smappy.io.column_types.narrow, smappy.io.column_types.is_time, smappy.io.column_types.offset_heavy, smappy.plugins.file.columns_of, smappy.io.formats.reader_for, smappy.io.formats._is_smappy, smappy.io.formats._has_saveloc, smappy.session.read_localizations, smappy.io.formats._load_smappy, smappy.io.hdf5.load_localizations, smappy.io.formats._load_sml, smappy.io.formats._sml_entries_h5, smappy.io.formats._sml_file, smappy.io.formats._in_files, smappy.io.formats.sml_sites_project, smappy.io.formats._sml_shape, smappy.io.mcos.Store, smappy.io.formats._load_minflux, smappy.io.minflux.records, smappy.io.minflux.from_json, smappy.io.minflux.table, smappy.io.minflux._fields, smappy.io.minflux._cfr_iteration, smappy.io.minflux._joined, smappy.io.minflux.crlb_xy, smappy.io.minflux.crlb_z, smappy.io.minflux.photon_split, smappy.io.minflux.pattern_sizes, smappy.io.minflux.iteration_patterns, smappy.io.minflux.leading_index, smappy.io.minflux._unnested, smappy.io.minflux.sequences, smappy.io.minflux.wavelength_nm, smappy.io.minflux.excitation_nm, smappy.io.minflux._bound, smappy.io.minflux.sequence, smappy.io.minflux.is_tracking, smappy.io.msr.contents, smappy.io.msr.load, smappy.io.msr.read_files, smappy.io.msr.read_measurement, smappy.io.msr.select, smappy.io.msr.merge, smappy.io.msr.bead_table, smappy.io.msr.mbm_key, smappy.io.msr.mbm_partner, smappy.io.msr.image, smappy.io.obf.stacks, smappy.io.obf.read_stack, smappy.io.zarr_lite.archive_files, smappy.io.zarr_lite.read_array, smappy.io.blosc.decode, smappy.io.blosc.lz4_block, smappy.session._saved_files, smappy.group.by_trace, smappy.io.formats._load_csv, smappy.io.formats.guess_csv_mapping, smappy.io.formats.csv_columns, smappy.io.formats.column_name, smappy.io.conversions.conversion_for, smappy.io.abbelight.load_table, smappy.io.abbelight.is_table, smappy.io.abbelight.corner, smappy.io.picasso.load, smappy.io.picasso.unwritten, smappy.io.picasso.read_info, smappy.io.decode.load, smappy.io.decode._per_channel]
 ---
 
 ## What it does
@@ -34,6 +34,10 @@ is inside.  It is what File > Open does.  The formats:
 * **DECODE** -- `.h5` written by DECODE
   ([Speiser et al. 2021](https://doi.org/10.1038/s41592-021-01236-x)), a
   deep-learning localization program;
+* **Abbelight** -- `Nano-2D_drifted.csv`, `Nano-2D_stable.csv`: the
+  localizations an Abbelight microscope's software exports, recognised by
+  the acquisition's folder they are in, and turned the way its raw images
+  are;
 * **csv** -- `.csv`, `.txt`, `.tsv`: a table written as text, every column
   of it, with the meaning of the usual ones guessed from the header --
   ThunderSTORM's export
@@ -102,8 +106,8 @@ with tempfile.TemporaryDirectory() as folder:
 ```
 
 **1. By the name.**  The readers whose endings match the file's name are
-the candidates, in the order smappy HDF5, SMAP, MINFLUX, Abberior MSR, csv, Picasso,
-DECODE.  Upper and lower case do
+the candidates, in the order smappy HDF5, SMAP, MINFLUX, Abberior MSR, Abbelight, csv,
+Picasso, DECODE.  Upper and lower case do
 not matter.
 
 **2. By the contents**, where one ending could be more than one thing:
@@ -111,6 +115,8 @@ not matter.
 * an `.hdf5` or `.h5` file is read as this program's if it has a `/locs`
   group, as Picasso's if `/locs` is a single dataset, and as DECODE's if it
   has a `/data` group with `xyz` and a `/meta`;
+* a `.csv` file is read as Abbelight's if its name starts with `Nano-` and it
+  lies in the folder of one of its acquisitions;
 * a `.mat` file is read as SMAP's if its name ends in `_sml.mat` or it
   holds a variable `saveloc`.
 
@@ -472,6 +478,31 @@ channel; each becomes an attribute per channel -- `photons_ch0` and
 as SMAPpy's own fit with a DECODE-Plex model names them, so *Assign colours*
 reads them.  `photons` is then the two channels' sum (its error theirs in
 quadrature) and `background` the first channel's.
+
+**Abbelight.**  The software writes a table beside the movie it was fitted
+from, with ThunderSTORM's headers, so its attributes are those of a csv,
+below: `x_nm`, `y_nm`, `frame`, `photons`, `xy_err_nm` and `id`.  Four things
+are done that a csv of those headers does not get:
+
+* **y is turned over.**  Abbelight's y runs up from the lower edge of the
+  image; here it runs down from the upper, as the pixels of the raw images do.
+* **x and y are moved to where the image lies on the camera chip**, as every
+  fit here is, so the table and a fit of the same movie lie on each other.
+  The files do not say where that is; the centre of the chip is taken, where
+  it was in the data looked at.
+* **The rows are put in order of the frames**, which count from 0.  The
+  *stable* table -- the *drifted* one after the software's drift correction --
+  is written in blocks of frames, each backwards.
+* **Rows without a position are left out.**  The drift correction gives none
+  for the last frame of each block (834 of 388,358 rows in one file).
+
+The pixel size and the frame time come from the acquisition's other files.
+The height of the image is needed for the first two, so keep the table in its
+folder, with the project's `.abl` or the raw images; without them the table is
+left as written, with a warning.  In a folder of its own it is
+read as a csv, upside down against the raw images.  The photons are Abbelight's own
+and need not agree with a fit here: in one data set they were about twice as
+many for the same molecules.  A table the software left empty is refused.
 
 **csv.**  The first line is the header if any of its cells is not a
 number; otherwise the columns are called *column 1*, *column 2*, ...  Cells

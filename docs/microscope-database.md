@@ -13,6 +13,9 @@ a few devices the acquisition records: the pixel follows the cylindrical lens, t
 wavelength the emission filter.  This note proposes a microscope database beside the camera
 database, filled by hand the way a camera is, with an EMU (ht-SMLM) configuration as an
 optional start.  `docs/uipsf/microscopes.md` is what the lab's files record;
+**Abbelight's** microscopes write bare TIFFs and describe them in files beside them, which `io/abbelight.py` reads as
+tags (2026-12-16); the entry *Abbelight SAFe 180* is recognised by the system's name, since no serial number is
+written, and its filters wait for their names.
 `docs/uipsf/plan.md` §7.5 and `docs/uipsf/roadmap.md` item 2 are where it was planned.
 
 ## What the files and the EMU configurations say

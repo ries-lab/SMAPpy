@@ -1052,6 +1052,17 @@ def _save_csv(locs, path: Path, metadata=None, columns: Optional[Sequence[str]] 
     return path
 
 
+def _load_abbelight(path: Path):
+    from .abbelight import load_table
+    return load_table(path)
+
+
+def _is_abbelight(path: Path) -> bool:
+    from .abbelight import is_table
+    return is_table(path)
+
+
+register(Reader("Abbelight", (".csv",), _load_abbelight, _is_abbelight))     # before csv, which takes any
 register(Reader("csv", (".csv", ".txt", ".tsv"), _load_csv, needs=("mapping",)))
 register_writer(Writer("csv", (".csv", ".tsv", ".txt"), _save_csv))
 

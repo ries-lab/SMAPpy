@@ -221,8 +221,10 @@ class LoadAuto(Plugin):
     # every iteration on request, and each thread's own sequence; 8: a SMAP
     # file of several files opens as those files, its sites on theirs,
     # without the rows of none; 9: *columns* and *read only*, and every
-    # format's floats float32 but time and offsets (`io.column_types`)
-    version = "9"
+    # format's floats float32 but time and offsets (`io.column_types`);
+    # 10: Abbelight's tables, and a csv whose headers are quoted, as
+    # ThunderSTORM's are, has its frames counted from 1
+    version = "10"
 
     def describe(self, ctx: Optional[Context], settings: LoadSettings) -> FormState:
         """The csv part is shown for a csv only, the MSR part for an `.msr`."""
@@ -262,6 +264,9 @@ class LoadAuto(Plugin):
                                         columns=columns_of(settings),
                                         **self.reader_args(path, reader, settings))
         text = f"{len(locs)} localizations from {path.name} ({info.format})"
+        if info.metadata.get("abbelight", {}).get("y_flipped") is False:
+            from ..io.abbelight import UPSIDE_DOWN
+            ctx.warn(f"{path.name}: {UPSIDE_DOWN}")
         # not merged here: the layer merges its blinks when first read, and
         # the GUI in the background once the file is open
         return Result(files=[(locs, info, None)], text=text,

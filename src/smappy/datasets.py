@@ -54,7 +54,8 @@ def kind_of(path) -> Optional[str]:
         return "images" if is_ndtiff(path) else None
     name = path.name.lower()
     if name.endswith(_IMAGE_SUFFIXES):
-        return "images"
+        from .io.abbelight import is_rendered
+        return None if is_rendered(path) else "images"     # Abbelight's picture of its localizations
     if name.endswith("_sml.mat") or name.endswith(_LOCALIZATION_SUFFIXES):
         return "localizations"
     if name.endswith(".mat"):

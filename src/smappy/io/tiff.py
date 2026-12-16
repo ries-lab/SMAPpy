@@ -150,6 +150,9 @@ def open_stack(path) -> ImageSource:
     from .fourpi_capture import is_capture, open_capture
     if is_capture(path):             # the 4Pi software's OME files, its metadata.json beside them
         return open_capture(path)
+    from .abbelight import is_abbelight, open_abbelight
+    if is_abbelight(path):           # plain TIFFs, Abbelight's own files beside them
+        return open_abbelight(path)
     if is_ndtiff(path):
         return open_ndtiff(path)
     if is_single_image_set(path):
@@ -162,8 +165,11 @@ def open_stack(path) -> ImageSource:
             raise FileNotFoundError(f"no TIFF files in {path}")
         path = _first_of_series(candidates)
 
-    files = _series_files(path)
+    return _open_files(_series_files(path))
 
+
+def _open_files(files: List[Path]) -> ImageSource:
+    """TIFFs that are one acquisition, in order, with what their own headers say."""
     with tifffile.TiffFile(files[0]) as tf:
         page = tf.pages[0]
         shape, dtype = tuple(page.shape), page.dtype

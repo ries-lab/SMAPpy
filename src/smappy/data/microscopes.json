@@ -537,6 +537,48 @@
       }
     },
     {
+      "name": "Abbelight ORCA-Fusion",
+      "comment": "The camera of an Abbelight microscope, read from the files beside its images by io/abbelight.py, which name neither its model nor its serial number: recognised by its sensor, 2304 x 2304, that of Hamamatsu's ORCA-Fusion and Fusion BT. Conversion and offset are the lab's Fusion BTs' until measured for it; the noise of its frames of 2026-11-19 gives 0.26 e-/ADU and an offset near 100 (readout 'Normal'). The pixel on the sample is the software's (97 nm). Once its own are measured, change them here.",
+      "prefix": "Abbelight",
+      "identify": {
+        "tag": "{prefix}-Sensor",
+        "value": "2304 x 2304"
+      },
+      "parameters": {
+        "em_on": {
+          "fixed": false
+        },
+        "pixelsize_um": {
+          "tag": "PixelSizeUm",
+          "read": "number"
+        },
+        "conversion": {
+          "fixed": 0.24
+        },
+        "emgain": {
+          "fixed": 1.0
+        },
+        "offset": {
+          "fixed": 100.0
+        },
+        "read_noise_e": {
+          "fixed": 1.0
+        },
+        "roi": {
+          "tag": "ROI",
+          "read": "numbers"
+        },
+        "exposure_ms": {
+          "tag": "Exposure-ms",
+          "read": "number"
+        },
+        "frame_time_ms": {
+          "tag": "{prefix}-ActualInterval-ms",
+          "read": "number"
+        }
+      }
+    },
+    {
       "name": "4Pi-SMS example camera",
       "comment": "The camera of the 4Pi-SMS consortium's Example Data II (zenodo 4022827), as SMAP's 4Pi settings give it (Cell01_642_000_000_3dcal.mat): an ORCA-Flash 4.0, 100 nm pixels on the sample, offset 100, 0.5 photons per ADU. No tag identifies it in a DCIMG file: chosen by hand. An example.",
       "parameters": {
@@ -1252,6 +1294,63 @@
         }
       },
       "camera": "4Pi Vienna Fusion BT"
+    },
+    {
+      "name": "Abbelight SAFe 180",
+      "comment": "An Abbelight SAFe 180 on an Olympus stand, from its files of 2026-11-19 (software 2.18.4 Alpha 3), which io/abbelight.py reads. They hold no serial number: recognised by the system's name, so two SAFe 180s look the same and one of them is chosen by hand. The objective is the one modality.json gives (Evident 100x NA 1.49); the immersion's index is not in the files, 1.518 is oil's. The filter wheel is read by its position, whose filters the files do not name: rename 'position 4' to its filter (700/75), or type its band under filters, and the wavelength follows. 2D and one colour so far.",
+      "identify": {
+        "abbelight.model": "SAFe180"
+      },
+      "objective": {
+        "name": "Evident 100x NA1.49",
+        "NA": 1.49,
+        "immersion": "oil",
+        "n_immersion": 1.518
+      },
+      "devices": {
+        "filter wheel": {
+          "tag": "abbelight.filter.Transmitted",
+          "states": {
+            "position 4": "4"
+          }
+        },
+        "laser": {
+          "tag": "abbelight.laser",
+          "states": {
+            "638": "638"
+          }
+        },
+        "illumination": {
+          "tag": "abbelight.illumination",
+          "states": {
+            "Epi": "Epi"
+          }
+        },
+        "TIRF": {
+          "tag": "abbelight.tirf_position",
+          "read": "value"
+        },
+        "imaging": {
+          "tag": "abbelight.imaging",
+          "states": {
+            "2D": "twoDimensional"
+          }
+        }
+      },
+      "parameters": {
+        "wavelength_nm": {
+          "device": "filter wheel",
+          "values": "from the name"
+        },
+        "modality": {
+          "device": "imaging",
+          "values": {
+            "2D": "2D"
+          }
+        }
+      },
+      "channels": {},
+      "camera": "Abbelight ORCA-Fusion"
     },
     {
       "name": "4Pi-SMS example",
