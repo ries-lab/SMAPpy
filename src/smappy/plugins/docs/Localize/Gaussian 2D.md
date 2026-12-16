@@ -1,5 +1,5 @@
 ---
-version: "6"
+version: "7"
 covers: [smappy.plugins.fit.in_region, smappy.plugins.fit.RegionFinder, smappy.pipeline.LocalizationEngine, smappy.pipeline.one_per_molecule, smappy.detect.PeakFinder, smappy.detect.DynamicCutoff, smappy.psf.GaussianPSF, smappy.camera.to_photons, smappy.rawframes.RawFrameKeeper, smappy.plugins.fit.region_copies, smappy.plugins.fit.region_problem]
 ---
 
@@ -110,7 +110,7 @@ number, in photons of the filtered image.  Lower values find dimmer
 molecules and more noise.
 
 **3. Cutting fit boxes.**  A small square, the [fit box](plugin:Panels/Glossary)
-(also called ROI size or fitting window; *fit box*, 13 pixels), is cut around
+(also called ROI size or fitting window; *fit box*, 7 pixels), is cut around
 each candidate.  A candidate too close to the edge of the image for its box
 to fit is dropped rather than fitted off centre.
 
@@ -133,11 +133,11 @@ at each of its ends; both boxes hold the whole spot and both fits slide to the
 molecule, which would otherwise be in the table twice.
 
 ```figure One fit box from the frame above: the data, the fitted model, and what is left over.  A good fit leaves only noise.
-roi = cut_rois(photons, here, 13)
+roi = cut_rois(photons, here, 7)
 fit = GaussianPSF(sigma=1.2).fit(roi.images, iterations=50)
 theta = fit.theta[0]
 x, y, n, b, s = theta[:5]
-i = np.arange(13)
+i = np.arange(7)
 def edges(c):
     return 0.5 * (erf((i - c + 0.5) / (np.sqrt(2) * s)) - erf((i - c - 0.5) / (np.sqrt(2) * s)))
 model = b + n * np.outer(edges(y), edges(x))
@@ -367,11 +367,18 @@ data, whose two widths
 [Astigmatic z](plugin:Analysis/After fit/Astigmatic z) turns into z; not for
 2D data.  Ticked, *after the fit* offers *astigmatic z*, so that the fit
 ends with z in the table -- before any drift correction there, which then
-corrects z as well.
+corrects z as well.  Ticking it also sets the *fit box* to 13 pixels, unless
+you typed another size, because astigmatic spots are wide away from focus.
+A script sets both itself: in a box of 7, z came out 4 % too long in a
+simulation.
 
 ### fit.roisize
-Large enough to hold the spot and some background around it: about 7 PSF
-widths.  Larger boxes catch more neighbours.
+Large enough to hold the spot and some background around it; larger boxes
+catch more neighbours.  7 pixels suit in-focus spots up to a width (sigma) of
+about 1.3 pixels.  For wider spots -- small camera pixels, molecules out of
+focus, beads -- take 9 to 13: in simulations with a width of 2 pixels the
+position error was 15 % larger in a box of 7 than in one of 13, and the photon
+numbers were unreliable.
 
 ### fit.per_pixel_noise
 For an sCMOS: each pixel's own offset and read noise, from the noise map of

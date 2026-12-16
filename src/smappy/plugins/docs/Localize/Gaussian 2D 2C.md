@@ -1,5 +1,5 @@
 ---
-version: "14"
+version: "15"
 covers: [smappy.calibrate.dual.ChannelTransform.layout, smappy.calibrate.dual.geometry_layout, smappy.channels.ChannelLayout.on_camera, smappy.channels.ChannelLayout.cut, smappy.multichannel.paired_candidates, smappy.multichannel.channel_candidates, smappy.pipeline.one_per_molecule, smappy.multichannel.build_link, smappy.multichannel.cut_channel_rois, smappy.multichannel.MultiChannelEngine, smappy.dualfit.paired_to_localizations, smappy.psf.GlobalGaussianPSF, smappy.detect.find_candidates, smappy.plugins.fit.DualGaussianFit, smappy.plugins.fit.calibration_blocks, smappy.multichannel.SplitEngine, smappy.plugins.fit.finish_localizations, smappy.calibrate.transform.register_channels, smappy.calibrate.dual.resolve_arrangement, smappy.microscope_db.Microscope.arrangement, smappy.plugins.fit.region_copies, smappy.plugins.fit.region_problem]
 ---
 
@@ -79,7 +79,7 @@ camera = CameraMetadata(conversion=0.5, offset=100.0, pixelsize_um=0.1,
                         em_on=False, roi=(0, 0, 100, 200))
 finder = DetectionSettings().finder()
 engine = MultiChannelEngine(camera, finder, DualGaussianModelSettings().model(), layout,
-                            FitSettings(roisize=13), detection="pairs", photon_factors=(1.0, 1.0))
+                            FitSettings(roisize=7), detection="pairs", photon_factors=(1.0, 1.0))
 engine.push(layout.cut(frames), 0)
 locs = engine.flush()
 # each localization's dye: the nearest true molecule in its frame
@@ -109,7 +109,7 @@ cuts into a half leaves less of it, and its pixels keep their place in it.
 shown = 60
 block = layout.cut(to_photons(frames[shown:shown + 1], camera))
 found = [finder(np.ascontiguousarray(block[:, c]), first_frame=shown)[0] for c in range(2)]
-at, _, inside = channel_candidates(paired_candidates(found, layout)[0], layout, 13)
+at, _, inside = channel_candidates(paired_candidates(found, layout)[0], layout, 7)
 ref = layout.on_frame(0, at[inside, 0])           # each fit box's centre, back on the frame
 sec = layout.on_frame(1, at[inside, 1])
 fig.set_size_inches(7.2, 4.4)
@@ -194,14 +194,14 @@ simulation is wider.
 
 ```figure The gain from fitting both halves as one emitter.  Spot pairs simulated at known positions, the photons split evenly, 10 background photons per pixel in each half, a 1.3 px PSF in the main half and 1.45 px in the secondary: the scatter of x about the truth (dots) and the precision the fit reports (lines), fitting the main half alone (orange) and both halves linked (blue).
 rng = np.random.default_rng(5)
-k = np.arange(13)
+k = np.arange(7)
 def edge(c, s):
     return 0.5 * (erf((k[None] - c[:, None] + 0.5) / (np.sqrt(2) * s))
                   - erf((k[None] - c[:, None] - 0.5) / (np.sqrt(2) * s)))
 levels = np.array([250, 500, 1000, 2000, 4000, 8000])
 alone, linked = [], []
 for total in levels:
-    x0, y0 = 6 + rng.uniform(-0.5, 0.5, (2, 600))
+    x0, y0 = 3 + rng.uniform(-0.5, 0.5, (2, 600))
     pairs = np.stack([rng.poisson(10 + 0.5 * total * edge(y0, s)[:, :, None] * edge(x0, s)[:, None, :])
                       for s in (1.3, 1.45)], axis=1).astype(np.float32)
     link = np.zeros((len(x0), 2, 2, 5), np.float32)
@@ -544,7 +544,8 @@ field's corners, so it is for a splitter turned since the beads.
 
 ### fit.roisize
 Both fit boxes of a pair have this size, and both must lie inside the frame, each
-on its own half.
+on its own half.  7 pixels suit in-focus spots up to a width (sigma) of about 1.3
+pixels; take 9 to 13 for wider ones, in either channel.
 
 ### fit.per_pixel_noise
 Each channel's pixels weighted by their own read noise, from the camera's noise map

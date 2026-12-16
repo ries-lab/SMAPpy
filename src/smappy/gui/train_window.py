@@ -986,10 +986,17 @@ def gaussian_transform(settings: PrepareSettings, report=lambda entry: None):
     if settings.registration.map != "movie":
         return settings.registration.load()
     from ..plugins import Context
-    from ..plugins.fit import DualGaussianFit, DualGaussianFitSettings, DualGaussianModelSettings, SourceSettings
+    from ..plugins.fit import (
+        WIDE_BOX,
+        DualGaussianFit,
+        DualGaussianFitSettings,
+        DualGaussianModelSettings,
+        FitSettings,
+        SourceSettings,
+    )
     report({"message": "Gaussian 2D 2C: measuring the channels' registration on this movie"})
     fit = DualGaussianFitSettings(source=SourceSettings(path=str(settings.movie)), camera=settings.camera,
-                                  channels=settings.channels,
+                                  channels=settings.channels, fit=FitSettings(roisize=WIDE_BOX),
                                   model=DualGaussianModelSettings(registration=settings.registration))
     return DualGaussianFit().measured(Context(), fit).transform
 

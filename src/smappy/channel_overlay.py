@@ -177,7 +177,8 @@ def fit_bead_movies(paths: Sequence[Path], camera, channels, cutoff: float = 1.7
     from .plugins import Context
     from .plugins.after_fit import AfterFitSettings
     from .plugins.fit import (ChannelsSettings, DetectionSettings, GaussianFit,
-                              GaussianFitSettings, OutputSettings, SourceSettings)
+                              FitSettings, GaussianFitSettings, OutputSettings, SourceSettings,
+                              WIDE_BOX)
     split = ChannelsSettings(split="two channels", layout=channels.layout,
                              main_channel=channels.main_channel,
                              split_position=channels.split_position)
@@ -191,6 +192,7 @@ def fit_bead_movies(paths: Sequence[Path], camera, channels, cutoff: float = 1.7
             source=SourceSettings(path=str(path), stop=max_frames),
             camera=replace(camera), channels=split,
             detection=DetectionSettings(cutoff_mode="dynamic", cutoff=float(cutoff)),
+            fit=FitSettings(roisize=WIDE_BOX),        # beads are wider than molecules, and far apart
             output=OutputSettings(save=False, raw_frames=0, show_tags=""))
         settings.finish = nothing
         locs = GaussianFit().run(Context(progress=report, stop=stop), settings).locs

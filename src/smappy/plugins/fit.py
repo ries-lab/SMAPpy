@@ -1826,9 +1826,22 @@ class _Finishing:
                                    label="after the fit", collapsed=True)
 
 
+#: The Gaussian fitters' fit box.  An in-focus spot needs no more: at a sigma of 1.3 px, 1000 photons
+#: over 20, the error is 6.42 nm in 7 px and 6.36 nm in 13, and the box holds fewer neighbours.  Wide
+#: spots do need more (14.1 nm against 12.3 at 2 px, and photons that scatter many times as much), so
+#: what fits them asks for `WIDE_BOX`: astigmatic frames, beads, a prefit that measures the widths.
+GAUSSIAN_BOX = 7
+WIDE_BOX = FitSettings().roisize
+
+
+def _gaussian_fit() -> FitSettings:
+    return FitSettings(roisize=GAUSSIAN_BOX)
+
+
 @dataclass
 class GaussianFitSettings(_Finishing, _Writing, _Reading):
     model: GaussianModelSettings = field(default_factory=GaussianModelSettings)
+    fit: FitSettings = field(default_factory=_gaussian_fit)
 
 
 @dataclass
@@ -2211,10 +2224,19 @@ class GaussianFit(_FitPlugin):
     # 3: nm columns only; the pixel ones (`x_pix`, ...) are no longer written
     # 4: the dynamic cutoff's quantiles nearest-rank, as SMAP takes them
     # 5: a fit region on two channels a part of the sample: copied onto the other channel (`region_copies`)
-    version = "6"
+    # 7: the fit box 7 px by default, 13 for *elliptical*
+    version = "7"
 
     def model(self, settings, camera):
         return settings.model.model()
+
+    def react(self, changed: str, settings) -> Optional[Dict[str, Any]]:
+        if changed == "model.elliptical":
+            # astigmatic spots are wide away from focus: the box follows, unless it was typed
+            was, now = ((GAUSSIAN_BOX, WIDE_BOX) if settings.model.elliptical
+                        else (WIDE_BOX, GAUSSIAN_BOX))
+            return {"fit.roisize": now} if settings.fit.roisize == was else None
+        return super().react(changed, settings)
 
 
 @register("Localize/Spline 3D")
@@ -3842,6 +3864,7 @@ class DualGaussianModelSettings(_LinkedChannels):
 @dataclass
 class DualGaussianFitSettings(_Finishing, _Writing, _Reading):
     model: DualGaussianModelSettings = field(default_factory=DualGaussianModelSettings)
+    fit: FitSettings = field(default_factory=_gaussian_fit)
 
 
 @register("Localize/Gaussian 2D 2C")
@@ -3878,7 +3901,8 @@ class DualGaussianFit(_TwoChannelFit):
     # 10: the calibration pass a two-channel fit, its pairs one per channel, no seam measured
     # 11: a fit region on two channels a part of the sample: copied onto the other channel (`region_copies`), drawn on either
     # 14: one *channel registration*, the map and the move; over the movie's own map no move unless over time
-    version = "14"
+    # 15: the fit box 7 px by default
+    version = "15"
     Settings = DualGaussianFitSettings
 
     def model(self, settings, camera):

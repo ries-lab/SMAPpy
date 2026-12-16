@@ -342,7 +342,7 @@ usual cutoff fits fewer and admits fewer.
 
 ### fit.roisize
 7 pixels: in a dense field a larger box catches a neighbour.  The kinesin
-benchmarks found more walkers with 7 than with the standard 13.
+benchmarks found more walkers with 7 than with 13.
 
 ### static.spots
 Off saves a few seconds and gives no stuck count: *Classify tracks* then has

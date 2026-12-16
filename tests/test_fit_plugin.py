@@ -337,3 +337,16 @@ def test_a_live_fit_with_the_focus_on_the_edge_is_told_before_run_that_it_fits_a
         "live fit" not in plugin.describe(None, settings).notice.text
     assert "choose another focus" in fit.live_focus_notice(True, "insitu").text
     assert fit.live_focus_notice(True, "typed") is None
+
+
+def test_the_gaussian_fit_box_is_7_and_follows_elliptical_unless_typed():
+    from smappy.plugins.fit import DualGaussianFitSettings, SplineFitSettings
+    assert GaussianFitSettings().fit.roisize == DualGaussianFitSettings().fit.roisize == 7
+    assert SplineFitSettings().fit.roisize == 13
+    settings, plugin = GaussianFitSettings(), GaussianFit()
+    settings.model.elliptical = True
+    assert plugin.react("model.elliptical", settings) == {"fit.roisize": 13}
+    settings.fit.roisize = 9                              # typed: left alone
+    assert plugin.react("model.elliptical", settings) is None
+    settings.fit.roisize, settings.model.elliptical = 13, False
+    assert plugin.react("model.elliptical", settings) == {"fit.roisize": 7}

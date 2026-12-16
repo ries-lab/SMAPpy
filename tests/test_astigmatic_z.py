@@ -161,15 +161,17 @@ def test_simulated_astigmatic_frames_fitted_elliptical_give_their_true_z(tmp_pat
     tifffile = pytest.importorskip("tifffile")
     from scipy.spatial import cKDTree
     from smappy.plugins.astigmatic_z import AstigmaticZSettings
-    from smappy.plugins.fit import (CameraSettings, GaussianFit, GaussianFitSettings,
-                                    GaussianModelSettings, OutputSettings, SourceSettings)
+    from smappy.plugins.fit import (WIDE_BOX, CameraSettings, FitSettings, GaussianFit,
+                                    GaussianFitSettings, GaussianModelSettings, OutputSettings, SourceSettings)
     from smappy.simulate import ISOLATED_NM, LabellingSettings, camera_frames
     frames, truth = camera_frames(300, seed=2, labelling=LabellingSettings(efficiency=0.1),
                                   astigmatism=(300.0, 400.0))
     tifffile.imwrite(tmp_path / "frames.tif", frames)
     fit = GaussianFitSettings(source=SourceSettings(path=str(tmp_path / "frames.tif")),
                               camera=CameraSettings(conversion=0.5, offset=100.0, pixelsize_um=0.1),
-                              model=GaussianModelSettings(elliptical=True), output=OutputSettings(path=""))
+                              model=GaussianModelSettings(elliptical=True),
+                              # the form sets it with *elliptical*; in the round fit's 7 px z came out 4 % long
+                              fit=FitSettings(roisize=WIDE_BOX), output=OutputSettings(path=""))
     locs = GaussianFit().run(Context(), fit).locs
     assert {"sigma_x_err_nm", "sigma_y_err_nm"} <= set(locs.keys())
     result = get("Analysis/After fit/Astigmatic z")().run(

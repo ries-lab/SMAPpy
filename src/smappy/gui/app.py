@@ -2591,8 +2591,9 @@ class ControlWindow(QMainWindow):
         elif is_calibration(path):
             # the elliptical Gaussian's curves: for the fit that measures the
             # widths, which turns them into z once it is done
+            from ..plugins.fit import WIDE_BOX
             wanted, values, name = (ASTIGMATIC_FITTER, {
-                "model.elliptical": True, "finish.astigmatic_z": True,
+                "model.elliptical": True, "fit.roisize": WIDE_BOX, "finish.astigmatic_z": True,
                 "finish.astigmatic.calibration": "file",
                 "finish.astigmatic.path": str(path)}, "Gaussian 2D fitter")
         else:
@@ -3151,7 +3152,8 @@ class ControlWindow(QMainWindow):
             edit.setCursorPosition(len(edit.text()))   # show the file's name
         model = panel.form.fields.get("model")
         if elliptical and "elliptical" in getattr(model, "fields", {}):
-            panel.form.set_values({"model.elliptical": True, **(after or {})})
+            from ..plugins.fit import WIDE_BOX
+            panel.form.set_values({"model.elliptical": True, "fit.roisize": WIDE_BOX, **(after or {})})
             panel.refresh_derived()               # the after-the-fit steps it now shows
             self.statusBar().showMessage(
                 f"{instance.title(panel.plugin.name)}: file set to {path.name}, elliptical; "

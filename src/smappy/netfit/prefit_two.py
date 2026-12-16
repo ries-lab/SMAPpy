@@ -190,13 +190,14 @@ def prefit_two_gaussian(movie, camera_settings, channels, registration, *, n_blo
     from ..group import GroupSettings, group
     from ..locs import Localizations
     from ..plugins import Context
-    from ..plugins.fit import (DualGaussianFit, DualGaussianFitSettings, DualGaussianModelSettings, FinishSettings,
-                               OutputSettings, SourceSettings)
+    from ..plugins.fit import (WIDE_BOX, DualGaussianFit, DualGaussianFitSettings, DualGaussianModelSettings,
+                               FinishSettings, FitSettings, OutputSettings, SourceSettings)
     from ..training.prefit import GROUP_DX_NM, Prefit, blocks
 
     def settings_for(source, reg):
         return DualGaussianFitSettings(source=source, camera=camera_settings, channels=channels,
                                        model=DualGaussianModelSettings(registration=reg),
+                                       fit=FitSettings(roisize=WIDE_BOX),      # the widths are what it measures
                                        output=OutputSettings(save=False),
                                        finish=FinishSettings(assign_colors=False, fourpi_z=False))
     fitter = DualGaussianFit()
