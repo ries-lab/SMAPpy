@@ -87,6 +87,23 @@ def test_a_4pi_calibration_survives_its_file(cal, tmp_path):
         fourpi.save_fourpi_calibration(path, cal)
 
 
+def test_spline_4pi_reads_a_model_again_when_its_file_is_saved_over(tmp_path):
+    # The PSF window saves a new calibration under the last one's name: a
+    # model kept by its name alone was fitted on after the file had changed.
+    from smappy.plugins.fit_4pi import FourPiFit
+    path = tmp_path / "model_4pi.h5"
+    fourpi.save_fourpi_calibration(path, fourpi.model_calibration(z_range_nm=300.0))
+    fit = FourPiFit()
+    s = fit.Settings()
+    s.model.calibration = str(path)
+    first = fit._calibration(s)
+    assert fit._calibration(s) is first                   # unchanged: read once
+    path.unlink()
+    fourpi.save_fourpi_calibration(path, fourpi.model_calibration(z_range_nm=600.0))
+    again = fit._calibration(s)
+    assert again.shape[0] > first.shape[0]
+
+
 def test_the_channels_are_normalised_to_one_photon_together(cal):
     assert cal.photon_shares().sum() == pytest.approx(1.0, abs=1e-5)
     I, A, B = cal.volumes[:, 0], cal.volumes[:, 1], cal.volumes[:, 2]
