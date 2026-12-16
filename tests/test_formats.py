@@ -118,7 +118,9 @@ def test_csv_thunderstorm_and_mapping(tmp_path):
                     '1,1,100.5,200.5,150,800,9\n2,3,110.5,210.5,160,900,8\n')
     assert guess_csv_mapping(['x [nm]', 'y [nm]']) == {'x [nm]': 'x_nm', 'y [nm]': 'y_nm'}
     locs, info = load(path)
-    assert len(locs) == 2 and locs["photons"][1] == 900 and locs["frame"][1] == 3
+    assert len(locs) == 2 and locs["photons"][1] == 900 and locs["frame"][1] == 2
+    # frames from 0: quoted, as ThunderSTORM writes them, its headers once matched no conversion
+    assert info.metadata["conversion"] == "ThunderSTORM" and locs["frame"][0] == 0
     bare = tmp_path / "bare.csv"
     bare.write_text("1.5,2.5,7\n3.5,4.5,8\n")
     with pytest.raises(ValueError):

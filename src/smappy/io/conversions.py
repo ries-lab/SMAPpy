@@ -75,8 +75,10 @@ def conversion_named(name: str) -> Conversion:
 
 def conversion_for(headers: Sequence[str]) -> Optional[Conversion]:
     """The saved conversion whose headers the file has, the most specific."""
-    have = {h.strip() for h in headers}
-    fitting = [c for c in conversions().values() if c.headers and set(c.headers) <= have]
+    def bare(names):
+        return {h.strip().strip('"') for h in names}      # one saved before the quotes were taken off has them
+    have = bare(headers)
+    fitting = [c for c in conversions().values() if c.headers and bare(c.headers) <= have]
     return max(fitting, key=lambda c: len(c.headers), default=None)
 
 

@@ -868,7 +868,8 @@ def csv_columns(path: Path) -> Tuple[List[str], List[str], bool]:
         first = f.readline().rstrip("\r\n")
         second = f.readline().rstrip("\r\n")
     delimiter = csv_delimiter(first)
-    cells = [c.strip() for c in first.split(delimiter)]
+    # ThunderSTORM quotes its headers, and quoted they matched no conversion: its frames stayed one too high
+    cells = [c.strip().strip('"') for c in first.split(delimiter)]
     has_header = not all(_is_number(c) for c in cells)
     row = [c.strip() for c in (second if has_header else first).split(delimiter)]
     headers = cells if has_header else [f"column {i + 1}" for i in range(len(cells))]
@@ -958,7 +959,7 @@ def _load_csv(path: Path, mapping: Optional[Dict[str, str]] = None,
     data = np.atleast_2d(data)
     if data.shape[1] != len(headers):
         data = data.reshape(-1, len(headers))
-    mapping = dict(guess_csv_mapping(headers), **(mapping or {}))
+    mapping = dict(guess_csv_mapping(headers), **{h.strip().strip('"'): t for h, t in (mapping or {}).items()})
     mapping = {h: t for h, t in mapping.items() if t}
     missing = [c for c in CSV_REQUIRED if c not in mapping.values()]
     if missing:
