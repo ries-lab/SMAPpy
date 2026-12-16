@@ -1,6 +1,7 @@
 """A PSF calibration keeps its run in its file (`calibrate.saved_run`): opened again, its pages, table and
 settings come back without the bead stacks, and the stacks come back where they are found."""
 import shutil
+from pathlib import Path
 
 import h5py
 import numpy as np
@@ -97,13 +98,13 @@ def test_a_saved_bead_average_shows_its_pages_table_and_settings_from_its_file_a
                                                     for i in range(2)]
 
 
-def test_a_file_without_a_run_says_only_its_spline_can_be_used(average, tmp_path):
+def test_a_file_without_a_run_says_its_spline_can_still_be_used(average, tmp_path):
     _, path = average
     bare = tmp_path / "bare.h5"
     shutil.copyfile(path, bare)
     with h5py.File(bare, "a") as f:
         del f[saved_run.GROUP]
-    with pytest.raises(ValueError, match="only its spline"):
+    with pytest.raises(ValueError, match="spline can still be used by the fitters"):
         saved_run.load(bare)
 
 
@@ -129,7 +130,7 @@ def test_the_window_opens_a_calibration_with_its_stacks_without_them_or_from_a_c
         assert window.open_calibration(away / "average.h5")
         assert window.paths == [] and "not found" in window.status_bar.currentMessage()
         assert window.open_calibration(away / "average.h5", folder=tmp_path / "stacks")
-        assert sorted(p.split("/")[-1] for p in window.paths) == ["beads_0.tif", "beads_1.tif"]
+        assert sorted(Path(p).name for p in window.paths) == ["beads_0.tif", "beads_1.tif"]
     finally:
         shutil.move(tmp_path / "stacks", folder / "beads")
         window.close()

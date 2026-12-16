@@ -735,6 +735,7 @@ def bead_fits(beads: FourPiBeads, cal, box: int = 15) -> dict:
     from ..fourpi import link
     from ..psf import Global4PiPSF
     E, C, J, M, H, W = beads.data.shape
+    box = min(box, H)               # beads cut smaller than the box: their whole box (a 13 px ROI failed)
     o = (H - box) // 2
     rois = beads.data[..., o:o + box, o:o + box].transpose(0, 2, 3, 1, 4, 5).reshape(-1, C, box, box)
     maps = cal.maps()
@@ -931,44 +932,80 @@ def modulation_curves(I: np.ndarray, Q: np.ndarray, radius_px: float = 4.0) -> d
     return {"centre": centre, "integrated": pooled}
 
 
-def draw_fit(figure, beads: FourPiBeads, images: dict, bead: int, step: int = 0) -> str:
+def fit_sections(beads: FourPiBeads, images: dict) -> dict:
+    """What *Model vs data* draws of each bead the model was learnt from, and no more: its centre 3x3
+    pixels' photons through the scan, ``centre`` [E, C, J, M], and its row through the centre, ``row``
+    [E, C, J, M, X], each the data's and the model's, for the ``used`` beads in order.  A few hundred kB
+    for a scan of tens of beads where the beads' boxes are tens of MB: what a saved run keeps of them
+    (`saved_run`), and what the page draws from, opened from a file or not."""
+    used = list(images["used"])
+    data, model = beads.data[used].astype(float), np.asarray(images["model"], float)
+    Y, X = data.shape[-2:]
+    cy, cx = Y // 2, X // 2
+
+    def centre(a):
+        return a[..., cy - 1:cy + 2, cx - 1:cx + 2].sum((-2, -1))
+    return {"used": used, "z_nm": np.asarray(beads.z_nm, float),
+            "centre": {"data": centre(data), "model": centre(model)},
+            "row": {"data": data[..., cy, :], "model": model[..., cy, :]}}
+
+
+def draw_fit(figure, sections: dict, bead: int, step: int = 0) -> str:
     """One bead, data against the model, every channel a column: its centre 3x3 pixels through the scan
-    at every mirror step, then x-z sections of the data, the model and the residual at ``step``."""
-    used = images["used"]
+    at every mirror step, then x-z sections of the data, the model and the residual at ``step``; from
+    `fit_sections`."""
+    used = list(sections["used"])
     if bead not in used:
         figure.subplots().axis("off")
         return f"bead {bead} was not used: the model has no image of it"
     k = used.index(bead)
-    data, model = beads.data[bead].astype(float), images["model"][k]
-    C, J, M, Y, X = data.shape
-    z, cy, cx = beads.z_nm, Y // 2, X // 2
+    centre = {key: np.asarray(sections["centre"][key][k], float) for key in ("data", "model")}
+    row = {key: np.asarray(sections["row"][key][k], float) for key in ("data", "model")}
+    C, J, M, X = row["data"].shape
+    z = np.asarray(sections["z_nm"], float)
     order = np.argsort(z)
     axes = figure.subplots(4, C, squeeze=False)
     styles = ("-", "--", ":")
     for c in range(C):
         ax = axes[0, c]
         for m in range(M):
-            d = data[c, :, m, cy - 1:cy + 2, cx - 1:cx + 2].sum((-2, -1))
-            f = model[c, :, m, cy - 1:cy + 2, cx - 1:cx + 2].sum((-2, -1))
+            d, f = centre["data"][c, :, m], centre["model"][c, :, m]
             line, = ax.plot(z[order], f[order], styles[m % 3], lw=1.2, label=f"model, step {m + 1}")
             ax.plot(z[order], d[order], "o", ms=3, color=line.get_color(), label=f"data, step {m + 1}")
         ax.set_title(f"channel {c + 1}", fontsize="small")
         ax.set_xlabel("stage z (nm)")
         extent = (z[order][0], z[order][-1], -(X // 2), X // 2)
-        sections = (data[c, order, step, cy].T, model[c, order, step, cy].T)
-        top = max(s.max() for s in sections)
-        for row, (name, image) in enumerate((("data", sections[0]), ("model", sections[1])), start=1):
-            axes[row, c].imshow(image, aspect="auto", origin="lower", cmap="magma", vmin=0, vmax=top, extent=extent)
-            axes[row, c].set_title(f"{name}, step {step + 1}", fontsize="small")
-        residual = sections[0] - sections[1]
+        sections_c = (row["data"][c, order, step].T, row["model"][c, order, step].T)
+        top = max(s.max() for s in sections_c)
+        for line_no, (name, image) in enumerate((("data", sections_c[0]), ("model", sections_c[1])), start=1):
+            axes[line_no, c].imshow(image, aspect="auto", origin="lower", cmap="magma", vmin=0, vmax=top,
+                                    extent=extent)
+            axes[line_no, c].set_title(f"{name}, step {step + 1}", fontsize="small")
+        residual = sections_c[0] - sections_c[1]
         r = np.abs(residual).max() or 1.0
         axes[3, c].imshow(residual, aspect="auto", origin="lower", cmap="RdBu_r", vmin=-r, vmax=r, extent=extent)
         axes[3, c].set_title(f"data − model, ±{100 * r / max(top, 1e-12):.0f} %", fontsize="small")
     axes[0, 0].set_ylabel("photons, centre 3x3")
-    for row in range(1, 4):
-        axes[row, 0].set_ylabel("x (px)")
+    for line_no in range(1, 4):
+        axes[line_no, 0].set_ylabel("x (px)")
     axes[0, 0].legend(fontsize="x-small", frameon=False, ncol=2)
     return f"bead {bead}: data as dots, the model as lines; below, the sections at mirror step {step + 1}"
+
+
+def modulation_of(beads: FourPiBeads, images: Optional[dict], cal) -> tuple:
+    """(data, model) for `draw_modulation`: each a dict of [C, J] curves.  The data's demodulated with the
+    fit's phases, and the model's images of the beads, where there are both a fit and three mirror steps or
+    more; else no data, and the saved model's own modulation at the beads' heights (`fourpi.modulation`)."""
+    data = model = None
+    if images is not None and beads.data.shape[3] >= 3:
+        used = images["used"]
+        data = modulation_curves(*demodulate(beads.data[used].astype(float), images["background"], images["psi"]))
+        model = modulation_curves(*demodulate(images["model"], images["background"], images["psi"]))
+    if model is None:
+        from ..fourpi import modulation
+        model = {key: np.stack([modulation(cal, zz, r) for zz in beads.z_nm], 1)
+                 for key, r in (("centre", 0.5), ("integrated", 4.0))}
+    return data, model
 
 
 def draw_modulation(figure, z_nm, data: Optional[dict], model: dict, coherence=None) -> str:
@@ -1058,21 +1095,51 @@ def arms_mismatch(model, shared: dict) -> dict:
     return out
 
 
+def pupil_values(fit) -> dict:
+    """What *Pupils* draws of a learnt 4Pi model, as arrays and numbers, the phase in radians: each
+    objective's phase and magnitude over the aperture (``phase`` and ``magnitude``, [upper, lower], NaN
+    outside), what the two leave together (`arms_mismatch`), the modes learnt and each arm's coefficients,
+    and the emission (``wavelength_nm``) the phase's units are taken at.  Needs uiPSF and PyTorch; what it
+    gives needs neither, so a saved run keeps it (`saved_run`) and draws it again (`draw_pupil_values`)."""
+    import torch
+
+    from uipsf.model.fourpi import lower_view
+    model = fit.model
+    shared = {k: v.detach() for k, v in fit.shared().items()}
+    out = {"wavelength_nm": float(model.psf_up.grid.optics.wavelength_nm), "phase": [], "magnitude": []}
+    for psf, values in ((model.psf_up, shared), (model.psf_lo, lower_view(shared))):
+        with torch.no_grad():
+            magnitude, phase = psf.pupil({k: v for k, v in values.items() if k.startswith("pupil.")})
+        inside = psf.grid.aperture.detach().cpu().numpy() > 0
+        for name, value in (("phase", phase), ("magnitude", magnitude)):
+            out[name].append(np.where(inside, value.detach().cpu().double().numpy(), np.nan))
+    mismatch = arms_mismatch(model, shared)
+    for name in ("phase", "magnitude"):
+        out[f"{name}_mismatch"] = mismatch[name]
+        out[f"{name}_mismatch_coefficients"] = {int(j): float(v) for j, v in mismatch[f"{name}_coefficients"].items()}
+        out[f"{name}_modes"] = [int(j) for j in getattr(model.pupils[0], f"{name}_modes")]
+        out[f"{name}_upper"] = shared[f"pupil.{name}"].cpu().double().numpy()
+        out[f"{name}_lower"] = shared.get(f"lo.pupil.{name}", shared[f"pupil.{name}"]).cpu().double().numpy()
+    return out
+
+
 def draw_pupils(figure, fit, units: Optional[str] = None) -> str:
+    """The two objectives' pupils of a learnt model (`pupil_values`, `draw_pupil_values`)."""
+    return draw_pupil_values(figure, pupil_values(fit), units)
+
+
+def draw_pupil_values(figure, values: dict, units: Optional[str] = None) -> str:
     """The two objectives' pupils over the aperture, phase above (in ``units``, uiPSF's `PHASE_UNIT` if None)
     and magnitude below, how far they are from compensating each other (`arms_mismatch`), and their Zernike
     coefficients side by side, the key aberrations (astigmatism, coma, spherical) in their colours as on the
     one-channel pages (`uipsf.diagnostics.figures.FAMILY_COLOURS`).  The magnitude as the model learns it,
     1 + Σ c_j Z_j, before the pupil is rescaled to the reference energy: its shape is what is learnt, its
-    scale is the photons'."""
-    import torch
+    scale is the photons'.  From `pupil_values`, a learnt model's or a saved run's."""
     from matplotlib.patches import Patch
+
     from uipsf.diagnostics.figures import FAMILY_COLOURS, OTHER, phase_factor
-    from uipsf.model.fourpi import lower_view
     from uipsf.optics.zernike import zernike_family, zernike_name
-    model = fit.model
-    factor, label = phase_factor(model.psf_up.grid.optics.wavelength_nm, units)
-    shared = {k: v.detach() for k, v in fit.shared().items()}
+    factor, label = phase_factor(values["wavelength_nm"], units)
     # The maps in a block on the left, phase and magnitude as columns, the arms and their mismatch as rows;
     # the coefficients on the right.  Side by side in two rows the round maps left most of the page white.
     # The bars horizontal, as wide as the map above them (insets on the map's own drawn box), in rows of
@@ -1095,16 +1162,10 @@ def draw_pupils(figure, fit, units: Optional[str] = None) -> str:
         maps_fig.colorbar(mappable, cax=cax, orientation="horizontal")
         cax.tick_params(labelsize="x-small")
     charts = bars_fig.subplots(2, 1, height_ratios=[1.6, 1])     # the phase has many modes, the magnitude few
-    maps = {"phase": [], "magnitude": []}
-    for psf, values in ((model.psf_up, shared), (model.psf_lo, lower_view(shared))):
-        with torch.no_grad():
-            magnitude, phase = psf.pupil({k: v for k, v in values.items() if k.startswith("pupil.")})
-        inside = psf.grid.aperture.detach().cpu().numpy() > 0
-        for name, value in (("phase", phase), ("magnitude", magnitude)):
-            scale = factor if name == "phase" else 1.0
-            maps[name].append(np.where(inside, value.detach().cpu().double().numpy() * scale, np.nan))
-    mismatch = arms_mismatch(model, shared)
-    mismatch["phase"] = mismatch["phase"] * factor
+    maps = {"phase": [np.asarray(m, float) * factor for m in values["phase"]],
+            "magnitude": [np.asarray(m, float) for m in values["magnitude"]]}
+    mismatch = {"phase": np.asarray(values["phase_mismatch"], float) * factor,
+                "magnitude": np.asarray(values["magnitude_mismatch"], float)}
     for ax, row in zip(grid[:, 0], ("upper", "lower", "mismatch")):
         ax.set_ylabel(row, fontsize="small")
     for col, (name, unit, cmap) in enumerate((("phase", label, "RdBu_r"), ("magnitude", "", "viridis"))):
@@ -1135,10 +1196,10 @@ def draw_pupils(figure, fit, units: Optional[str] = None) -> str:
             ax.set_yticks([])
             for spine in ax.spines.values():
                 spine.set_visible(False)
-        modes = getattr(model.pupils[0], f"{name}_modes")
+        modes = [int(j) for j in values[f"{name}_modes"]]
         scale = factor if name == "phase" else 1.0
-        up = shared[f"pupil.{name}"].cpu().double().numpy() * scale
-        lo = shared.get(f"lo.pupil.{name}", shared[f"pupil.{name}"]).cpu().double().numpy() * scale
+        up = np.asarray(values[f"{name}_upper"], float) * scale
+        lo = np.asarray(values[f"{name}_lower"], float) * scale
         if len(modes) == 0:
             right.set_axis_off()
             right.text(0.5, 0.5, f"no {name} modes learnt", ha="center", va="center", fontsize="small")
@@ -1146,11 +1207,11 @@ def draw_pupils(figure, fit, units: Optional[str] = None) -> str:
         x = np.arange(len(modes))
         families = [zernike_family(j) for j in modes]
         colours = [FAMILY_COLOURS.get(f, OTHER) for f in families]
+        left_over = values[f"{name}_mismatch_coefficients"]
         # the arms told apart by fill, the aberration by colour: upper solid, lower hatched, the mismatch pale
         right.bar(x - 0.27, up, 0.27, color=colours)
         right.bar(x, lo, 0.27, color="white", edgecolor=colours, hatch="////", lw=0.8)
-        right.bar(x + 0.27, [mismatch[f"{name}_coefficients"][j] * scale for j in modes], 0.27, color=colours,
-                  alpha=0.35)
+        right.bar(x + 0.27, [left_over[j] * scale for j in modes], 0.27, color=colours, alpha=0.35)
         right.set_xticks(x)
         right.set_xticklabels([f"{zernike_name(j)}\n{j}" for j in modes], fontsize="x-small", rotation=90)
         for tick, f in zip(right.get_xticklabels(), families):
@@ -1165,8 +1226,7 @@ def draw_pupils(figure, fit, units: Optional[str] = None) -> str:
                        Patch(facecolor="white", edgecolor="0.45", hatch="////", label="lower"),
                        Patch(color="0.45", alpha=0.35, label="mismatch")]
             handles += [Patch(color=c, label=f) for f, c in FAMILY_COLOURS.items()
-                        if any(f in (zernike_family(j) for j in getattr(model.pupils[0], f"{w}_modes"))
-                               for w in ("phase", "magnitude"))]
+                        if any(f in (zernike_family(j) for j in values[f"{w}_modes"]) for w in ("phase", "magnitude"))]
             right.legend(handles=handles, fontsize="x-small", frameon=False, ncols=2)
     return ("each objective's pupil as learnt, phase and magnitude, and what is left of them together: the "
             "lower pupil turned through the centre, as it sees the emitter from the other side, added to "

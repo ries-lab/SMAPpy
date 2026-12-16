@@ -231,7 +231,13 @@ the pupil model, its bead map and the *start from* model it began with; a
 field-dependent model's *Aberration map* is drawn again from the model and
 the bead positions the file holds anyway.  A few hundred kB, written after every save, *Save
 as...* and *Uncertainty from halves...*.  A single bead's own volume is not
-kept: it is the stacks', and comes back with them.
+kept: it is the stacks', and comes back with them.  A *4Pi* calibration from
+beads, the pupil model's or the bead average's, keeps what its own pages draw
+from: the beads fitted back (*z against the stage*), each bead's centre and
+its row through the centre in the data and the model (*Model vs data*), the
+modulation curves, the *Parameters* table and the two objectives' pupils
+(*Pupils*) -- not the beads' boxes, tens of MB, which come back with the
+scans.  4Pi in situ keeps no run: it is a movie's.
 
 ## In detail
 
@@ -1559,8 +1565,11 @@ some not, none are added: *Calibrate* would make another calibration from a
 part of them.  With the stacks, *Calibrate* makes the calibration again
 (marks start afresh after its detection); *Browse stacks...* shows the
 average.  For the pupil model and the bead average, and files saved from
-November 2026 on (*Saving*); an older file, or another method's, says that
-only its spline can be used.
+November 2026 on (*Saving*) -- in the *4Pi* mode from December 2026 on, its
+pages *Model*, *Model vs data*, *z against the stage*, *Modulation*,
+*Parameters* and *Pupils*, and *Browse stacks...* only once the scans are
+back; an older file, or another method's, says that its spline (or its 4Pi
+model) can still be used by the fitters, only not shown again.
 
 ### Browse stacks...
 Under the table.  The beads, slice by slice in any direction (XY, XZ, YZ), in

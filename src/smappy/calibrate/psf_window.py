@@ -1654,6 +1654,9 @@ class PSFCalibrationWindow(QMainWindow):
             return
         from .stack_view import StackViewer
         views, calibration = self.entry.stacks(self.run_result)
+        if views is None:                  # a 4Pi run opened from its file keeps no beads' boxes
+            self.status_bar.showMessage("the beads' frames come back with the scans: calibrate again from them")
+            return
         if self.stack_viewer is None:
             self.stack_viewer = StackViewer(views.data, calibration, views.titles, views.mirror_axis, self,
                                             views=views)
@@ -1811,7 +1814,7 @@ class PSFCalibrationWindow(QMainWindow):
         if "optics" in settings:
             self.optics_form.set(settings["optics"])
             self.medium_form.set(settings["optics"])
-        for name, form in (("model", self.model_form), ("spline", self.spline_form)):
+        for name, form in (("model", self.model_form), ("spline", self.spline_form), ("fourpi", self.fourpi_form)):
             if name in settings:
                 form.set(settings[name])
         if "detection" in settings:
@@ -1827,7 +1830,7 @@ class PSFCalibrationWindow(QMainWindow):
         if self.run_result is None or self.run_result.saved is None:
             return
         self.calibrated.emit(str(self.run_result.saved), self.run_result.dual)
-        fitter = ("Spline 4Pi fitter" if self.method.key == "fourpi" else
+        fitter = ("Spline 4Pi fitter" if self.method.key.startswith("fourpi") else
                   "Astigmatic z" if not getattr(self.method, "listed", True) else
                   "Spline 3D 2C fitter" if self.run_result.dual else "Spline 3D fitter")
         self.status_bar.showMessage(f"the {fitter} now uses {Path(self.run_result.saved).name}")
