@@ -1721,7 +1721,11 @@ diagnostics*, *CRLB*), explained on its page.  The pupil model's:
   root of the sum of the squared modes Z40, Z60 and so on: the number to make
   small with the correction collar.  Orders of the same sign partly cancel in
   the PSF, so with a positive Z60 the best Z40 is slightly positive too.
-  The summary line under the run says the same.  A run whose fit stopped
+  The *peak height* beside it takes that into account: the brightest pixel of
+  the PSF with this spherical aberration alone, against the same PSF without
+  it, each in its own best plane.  Turn the collar for the highest; it can
+  come out slightly above 100 %, where a little spherical aberration makes up
+  for the glass-sample interface's own.  The summary line under the run says the same.  A run whose fit stopped
   before it converged, usually because a few bad spots held it back, says so
   in the warning line.  On the left the learnt phase and magnitude over the
   pupil, the phase in the *units* chosen above the page: nm of wavefront,

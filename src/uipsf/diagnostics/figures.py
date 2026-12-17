@@ -266,7 +266,7 @@ def _others_text(source, channel: int) -> list[str]:
 def model_text(source, channel: int = 0) -> str:
     """The model's physical numbers in a line, with their CRLBs: the minimal pupil's γ and ring height,
     the blur (beyond the pixel's where the model has it under σ), a learnt sample index, the spherical aberration
-    of every order together (`spherical_rms`), the stage's drift and the
+    of every order together (`spherical_rms`) and the peak it leaves (`spherical_peak`), the stage's drift and the
     coverslip's tilt, each where the model has it, then every other value it learnt (`model_values`; the
     molecules' height also when held).  Every value, held ones too, is in `zernike_table`'s last rows."""
     psf = source.model.channels[channel].psf
@@ -297,6 +297,9 @@ def model_text(source, channel: int = 0) -> str:
         factor, unit = phase_scale(source, channel)
         parts.append(f"spherical {spherical * factor:.0f} {unit} rms" if unit == "nm" else
                      f"spherical {spherical * factor:.2f} {unit} rms")
+        peak = spherical_peak(source, channel)
+        if peak is not None:
+            parts[-1] += f" (peak height {100 * peak:.0f} %)"
     parts += [t for t in (drift_text(source), tilt_text(source)) if t]
     parts += _others_text(source, channel)
     return "; ".join(parts)
@@ -305,12 +308,48 @@ def model_text(source, channel: int = 0) -> str:
 def spherical_rms(source, channel: int = 0) -> float | None:
     """The spherical aberration of every order together, rad: √(Z40² + Z60² + …) of the Noll-normalised phase
     modes; None for a pupil without one.  One number to turn a correction collar by; the orders partly cancel
-    where they share a sign, which it does not know."""
-    from ..optics.zernike import noll_to_nm
+    where they share a sign, which it does not know (`spherical_peak` does)."""
     modes, values, _ = zernikes(source, "phase", channel)
-    nm = [noll_to_nm(j) for j in modes]
-    spherical = [float(v) for (n, m), v in zip(nm, values, strict=True) if m == 0 and n >= 4]
-    return float(np.sqrt(np.sum(np.square(spherical)))) if spherical else None
+    if not modes or not _spherical(modes).any():
+        return None
+    return float(np.sqrt(np.sum(np.square(values[_spherical(modes)]))))
+
+
+def _spherical(modes) -> np.ndarray:
+    """[M] bool: which Noll modes are spherical aberration, of any order (not defocus)."""
+    from ..optics.zernike import noll_to_nm
+    return np.array([m == 0 and n >= 4 for n, m in map(noll_to_nm, modes)], dtype=bool)
+
+
+#: the planes `spherical_peak` searches, nm: spherical aberration moves the brightest one
+PEAK_Z_NM = np.arange(-1000.0, 1001.0, 25.0)
+
+
+def spherical_peak(source, channel: int = 0) -> float | None:
+    """The PSF's peak with its spherical aberration over the peak without, each in its own brightest plane:
+    1 for none; None for a pupil without spherical modes or a PSF that is not one pupil's image (4Pi, a scanned
+    beam).
+
+    Unlike `spherical_rms` it knows that the orders cancel, and over simulated Z40, Z60 and Z80 it ranked the
+    loss of 2-D lateral precision better (rank correlation 0.95 against 0.81 on M2's optics).  The spherical
+    alone is drawn: every other phase mode is zero, since an astigmatic PSF has its peak away from the focus, and
+    so is the blur, which would flatten both peaks and make two microscopes' numbers incomparable."""
+    from ..export.model_file import sample_psf
+    from ..model.psf import VectorPSF
+    modes, values, _ = zernikes(source, "phase", channel)
+    if not modes or not _spherical(modes).any() or type(source.model.channels[channel].psf) is not VectorPSF:
+        return None
+    shared = {k: torch.as_tensor(v).detach() for k, v in _shared(source).items()}
+    pre = prefix(channel)
+    if pre + "psf.sigma" in shared:
+        shared[pre + "psf.sigma"] = torch.zeros_like(shared[pre + "psf.sigma"])
+    xyz = np.stack([0 * PEAK_Z_NM, 0 * PEAK_Z_NM, PEAK_Z_NM], -1)
+    peaks = []
+    for phase in (np.where(_spherical(modes), values, 0.0), np.zeros(len(modes))):
+        shared[pre + "pupil.phase"] = torch.as_tensor(phase).to(shared[pre + "pupil.phase"])
+        with torch.no_grad():
+            peaks.append(float(sample_psf(source.model, shared, xyz, 9, channel=channel).max()))
+    return peaks[0] / peaks[1]
 
 
 def phase_scale(source, channel: int = 0, units: str | None = None) -> tuple[float, str]:

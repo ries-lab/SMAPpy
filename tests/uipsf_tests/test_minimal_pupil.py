@@ -280,6 +280,34 @@ def test_the_spherical_of_every_order_is_reported_as_one_number():
     modes = list(model.psf.pupil.phase_modes)
     phase = torch.zeros(len(modes))
     phase[modes.index(11)], phase[modes.index(22)], phase[modes.index(6)] = 0.3, -0.4, 1.0      # not the astigmatism
-    source = SimpleNamespace(model=model, shared={"pupil.phase": phase}, crlb={})
+    source = SimpleNamespace(model=model, shared=_point_pupil(model, phase), crlb={})
     assert spherical_rms(source) == pytest.approx(0.5, abs=1e-6)
-    assert f"spherical {0.5 * OPTICS.wavelength_nm / (2 * np.pi):.0f} nm rms" in model_text(source)
+    assert f"spherical {0.5 * OPTICS.wavelength_nm / (2 * np.pi):.0f} nm rms (peak height " in model_text(source)
+
+
+def _point_pupil(model, phase) -> dict:
+    return {"pupil.phase": phase, "pupil.magnitude": torch.zeros(0), "pupil.gamma": torch.tensor(0.3),
+            "psf.sigma": torch.tensor([30.0])}
+
+
+def test_the_peak_height_knows_that_spherical_orders_cancel():
+    from types import SimpleNamespace
+
+    from uipsf.diagnostics.figures import spherical_peak, spherical_rms
+    model = bead_model(OPTICS, BeadSettings(psf=PSFModelSettings(zernike_order=6)), ROI, z_max_nm=1000, device="cpu")
+    modes = list(model.psf.pupil.phase_modes)
+
+    def source(**coefficients):
+        phase = torch.zeros(len(modes))
+        for name, value in coefficients.items():
+            phase[modes.index(int(name[1:]))] = value
+        return SimpleNamespace(model=model, shared=_point_pupil(model, phase), crlb={})
+
+    assert spherical_peak(source()) == pytest.approx(1.0)
+    assert spherical_peak(source(z6=1.0)) == pytest.approx(1.0)                 # astigmatism is not spherical
+    same, opposite = source(z11=0.3, z22=0.3), source(z11=-0.3, z22=0.3)
+    assert spherical_rms(same) == pytest.approx(spherical_rms(opposite))        # one size, two PSFs
+    assert spherical_peak(opposite) + 0.05 < spherical_peak(same) < 1.0
+    none = bead_model(OPTICS, BeadSettings(psf=PSFModelSettings(zernike_order=2)), ROI, z_max_nm=1000, device="cpu")
+    flat = torch.zeros(len(none.psf.pupil.phase_modes))
+    assert spherical_peak(SimpleNamespace(model=none, shared=_point_pupil(none, flat), crlb={})) is None
