@@ -205,18 +205,18 @@ def test_spline_4pi_in_situ_learns_a_movie_and_fits_it_with_the_model_learnt(tmp
     assert embedded.carried_format(tmp_path / "out_locs.hdf5") == "smappy-4pi-calibration"
 
 
-def test_molecules_are_cut_alike_whatever_camera_roi_recorded_them():
+def test_molecules_are_cut_alike_whatever_camera_roi_recorded_them(tmp_path):
     """A fit's positions are on the chip, its table's channel layout on the recorded frames: a ROI read from row
     1004 (the Vienna 4Pi's) moves the first and not the second."""
-    from types import SimpleNamespace
-
+    import tifffile
     from smappy.calibrate.fourpi_insitu import cut
+    from smappy.io.tiff import open_stack
     rng = np.random.default_rng(0)
     layout = side_by_side(4, 30, 30)
     frames = rng.integers(100, 400, (2, 30, 120)).astype(np.uint16)
-    source = SimpleNamespace(shape=frames.shape[1:], n_frames=2, n_frames_declared=2, files=[],
-                             dtype=frames.dtype, mm_metadata={}, summary={},
-                             frame=lambda k: frames[k])
+    path = tmp_path / "movie.tif"
+    tifffile.imwrite(path, frames, photometric="minisblack")
+    source = open_stack(path)
     x, y = np.array([10.2, 14.7]), np.array([12.1, 15.4])
     cuts = []
     for corner in ((0, 0), (0, 1004)):

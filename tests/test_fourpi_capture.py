@@ -455,3 +455,19 @@ def test_the_window_shows_the_z_step_of_the_scan_on_auto_and_saves_it_as_0(tmp_p
     step.auto.setChecked(False)                                       # typed over from the number shown
     assert form.value().z_step_nm == 20.0
     window.close()
+
+
+def test_chosen_frames_of_a_tiff_are_read_in_one_pass(tmp_path, monkeypatch):
+    """In situ cuts molecules from thousands of frames of one movie: opening it once, not once a frame."""
+    import tifffile
+    from smappy.io.tiff import open_stack
+    frames = np.arange(12 * 8 * 9, dtype=np.uint16).reshape(12, 8, 9)
+    path = tmp_path / "movie.tif"
+    tifffile.imwrite(path, frames, photometric="minisblack")
+    source = open_stack(path)
+    opened = []
+    real = tifffile.TiffFile
+    monkeypatch.setattr(tifffile, "TiffFile", lambda *a, **k: opened.append(1) or real(*a, **k))
+    got = dict(source.frames_at([9, 2, 2, 11]))
+    assert list(got) == [2, 9, 11] and all(np.array_equal(got[k], frames[k]) for k in got)
+    assert len(opened) == 1

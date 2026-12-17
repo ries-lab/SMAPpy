@@ -128,6 +128,24 @@ class ImageSource:
             return block[0]
         raise IndexError(f"frame {index} beyond end of stack ({self.n_frames})")
 
+    def frames_at(self, indices) -> Iterator[Tuple[int, np.ndarray]]:
+        """``(index, frame)`` of each of ``indices``, in rising order, each once: for a few thousand frames
+        spread over a movie.  `frame` opens the file and walks to its page every time -- 20 minutes for 4500
+        frames of a 25 000-frame OME-TIFF -- where one walk passes them all."""
+        wanted = np.unique(np.asarray(indices, dtype=np.int64))
+        if not len(wanted):
+            return
+        if wanted[0] < 0 or wanted[-1] >= self.n_frames:
+            raise IndexError(f"frames {wanted[0]} to {wanted[-1]} of a stack of {self.n_frames}")
+        if type(self).frames is not ImageSource.frames:      # a format of its own, which finds a frame directly
+            for k in wanted:
+                yield int(k), self.frame(int(k))
+            return
+        wanted_set = set(wanted.tolist())
+        for page, index in self._pages(int(wanted[0]), int(wanted[-1]) + 1):
+            if index in wanted_set:
+                yield index, page.asarray()
+
 
 def open_stack(path) -> ImageSource:
     """Open an acquisition: a TIFF series, an NDTiff dataset, or single images.

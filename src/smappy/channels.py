@@ -843,6 +843,10 @@ class ChannelSource(ImageSource):
         """One frame's channels, (C, h, w)."""
         return self.layout.cut(self.base.frame(index)[None])[0]
 
+    def frames_at(self, indices):
+        for index, frame in self.base.frames_at(indices):
+            yield index, self.layout.cut(frame[None])[0]
+
     def watch(self, chunk: int = 100, **kwargs):
         for first, block in self.base.watch(chunk=chunk, **kwargs):
             yield first, self.layout.cut(block)

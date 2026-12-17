@@ -198,10 +198,10 @@ def cut(source, layout, locs, index, camera, roi_size: int, pixel_nm, drift=None
     data = np.zeros((len(index), C, roi_size, roi_size), np.float32)
     order = np.argsort(frame, kind="stable")
     done = 0
-    for f in np.unique(frame[keep]):
+    for f, raw in source.frames_at(frame[keep]):
         rows = order[(frame[order] == f)]
         rows = rows[keep[rows]]
-        image = to_photons(source.frame(int(f)), camera)                 # (C, h, w)
+        image = to_photons(raw, camera)                 # (C, h, w)
         for c in range(C):
             ys = positions[rows, c, 1][:, None] + span
             xs = positions[rows, c, 0][:, None] + span
