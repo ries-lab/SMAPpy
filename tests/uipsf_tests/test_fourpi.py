@@ -192,8 +192,8 @@ def test_the_4pi_scans_are_cut_into_one_roi_per_channel_on_the_same_bead():
     beads = find_beads(paths, conversion=0.44, offset=100, roi_size=21)
     E, C, J, M, Y, X = beads.data.shape
     assert (C, J, M, Y, X) == (4, 21, 3, 21, 21) and E >= 4
-    # 50 nm steps (the stage's first reading repeated is not a step), z falling along the scan
-    assert np.allclose(np.diff(beads.z_nm), -50, atol=1.5) and beads.z_nm[10] == 0
+    # 50 nm steps (the stage's first reading repeated is not a step), z rising with the sample (docs/4pi.md §38)
+    assert np.allclose(np.diff(beads.z_nm), 50, atol=1.5) and beads.z_nm[10] == 0
     # the quadrants are registered to a pixel or two, and each channel's ROI is on its bead
     assert np.max(np.abs(beads.roi_xy - beads.roi_xy[:, :1])) <= 2
     light = beads.data.sum((2, 3))                                            # (E, C, Y, X)
