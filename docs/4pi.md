@@ -3745,3 +3745,36 @@ the cosines and one for the sines cannot describe a mirror image in x.  SMAPpy d
 **Checked.**  Each bead fitted back follows +stage with slope 0.94-0.98.  The first 8000 frames of the Nup96 movie
 refitted with the new calibration: the same molecules (94 % found again), their envelope's z reversed (r = -0.988 with
 the old), and the bottom of the nucleus a bowl, its rim rising.
+
+**Old and new calibration on the whole movie.**  25 000 frames fitted with *4Pi z* and COMET, with the calibration of that
+day (z negated), the new one, and the optimum one start alone would have given with z right.  The old and the new PSF are the same to
+10^-4 of their peak once z is turned round (the sine part B with it); only the maps between the channels differ, by 5-12 nm rms, which the
+beads hold loosely.  263 pores found once, in the new fit; the 86 in which every model's fit shows two rings
+(a tilted pair of rings of equal width fitted to each pore's z):
+
+| | old, z turned round | new | one start |
+| --- | --- | --- | --- |
+| localizations | 315 173 | 318 248 | 319 202 |
+| median log likelihood, less the new's | -1.0 | 0 | -1.0 |
+| new better in | 78 % | | 56 % |
+| ring distance, median (nm) | 49.3 | 49.2 | 49.0 |
+| its spread over the pores (robust sd, nm) | 6.8 | 5.7 | 6.5 |
+| width of a ring (sd, nm) | 9.2 | 9.1 | 8.5 |
+
+Old and new differ by 0.7 nm in a pore's ring distance, the new and the one start by 3 nm.  So the sign of z changed nothing but the sign,
+and the rings do not tell the two optima apart: the beads' likelihood does (128 000 nats), the movie's hardly.
+
+**Starting the pupils from the mirrors' recorded modes** (a study, not built): both arms' even-m modes with the signs above, 9
+misalignment starts (0 and 60 nm in 8 directions), one learning each.  Reached the best optimum:
+
+| start of the pupils | six scans | from misalignment 0 | first three | from 0 |
+| --- | --- | --- | --- | --- |
+| flat (now) | 2 of 9 | no | 4 of 9 | no |
+| Noll 6 only | 4 of 9 | yes | 6 of 9 | yes |
+| even m | 7 of 9 | yes | 7 of 9 | yes |
+| every mode | 7 of 9 | yes | 7 of 9 | yes |
+| Noll 6 and 11 with the lower arm's own (§35) added | 7 of 9 | yes | 9 of 9 | yes |
+| Noll 6 exchanged between the arms (a wrong sign) | 0 of 9 | no, 143 000 nats off | 4 of 9 | no |
+
+So with the mirrors known one learning from a misalignment of 0 is enough; with their sign wrong it is worse than
+knowing nothing.  The last three scans alone gave implausible pupils from every start (above) and decide nothing.
