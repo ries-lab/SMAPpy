@@ -3817,9 +3817,14 @@ So in situ is better by every measure here, most of it from the maps; a bead sca
 registration from a field of beads, should give most of that without it.  *Everything* resolves fringes best, from either start; its
 period is 1 % longer than the beads', which the molecules cannot measure.
 
-**`warnings_of` speaks against the better model here.**  11 % of the held-out molecules land on another fringe than with the bead
-model, over the 5 % at which Spline 4Pi's *in situ* falls back to it.  The rule takes the bead model's fringes for the truth; here they
-were the ones wrong near the edges, as the blinks a fringe apart show.  Open: judge the fringes by the molecules' own consistency instead.
+**`warnings_of` spoke against the better model here.**  11 % of the held-out molecules land on another fringe than with the bead
+model, over the 5 % at which Spline 4Pi's *in situ* falls back to it.  The rule took the bead model's fringes for the truth; here they
+were the ones wrong near the edges, as the blinks a fringe apart show.  So the molecules now judge it themselves: each chosen
+molecule's blink in the next frame (the nearest localization within a pixel, `next_blinks`) is cut too, and the held-out ones'
+localised with both models.  Of 718 held-out pairs the bead model put 6.7 % a fringe apart, in situ 1.8 % (channels and everything
+alike; 7.2 % and 1.7 % from the poorer start); of the pairs only one model split, the bead model's were 39-44, in situ's 4-6.
+Other fringes are warned of only where in situ does not keep the pairs together more often by over two standard deviations
+(McNemar's test, `blinks_prefer_insitu`); here it does, and no warning is left.
 
 **Two faults found on the way**, both fixed: the molecules' boxes could not be cut from a recording whose camera ROI starts
 partway down the chip (the ROI's corner taken off twice), and each frame opened the movie again (over 20 minutes; 7 s now, `ImageSource.frames_at`).

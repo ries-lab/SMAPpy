@@ -166,9 +166,36 @@ class InSituMolecules:
     start: dict
     frame: np.ndarray
     index: np.ndarray
+    #: the same molecules' blinks in the next frame (`next_blinks`), cut alike, and which molecule each is of
+    #: (positions in these): what judges in situ's fringes (`FourPiInSituRun.blinks_apart`)
+    following: InSituMolecules | None = None
+    following_of: np.ndarray | None = None
 
     def __len__(self) -> int:
         return len(self.index)
+
+
+def next_blinks(locs, index, distance) -> np.ndarray:
+    """For each row ``index`` of ``locs``, the row of the same molecule's blink in the next frame -- the
+    nearest within ``distance`` (nm) -- or -1.  `choose` keeps molecules with no other within a box and a half
+    in the frames beside theirs but one closer than a pixel, their own blink going on: that one."""
+    from scipy.spatial import cKDTree
+    x, y = _column(locs, "x_nm"), _column(locs, "y_nm")
+    frame = np.asarray(locs["frame"], np.int64)
+    index = np.asarray(index)
+    out = np.full(len(index), -1)
+    wanted = frame[index] + 1
+    rows = np.flatnonzero(np.isin(frame, wanted))
+    for f in np.unique(wanted):
+        here = rows[frame[rows] == f]
+        mine = np.flatnonzero(wanted == f)
+        if not len(here):
+            continue
+        d, k = cKDTree(np.c_[x[here], y[here]]).query(np.c_[x[index[mine]], y[index[mine]]],
+                                                       distance_upper_bound=distance)
+        found = np.isfinite(d)
+        out[mine[found]] = here[k[found]]
+    return out
 
 
 def cut(source, layout, locs, index, camera, roi_size: int, pixel_nm, drift=None, progress=None) -> InSituMolecules:
@@ -238,6 +265,9 @@ class FourPiInSituRun:
     messages: list = field(default_factory=list)
     #: each held-out molecule's z on each model, by the names of ``heldout``
     held_z: dict = field(default_factory=dict)
+    #: per model, the z of the held-out molecules that blink on in the next frame and of that blink:
+    #: (z of the molecule, z of its next blink)
+    held_pairs: dict = field(default_factory=dict)
 
     @property
     def gain_nats(self) -> float | None:
@@ -258,27 +288,64 @@ class FourPiInSituRun:
             return None
         return float(np.mean(np.abs(d - np.median(d)) > self.bead_calibration.period_nm / 2))
 
+    def _apart(self, name) -> np.ndarray:
+        z, z_next = self.held_pairs[name]
+        return np.abs(np.asarray(z_next) - np.asarray(z)) > self.bead_calibration.period_nm / 2
+
+    @property
+    def blinks_apart(self) -> dict | None:
+        """Per model, the share of the held-out molecules it puts a fringe or more from their own blink in the
+        next frame -- one molecule, so one of the two is on a wrong fringe; None without such pairs.  It needs
+        no truth: which model's fringes are right is told by the molecules themselves (docs/4pi.md §39)."""
+        if "bead" not in self.held_pairs or "in situ" not in self.held_pairs:
+            return None
+        if not len(self.held_pairs["bead"][0]):
+            return None
+        return {name: float(np.mean(self._apart(name))) for name in ("bead", "in situ")}
+
+    @property
+    def blinks_prefer_insitu(self) -> bool:
+        """Whether the blink pairs say in situ's fringes are the better: of the pairs one model keeps together
+        and the other puts a fringe apart, in situ keeps together more by over two standard deviations
+        (McNemar's test on those discordant pairs)."""
+        if self.blinks_apart is None:
+            return False
+        bead, insitu = self._apart("bead"), self._apart("in situ")
+        b, c = int(np.sum(bead & ~insitu)), int(np.sum(insitu & ~bead))
+        return b > c and b - c > BLINK_SIGMAS * np.sqrt(b + c)
+
 
 #: more of the held-out molecules than this on another fringe, or a period moved by more than this share: the
 #: in-situ model measures z differently from the beads', whatever its likelihood (docs/4pi.md §29)
 OTHER_FRINGE_WARNING = 0.05
 PERIOD_WARNING = 0.02
+#: how much more often (standard deviations of McNemar's test) in situ must keep a molecule's consecutive
+#: blinks on one fringe where the bead model splits them, for its other fringes to be taken as corrections
+BLINK_SIGMAS = 2.0
 
 
 def warnings_of(result: FourPiInSituRun) -> list:
     """What the window warns of after a run: a held-out likelihood no better than the beads', and -- since a
     better likelihood is not enough (on the 2017-11-28 tubulin in situ explained the held-out molecules by 97
     nats each better and measured z worse, docs/4pi.md §29) -- z that moved to other fringes, or a period that
-    moved, which the molecules alone cannot fix."""
+    moved, which the molecules alone cannot fix.  Other fringes are not warned of where the molecules' own
+    consecutive blinks say in situ's fringes are the right ones (`blinks_prefer_insitu`): on the Vienna Nup96
+    the bead model's were wrong away from its beads, and in situ moved 11 % of the molecules onto the right
+    ones (docs/4pi.md §39)."""
     out = []
     gain = result.gain_nats
     if gain is not None and gain <= 0:
         out.append(f"the in-situ model explains the held-out molecules no better than the bead model "
                    f"({gain:+.1f} nats per molecule): keep the bead model")
     other = result.other_fringe
-    if other is not None and other > OTHER_FRINGE_WARNING:
+    if other is not None and other > OTHER_FRINGE_WARNING and not result.blinks_prefer_insitu:
+        apart = result.blinks_apart
+        why = ("" if apart is None else
+               f" (its next frame's blink a fringe apart: {apart['in situ']:.0%} of them, "
+               f"{apart['bead']:.0%} with the bead model)")
         out.append(f"the in-situ model puts {other:.0%} of the held-out molecules on another fringe than the "
-                   f"bead model does: fit the movie with both and compare their uncertain fringes before using it")
+                   f"bead model does, and their own blinks do not say it is right{why}: fit the movie with "
+                   f"both and compare their uncertain fringes before using it")
     if result.calibration is not None:
         before, after = result.bead_calibration.period_nm, result.calibration.period_nm
         if abs(after / before - 1) > PERIOD_WARNING:
@@ -375,7 +442,10 @@ def run_insitu(paths, settings: FourPiInSituSettings, camera, save_to=None, prog
         return fi.subset(batch, index), {k: v[index] for k, v in start.items()}
 
     sub, sub_start = part(learn)
-    heldout, held_z = {}, {}
+    heldout, held_z, held_pairs = {}, {}, {}
+    nxt = molecules.following
+    paired = (np.flatnonzero(np.isin(molecules.following_of, held)) if nxt is not None
+              else np.zeros(0, int))
     with Learner(run_on) as learn:
         fit = learn("learn_insitu", bead_model, bead_shared, sub, sub_start, cal.period_nm,
                     settings=fi.InSituSettings(rounds=settings.rounds,
@@ -390,9 +460,16 @@ def run_insitu(paths, settings: FourPiInSituSettings, camera, save_to=None, prog
                 found = learn("localise", model, shared, hb, hs, cal.period_nm)
                 heldout[name] = float(found["objective"].sum())
                 held_z[name] = found["xyz"][:, 2]
+                if len(paired):
+                    pb = fi.molecule_batch(nxt.data[paired], nxt.roi_xy[paired], frame=nxt.frame[paired])
+                    following = learn("localise", model, shared, pb, {k: v[paired] for k, v in nxt.start.items()},
+                                      cal.period_nm)
+                    at = np.searchsorted(held, molecules.following_of[paired])
+                    held_pairs[name] = (found["xyz"][at, 2], following["xyz"][:, 2])
     fit.learnt_on = learn.record
     out = FourPiInSituRun(fit, (bead_model, {k: torch.as_tensor(v) for k, v in bead_shared.items()}), cal,
-                          molecules, held, heldout, layout, held_z=held_z)
+                          molecules, held, heldout, layout, held_z=held_z,
+                          held_pairs=held_pairs)
     if save_to is not None and fit.result is not None and fit.result.stop_reason != "cancelled":
         save(out, save_to)
     return out
@@ -420,9 +497,24 @@ def detect(paths, settings: FourPiInSituSettings, camera, progress=None):
     if not len(index):
         raise ValueError("no molecule passes: lower *min photons* or check that the fit is of these movies")
     px = _pixel(camera)
-    mol = cut(open_stack(paths[0]), layout, locs, index, camera, settings.roi_size, px,
+    source = open_stack(paths[0])
+    mol = cut(source, layout, locs, index, camera, settings.roi_size, px,
               progress=lambda text: tell({"message": text, "fraction": 0.12}))
-    return mol, layout
+    return with_next_blinks(mol, source, layout, locs, camera, settings.roi_size, px), layout
+
+
+def with_next_blinks(mol: InSituMolecules, source, layout, locs, camera, roi_size, pixel_nm) -> InSituMolecules:
+    """``mol`` with its molecules' blinks in the next frame cut beside it (`next_blinks`, within a pixel)."""
+    from dataclasses import replace
+    rows = next_blinks(locs, mol.index, float(np.mean(pixel_nm)))
+    has = np.flatnonzero(rows >= 0)
+    has = has[np.unique(rows[has], return_index=True)[1]]        # a blink is one molecule's
+    if not len(has):
+        return mol
+    following = cut(source, layout, locs, rows[has], camera, roi_size, pixel_nm)
+    lookup = {int(r): int(h) for r, h in zip(rows[has], has)}
+    of = np.array([lookup[int(r)] for r in following.index], int)
+    return replace(mol, following=following, following_of=of)
 
 
 def _pixel(camera) -> tuple:

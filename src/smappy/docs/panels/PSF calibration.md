@@ -639,10 +639,14 @@ uncertain fringes doubled.
 **3. The held-out molecules judge the result**: each is localised on the bead
 model and on the in-situ model, and the summary says how many nats per
 molecule the in-situ model explains them better, and how many of them it puts
-on another fringe than the bead model does.  A line says to keep the bead
-model when it explains them no better, and warns when more than 5 % change
-fringe or the fringe period moved by more than 2 %: a better likelihood alone
-is no proof of better z.  The model is saved for Spline 4Pi as
+on another fringe than the bead model does, and how many of those that blink
+on in the next frame each model puts a fringe from that blink -- one
+molecule, so one of the two is on a wrong fringe.  A line says to keep the
+bead model when it explains them no better, and warns when more than 5 %
+change fringe -- unless in situ keeps the blinks together clearly more often
+than the bead model (McNemar's test, two standard deviations): then it is the
+bead model's fringes that were wrong -- or the fringe period moved by more
+than 2 %: a better likelihood alone is no proof of better z.  The model is saved for Spline 4Pi as
 `<name>_insitu_4pi.h5`.
 
 The pages are *Pupils* (the learnt objectives) beside *Bead model's pupils*,

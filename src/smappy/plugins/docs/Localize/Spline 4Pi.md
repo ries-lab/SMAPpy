@@ -1,6 +1,6 @@
 ---
-version: "5"
-covers: [smappy.plugins.fit_4pi.FourPiFit, smappy.plugins.fit_4pi.layout_of, smappy.plugins.fit_4pi.learn_insitu, smappy.calibrate.fourpi_insitu.run_insitu, smappy.calibrate.fourpi_insitu.warnings_of, smappy.multichannel.MultiChannelEngine, smappy.multichannel.detection_image, smappy.channels.detection_lookup, smappy.channels.onto_reference, smappy.multichannel.channel_candidates, smappy.multichannel.build_link, smappy.multichannel.cut_channel_rois, smappy.channels.ChannelLayout, smappy.channels.from_corners, smappy.channels.maps_from_uipsf_v1, smappy.psf.Global4PiPSF, smappy.fourpi.FourPiCalibration, smappy.fourpi.from_volumes, smappy.fourpi.normalise, smappy.fourpi.load_uipsf_v1, smappy.fourpi.render_frames, smappy.fourpi.spots, smappy.io.quadrants.open_quadrant_frames, smappy.io.dcimg.DcimgFile, smappy.channels.register_channels, smappy.channels.bead_positions, smappy.channels.bead_projections, smappy.multichannel.measure_channel_drift, smappy.multichannel.ChannelDrift, smappy.plugins.fit_4pi.FourPiFit.channel_drift, smappy.multichannel.cached_drift, smappy.group.combine, smappy.channels.ChannelSource, smappy.channels.ChannelLayout.on_camera, smappy.channels.describe_map, smappy.channels.save_registration, smappy.channels.load_registration, smappy.plugins.fit_4pi.registration_from_beads, smappy.plugins.fit_4pi.microscope_layout, smappy.plugins.fit_4pi.model_geometry, smappy.microscope_db.Microscope.channel_layout, smappy.io.dcimg.DcimgSource.watch, smappy.plugins.fit_4pi.FourPiFit.watch_blocks, smappy.plugins.fit_4pi.brightest_molecule, smappy.plugins.fit_4pi.draw_molecule, smappy.fourpi.molecule_model, smappy.fourpi.roi_photons]
+version: "6"
+covers: [smappy.plugins.fit_4pi.FourPiFit, smappy.plugins.fit_4pi.layout_of, smappy.plugins.fit_4pi.learn_insitu, smappy.calibrate.fourpi_insitu.run_insitu, smappy.calibrate.fourpi_insitu.warnings_of, smappy.calibrate.fourpi_insitu.next_blinks, smappy.multichannel.MultiChannelEngine, smappy.multichannel.detection_image, smappy.channels.detection_lookup, smappy.channels.onto_reference, smappy.multichannel.channel_candidates, smappy.multichannel.build_link, smappy.multichannel.cut_channel_rois, smappy.channels.ChannelLayout, smappy.channels.from_corners, smappy.channels.maps_from_uipsf_v1, smappy.psf.Global4PiPSF, smappy.fourpi.FourPiCalibration, smappy.fourpi.from_volumes, smappy.fourpi.normalise, smappy.fourpi.load_uipsf_v1, smappy.fourpi.render_frames, smappy.fourpi.spots, smappy.io.quadrants.open_quadrant_frames, smappy.io.dcimg.DcimgFile, smappy.channels.register_channels, smappy.channels.bead_positions, smappy.channels.bead_projections, smappy.multichannel.measure_channel_drift, smappy.multichannel.ChannelDrift, smappy.plugins.fit_4pi.FourPiFit.channel_drift, smappy.multichannel.cached_drift, smappy.group.combine, smappy.channels.ChannelSource, smappy.channels.ChannelLayout.on_camera, smappy.channels.describe_map, smappy.channels.save_registration, smappy.channels.load_registration, smappy.plugins.fit_4pi.registration_from_beads, smappy.plugins.fit_4pi.microscope_layout, smappy.plugins.fit_4pi.model_geometry, smappy.microscope_db.Microscope.channel_layout, smappy.io.dcimg.DcimgSource.watch, smappy.plugins.fit_4pi.FourPiFit.watch_blocks, smappy.plugins.fit_4pi.brightest_molecule, smappy.plugins.fit_4pi.draw_molecule, smappy.fourpi.molecule_model, smappy.fourpi.roi_photons]
 ---
 
 ## What it does
@@ -171,8 +171,16 @@ misalignment and each channel's interference, the pupils held; on
 for this movie.  A fifth of the molecules are held out of the learning, and
 the learnt model is kept only if they are explained better by it than by the
 bead model, none of them lands on another fringe than the bead model puts it
-(at most 5 %), and the fringe period moved by at most 2 %: a better
-likelihood alone has measured z worse.  Otherwise the fit uses the bead
+(at most 5 %) -- unless the molecules' own blinks say in situ's fringes are
+the right ones (below) -- and the fringe period moved by at most 2 %: a
+better likelihood alone has measured z worse.  The blinks judge the fringes
+without a truth: a molecule that blinks on in the next frame is localised
+there too, with both models, and its two z a fringe apart mean one of them
+is on a wrong fringe.  Where in situ keeps those pairs together clearly more
+often than the bead model (by over two standard deviations of McNemar's
+test), its other fringes are corrections, not errors: on a Nup96 movie whose
+bead model was learnt from beads in the middle of the field alone, in situ
+moved 11 % of the molecules and split 2 % of the pairs, the bead model 7 %.  Otherwise the fit uses the bead
 model, and warns with the reason.  What was learnt is kept for this movie and
 these settings, so a second Run fits at once; a Preview uses it if a Run has
 learnt it, and the bead model otherwise.  The fit then uses the learnt

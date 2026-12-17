@@ -159,3 +159,44 @@ def test_learning_the_channels_only_frees_every_maps_the_misalignment_and_the_in
     out = learnt(FourPiInSituSettings(learn="channels"), shared)
     assert set(out["free"]) == set(shared) - {"pupil.phase", "psf.sigma"}
     assert out["offset_sigma_nm"] == OFFSET_LOOSE_NM
+
+
+def test_other_fringes_are_not_warned_of_where_the_molecules_own_next_blinks_say_in_situ_is_right():
+    # the Vienna Nup96 (docs/4pi.md §39): in situ moved 11 % of the molecules to other fringes, and kept a
+    # molecule's consecutive blinks on one fringe where the bead model, wrong away from its beads, split them
+    from smappy.calibrate.fourpi_insitu import FourPiInSituRun, warnings_of
+    rng = np.random.default_rng(0)
+    n, period = 1000, 285.0
+    truth = rng.uniform(-400, 400, n)
+    wrong = rng.random(n) < 0.11                       # where the bead model's fringe is off
+    bead_z = truth + np.where(wrong, period, 0.0)
+    nxt = rng.random(n) < 0.5                          # half blink on in the next frame
+    split = wrong & (rng.random(n) < 0.6)              # ... where the bead model often fits that blink right
+    bead_next = np.where(split, truth, bead_z) + rng.normal(0, 5, n)
+
+    def run(insitu_z, insitu_next):
+        return FourPiInSituRun(None, None, SimpleNamespace(period_nm=period), None, np.arange(n),
+                               {"bead": 1000.0, "in situ": 0.0}, None,
+                               calibration=SimpleNamespace(period_nm=period),
+                               held_z={"bead": bead_z, "in situ": insitu_z},
+                               held_pairs={"bead": (bead_z[nxt], bead_next[nxt]),
+                                           "in situ": (insitu_z[nxt], insitu_next[nxt])})
+
+    right = run(truth, truth + rng.normal(0, 5, n))
+    assert right.other_fringe > 0.05 and right.blinks_prefer_insitu
+    assert right.blinks_apart["in situ"] == 0.0 and right.blinks_apart["bead"] > 0.03
+    assert warnings_of(right) == []
+    # in situ on other fringes, its blinks split as often as the bead model's: still warned of
+    off = truth + np.where(rng.random(n) < 0.11, -period, 0.0)
+    doubtful = run(off, off + np.where(rng.random(n) < 0.12, period, 0.0))
+    assert not doubtful.blinks_prefer_insitu
+    text = " ".join(warnings_of(doubtful))
+    assert "another fringe" in text and "blink a fringe apart" in text
+
+
+def test_a_molecules_next_blink_is_the_nearest_localization_within_the_distance_a_frame_later():
+    from smappy.calibrate.fourpi_insitu import next_blinks
+    locs = {"x_nm": np.array([0.0, 30.0, 500.0, 1000.0, 1000.0, 3000.0]),
+            "y_nm": np.zeros(6), "frame": np.array([5, 6, 6, 5, 7, 6])}
+    # 0 blinks on at 30 nm (row 1, not row 2); 3 has nothing a frame later; 5 is in the last frame
+    assert next_blinks(locs, [0, 3, 5], 100.0).tolist() == [1, -1, -1]

@@ -307,7 +307,7 @@ class FourPiFit(_FitPlugin):
     # 2: positions on the camera chip, where channel 0 saw them, not in its own pixels
     # 3: a fit region's part on any channel copied onto channel 0 (`fit.region_copies`)
     # 5: two fits of one frame within a pixel are one molecule's (`pipeline.one_per_molecule`)
-    version = "5"
+    version = "6"
     phase = True
     # its *channels* part is its own (`FourPiChannelsSettings`): four regions, not a two-way split
     channel_part = "own"

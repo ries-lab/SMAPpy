@@ -1718,6 +1718,10 @@ class FourPiInSitu(_FourPi):
         other = done.other_fringe
         if other is not None:
             text += f", {other:.0%} of them on another fringe"
+        apart = done.blinks_apart
+        if apart is not None:
+            text += (f"; their next frame's blink a fringe apart: {apart['bead']:.1%} with the bead model, "
+                     f"{apart['in situ']:.1%} in situ")
         return text
 
 
