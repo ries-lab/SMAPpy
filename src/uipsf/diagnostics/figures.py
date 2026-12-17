@@ -265,7 +265,8 @@ def _others_text(source, channel: int) -> list[str]:
 
 def model_text(source, channel: int = 0) -> str:
     """The model's physical numbers in a line, with their CRLBs: the minimal pupil's γ and ring height,
-    the blur (beyond the pixel's where the model has it under σ), a learnt sample index, the stage's drift and the
+    the blur (beyond the pixel's where the model has it under σ), a learnt sample index, the spherical aberration
+    of every order together (`spherical_rms`), the stage's drift and the
     coverslip's tilt, each where the model has it, then every other value it learnt (`model_values`; the
     molecules' height also when held).  Every value, held ones too, is in `zernike_table`'s last rows."""
     psf = source.model.channels[channel].psf
@@ -291,9 +292,25 @@ def model_text(source, channel: int = 0) -> str:
     n_med = _learnt(source, "optics.n_med")                         # one for every channel (`channels.SHARED`)
     if n_med is not None:
         parts.append("sample index " + _pm(n_med[0][0], n_med[1][0], "{:.4f}"))
+    spherical = spherical_rms(source, channel)
+    if spherical is not None:
+        factor, unit = phase_scale(source, channel)
+        parts.append(f"spherical {spherical * factor:.0f} {unit} rms" if unit == "nm" else
+                     f"spherical {spherical * factor:.2f} {unit} rms")
     parts += [t for t in (drift_text(source), tilt_text(source)) if t]
     parts += _others_text(source, channel)
     return "; ".join(parts)
+
+
+def spherical_rms(source, channel: int = 0) -> float | None:
+    """The spherical aberration of every order together, rad: √(Z40² + Z60² + …) of the Noll-normalised phase
+    modes; None for a pupil without one.  One number to turn a correction collar by; the orders partly cancel
+    where they share a sign, which it does not know."""
+    from ..optics.zernike import noll_to_nm
+    modes, values, _ = zernikes(source, "phase", channel)
+    nm = [noll_to_nm(j) for j in modes]
+    spherical = [float(v) for (n, m), v in zip(nm, values, strict=True) if m == 0 and n >= 4]
+    return float(np.sqrt(np.sum(np.square(spherical)))) if spherical else None
 
 
 def phase_scale(source, channel: int = 0, units: str | None = None) -> tuple[float, str]:

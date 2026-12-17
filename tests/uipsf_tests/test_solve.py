@@ -407,3 +407,24 @@ def test_a_parameter_without_information_gets_a_huge_crlb_not_a_crash():
     res = LevenbergMarquardt(max_iter=3).solve(Problem(model, noise, batch), params)
     assert res.std["emitter.theta"][1, 1] > 1e5
     assert torch.isfinite(res.std["emitter.theta"][[0, 2]]).all() and (res.std["emitter.theta"][[0, 2]] < 1).all()
+
+
+@pytest.mark.parametrize("refit", [True, False])
+def test_a_fit_one_stray_bead_stalls_goes_on_or_says_it_has_not_converged(optics, monkeypatch, refit):
+    # M5's AF647 (17 December 2026): a few molecules off their images held the joint line search near zero,
+    # and the step test took the standstill, 25 570 nats up, for convergence.  One bead of six, 1 µm off.
+    from uipsf.solve import lbfgs
+    model, truth, batch = small_beads(optics, n=6)
+    start = Params(model.specs(batch), n_emitters=6, dtype=f64).physical()
+    start["emitter.xyz"] = start["emitter.xyz"].clone()
+    start["emitter.xyz"][0, 0] += 1000.0
+    if not refit:
+        monkeypatch.setattr(lbfgs, "_emitters_alone", lambda *a, **k: None)
+    res = GaussNewtonLBFGS().solve(Problem(model, Poisson(), batch),
+                                   Params(model.specs(batch), n_emitters=6, dtype=f64, values=start))
+    if refit:
+        assert any(h.get("refit") for h in res.history)          # it did stall
+        assert res.converged and res.remaining < lbfgs.STALL_GAIN and res.unfinished() is None
+    else:
+        assert res.stop_reason == "stalled" and not res.converged and res.remaining > 100
+        assert "before it converged" in res.unfinished()

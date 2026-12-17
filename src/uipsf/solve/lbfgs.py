@@ -21,8 +21,17 @@ an exact gradient (a "chord" method, candidate B).
 the CRLBs and the "remaining" gain are LM's: when the Gauss–Newton step
 from there predicts less than ``tol`` (as LM's "decrease"), or on LM's
 gradient test.  LM's "step" test (no parameter moves by ``xtol`` of its
-standard error) stops it between rebuilds, at the float32 floor of the
-objective; that point is within ``xtol`` standard errors of the last H's.
+standard error) ends the work between rebuilds, at the float32 floor of the
+objective -- but a short step is not a small gain: the line search has one
+length for every emitter, and a few that a first step threw off their images
+hold it near zero for all.  So H is rebuilt there too, and only if it
+predicts no more than `STALL_GAIN` is the fit done.  Otherwise it has
+stalled: each emitter is refitted alone (`BlockLM`, a damping of its own)
+with the shared parameters held, which is what frees the joint step, and the
+fit goes on.  After `MAX_STALLS` of these, or one that gained nothing, it
+stops as "stalled", never "converged".  A fit whose damping ran out without
+a decrease is asked the same.  (M5's AF647 sweeps, 2D, 17 December 2026: stage 1 stopped with 25 570
+nats to gain and said it had converged.)
 """
 from __future__ import annotations
 
@@ -32,9 +41,16 @@ import time
 
 import torch
 
+from .blocks import BlockLM
 from .lm import _clamped, _diagonals, _floor, _gain, _largest, schur_solve
 from .result import FitResult, covariance
 from .stop import _cancelled, stoppable
+
+#: nats a short step may leave and the fit still be done: well within the noise (one parameter one standard
+#: error off costs half a nat), and above the float32 floor of objectives of a few million
+STALL_GAIN = 1.0
+#: rounds of refitting the emitters one by one before a fit that keeps stalling stops
+MAX_STALLS = 5
 
 
 class _Vec:
@@ -70,7 +86,7 @@ class GaussNewtonLBFGS:
         t0 = time.perf_counter()
         history, it, reason, lam = [], 0, "max_iter", self.damping
         ne = problem.normal_equations(params)
-        rebuilds = 1
+        rebuilds, stalls = 1, 0
         F, g = ne.objective, _Vec(ne.g_s, ne.g_e)       # always those of ``params``
         history.append(dict(iteration=0, objective=ne.objective, seconds=time.perf_counter() - t0))
         if progress:
@@ -155,30 +171,62 @@ class GaussNewtonLBFGS:
                     break
                 if gain < self.tol:
                     break
-            if reason == "step":
-                break
-            if F_start - F < self.tol:                       # nothing gained since the rebuild: a stall
+            if reason != "step" and F_start - F < self.tol:   # nothing gained since the rebuild: a stall
                 lam *= 10.0
                 stalled = True
                 if lam > 1e10:
                     reason = "no decrease"
-                    break
-            elif F < F_start:
+            elif reason == "step" or F < F_start:
                 if not stalled:
                     lam = max(self.damping, lam / 3.0)
                 ne = problem.normal_equations(params)
                 F, g = ne.objective, _Vec(ne.g_s, ne.g_e)
                 rebuilds += 1
                 history[-1]["rebuild"] = True
+            if reason in ("step", "no decrease"):            # done, or at a standstill with more to gain?
+                if _gain(ne, self.damping, *_diagonals(ne))[2] <= self._stall_gain(params):
+                    break
+                stalls += 1
+                refitted = None if stalls > MAX_STALLS else _emitters_alone(problem, params, cancel)
+                if refitted is None:
+                    reason = "stalled"
+                    break
+                history[-1]["refit"] = True
+                before, params = F, refitted
+                ne = problem.normal_equations(params)
+                F, g = ne.objective, _Vec(ne.g_s, ne.g_e)
+                rebuilds += 1
+                limit = self._stall_gain(params)
+                if before - F < limit < _gain(ne, self.damping, *_diagonals(ne))[2]:
+                    # each emitter was at its own best already: refitting them again frees nothing
+                    reason = "stalled"
+                    break
+                reason, lam = "max_iter", self.damping
         remaining = _gain(ne, self.damping, *_diagonals(ne))[2]
         converged = reason in ("decrease", "gradient", "step") or (
             reason == "no decrease" and remaining < 10 * self.tol)
         cov_s, cov_e, cond = covariance(ne)
         result = FitResult.build(params, history, reason, converged, ne, cov_s, cov_e, cond,
                                  remaining=remaining, clamped=_clamped(problem))
-        result.objective = F                    # at ``params``; ne's may be from the last rebuild ("step")
+        result.objective = F                    # at ``params``; ne's may be from the last rebuild ("max_iter")
         result.rebuilds = rebuilds
         return result
+
+    def _stall_gain(self, params) -> float:
+        """What a short step may leave (nats): `STALL_GAIN`, or what every free parameter ``xtol`` of its
+        standard error off amounts to -- stage 1 stops at 0.1 of it on purpose (`beads.STAGE1_XTOL`)."""
+        n = params.shared_vector().numel() + params.emitter_matrix().numel()
+        return max(STALL_GAIN, 0.5 * n * self.xtol ** 2)
+
+
+def _emitters_alone(problem, params, cancel=None):
+    """``params`` with every emitter refitted alone, the shared parameters held; None when there is nothing
+    shared (the fit was the emitters' already) or no emitter parameter is free."""
+    if not params.shared_vector().numel() or not params.emitter_matrix().numel():
+        return None
+    free = [n for n, _, _ in params.layout("shared")]
+    fit = BlockLM().solve(problem, params.fix(*free), cancel=cancel)
+    return params.replace(emitter=fit.params.emitter_matrix())
 
 
 def _moved(params, d: _Vec):

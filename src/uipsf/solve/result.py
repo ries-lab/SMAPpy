@@ -63,6 +63,14 @@ class FitResult:
         """Solver iterations, accepted or not, over all stages (each history starts at iteration 0)."""
         return sum(1 for h in self.history if h["iteration"] > 0)
 
+    def unfinished(self) -> str | None:
+        """What to tell the user when the fit ended short of its optimum (a stall, the iterations spent) with
+        more than the noise left to gain; None when it converged or was cancelled."""
+        if self.converged or self.stop_reason == "cancelled" or self.remaining <= 1.0:
+            return None
+        return (f"the fit stopped before it converged ({self.stop_reason}, about {self.remaining:.0f} nats still "
+                f"to gain): its aberrations may be off; a few bad spots usually hold it back")
+
     @classmethod
     def build(cls, params, history, reason, converged, ne, cov_s, cov_e, cond, remaining=0.0, clamped=0):
         js = to_cpu64(params.derivative("shared"))

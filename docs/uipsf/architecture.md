@@ -484,7 +484,9 @@ minimum of the physics: one step drove two beads' softplus backgrounds (11 and 8
 flat tail, where d(background)/du ≈ 0, so no solver could bring them back (their emitter blocks turned
 singular).  The line search now refuses a step that shrinks any transform's derivative by more than
 100× (`lbfgs._saturates`).  It then reached LM's optimum but kept "accepting" steps of α ≈ 0 at the
-float32 floor, each followed by a rebuild; LM's step test now stops it there.
+float32 floor, each followed by a rebuild; LM's step test now stops it there.  (Since December 2026 only
+where a fresh matrix predicts no more than a nat to gain: otherwise the fit has stalled, see *A short step is
+not convergence* below.)
 
 *Zenodo `1ch_40nm_bead`*, v1's 19 beads, raw stacks, 21 e⁻, 116 × 127 nm, n_max 8 (`zenodo_1ch_beads.py
 --solver`):
@@ -1299,9 +1301,22 @@ history (objective, α, evaluations, damping, step per iteration) and fixed:
 
 The floor removes the cause on this data, the guard keeps a parameter that reaches its bound mid-fit (the
 M7 backgrounds, 11 photons to 0) from holding back the rest, and the polar fix matters wherever the
-magnitude goes negative, Zenodo or not.  The step test is unchanged: with the guard fixed, a short step
-again means the line search found nothing better, and requiring a gain below `tol` as well cost stage 1
-17 more iterations here.
+magnitude goes negative, Zenodo or not.  The step test was left as it was: requiring a gain below `tol` as
+well cost stage 1 17 more iterations here.  (It now asks for `STALL_GAIN`, a nat, not `tol`: below.)
+
+**A short step is not convergence** (17 December 2026, `solve/lbfgs.py`).  It can also mean that the line
+search, which has one length for every emitter, is held near zero by a few.  M5's AF647 sweeps (2D, 3000
+molecules) did that: stage 1 stopped on the step test with 25 570 nats to gain, "converged".  In a run the
+rejection then dropped the strays and stage 2 converged, so the calibration was sound; with the rejection off,
+two halves of the molecules stalled at different points and their pupils disagreed.  On a short step, and when
+the damping runs out ("no decrease"), H is now rebuilt, and if it predicts more than `STALL_GAIN` (or what ``xtol`` for every parameter amounts to, for
+stage 1's loose test) each emitter is refitted alone (`BlockLM`) and the joint fit goes on, up to
+`MAX_STALLS` times or until a refit gains nothing; then it ends as "stalled", not converged, and the
+calibration window warns when that is the final fit (`FitResult.unfinished`).  It is no cure for molecules
+that are lost: with the rejection off, one half of M5's molecules came through stage 1 after 3 refits and
+converged, the other ended 26 nats up after 300 iterations, and said so.  In a run, stage 1 on M5 still ends
+"stalled" (12 613 nats, refits gaining nothing), the rejection takes the strays out, and stage 2 converges in
+every round to the pupil of before (Z40 0.409, Z60 0.247 rad); M2's 3D sweeps likewise.
 
 **What it changes.**  Every start now reaches the same optimum, 2 982 389 ± 1 nats (`starts.jsonl`, run
 2026-10-21): cold in 66 s, the Gaussians' start (`gauss`) in 35 s, its positions in 37 s, its transform

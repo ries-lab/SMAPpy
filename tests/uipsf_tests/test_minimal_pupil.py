@@ -3,6 +3,7 @@ linear drift: the bead calibration's defaults since November 2026."""
 import math
 from dataclasses import replace
 
+import numpy as np
 import pytest
 import torch
 
@@ -262,9 +263,23 @@ def test_every_value_the_model_learnt_or_held_is_in_the_line_and_the_zernike_tab
     assert not any("emitter" in p or p.startswith("pupil.phase") for p, _ in rows)
     text = model_text(source)
     assert "z scale 0.97 ± 0.004" in text and "something.new 1 1.5 ± 0.1, 2 2.5 ± 0.2" in text
+    assert "spherical 0 nm rms" in text
     # the table: the modes, then these
     columns, table, colours = zernike_table(source)
     extra = [row for row in table if row[1] == ""]
     assert len(extra) == len(rows) and columns[-4:] == ["value", "± (value)", "unit", "learnt or held"]
     assert {(row[2], row[3]) for row in extra} == set(rows)
     assert all(np.isnan(row[columns.index("value")]) for row in table if row[1] != "")
+
+
+def test_the_spherical_of_every_order_is_reported_as_one_number():
+    from types import SimpleNamespace
+
+    from uipsf.diagnostics.figures import model_text, spherical_rms
+    model = bead_model(OPTICS, BeadSettings(psf=PSFModelSettings(zernike_order=6)), ROI, z_max_nm=1000, device="cpu")
+    modes = list(model.psf.pupil.phase_modes)
+    phase = torch.zeros(len(modes))
+    phase[modes.index(11)], phase[modes.index(22)], phase[modes.index(6)] = 0.3, -0.4, 1.0      # not the astigmatism
+    source = SimpleNamespace(model=model, shared={"pupil.phase": phase}, crlb={})
+    assert spherical_rms(source) == pytest.approx(0.5, abs=1e-6)
+    assert f"spherical {0.5 * OPTICS.wavelength_nm / (2 * np.pi):.0f} nm rms" in model_text(source)

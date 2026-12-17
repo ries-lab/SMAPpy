@@ -176,6 +176,15 @@ def memory_text(plan, dual: bool = False) -> str:
     return f", at most {held:.1f} GB{free}, {plan.chunk} {what if plan.chunk != 1 else what[:-1]} at a time"
 
 
+def told_if_unfinished(run: "Run", fit) -> "Run":
+    """``run`` with a warning when its ``fit`` (a uipsf `FitResult`) ended short of its optimum
+    (`FitResult.unfinished`): a stalled fit had passed for a converged one."""
+    warning = fit.unfinished()
+    if warning:
+        run.extra["warning"] = "; ".join(w for w in (run.extra.get("warning"), warning) if w)
+    return run
+
+
 def learnt_there(run: "Run", record: Optional[dict]) -> "Run":
     """``run`` with what learning it on a training host left to say (`remote.Learner.record`): where, in its
     summary (``extra["learnt_on"]``, `learnt_text`), and a host of another version in its warning."""
@@ -611,7 +620,7 @@ class PupilModel:
         warning = bead_size_warning(inputs["model"])
         if warning:
             run.extra["warning"] = warning
-        return learnt_there(run, record)
+        return learnt_there(told_if_unfinished(run, done.cal.result), record)
 
     def finish(self, run: Run, progress=None) -> Run:
         """The fit quality (Spline 3D on every bead) and the model against the data, kept with the run;
@@ -765,7 +774,7 @@ class InSitu:
         warnings = [m.removeprefix("warning: ") for m in done.messages if m.startswith("warning: ")]
         if warnings:
             run.extra["warning"] = "; ".join(warnings)
-        return learnt_there(run, done.cal.learnt_on)
+        return learnt_there(told_if_unfinished(run, done.cal.result), done.cal.learnt_on)
 
     def finish(self, run: Run, progress=None) -> Run:
         """The model against the data per height, kept with the run; nothing after a stopped run."""
@@ -1402,7 +1411,7 @@ class MoleculeStack:
         warnings = [m.removeprefix("warning: ") for m in done.messages if m.startswith("warning: ")]
         if warnings:
             run.extra["warning"] = "; ".join(warnings)
-        return learnt_there(run, done.cal.learnt_on)
+        return learnt_there(told_if_unfinished(run, done.cal.result), done.cal.learnt_on)
 
     def finish(self, run: Run, progress=None) -> Run:
         """The model against the data per defocus, kept with the run; nothing after a stopped run."""
