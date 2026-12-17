@@ -60,7 +60,9 @@ lower one, A'(k) = A*(−k), and the other way round, Δ → −Δ and r_c → 1
 exactly: the twin's field is the conjugate of the other arm's at the mirrored height
 (`docs/uipsf/conventions.md`, "The twin"), and h_up* h_lo is unchanged.  So which objective is "upper" is
 whatever the fit starts nearer; `swapped` gives the other labelling, to compare a fit with a truth or with
-v1.  The export does not depend on it.
+v1.  The export does not depend on it.  Nor do "upper" and "lower" here say where an objective stands: the
+"upper" is the one an emitter moves away from as z grows.  Where z is the height in the sample that is the
+objective *below* (SMAPpy's ``fourpi_beads.ARMS``, docs/4pi.md §38).
 
 The sign of the fringe: h_up* h_lo carries e^{−4πi k_z z}, so the interference phase falls as z grows:
 the model's `phase_per_nm` is negative, as v1's export is (`smappy.fourpi.load_uipsf_v1`).

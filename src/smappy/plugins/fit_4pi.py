@@ -371,6 +371,13 @@ class FourPiFit(_FitPlugin):
                                      resolution.camera_metadata().roi_offset, microscope_layout(resolution),
                                      base.shape)
             out += [said] if said else []
+        if settings.model.calibration:
+            from ..fourpi import direction_warning
+            try:
+                said = direction_warning(self._calibration(settings))
+            except (OSError, ValueError, KeyError):
+                said = None                      # a calibration that does not load is said where it is read
+            out += [said] if said else []
         return out
 
     def open_source(self, settings, watch: bool = False, stop_event=None):

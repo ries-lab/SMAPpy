@@ -47,6 +47,10 @@ class ImageSource:
     #: per file, its frames' page offsets from Micro-Manager's index map (`_frame_offsets`), or None
     #: where it has none: a frame is then read where it is instead of after walking every page before it
     offsets: Optional[List[Optional[np.ndarray]]] = field(default=None, repr=False)
+    #: which way a growing stage z takes the objective against the sample: 1 towards it (a piezo that
+    #: raises the objective of an inverted stand, what every reader takes a z stack for), -1 away from it
+    #: (a stage that raises the sample off an objective standing still)
+    stage_sign: int = 1
 
     def __len__(self) -> int:
         return self.n_frames

@@ -146,7 +146,7 @@ class SweepFile:
     """One file: its frames in photons, the stage's z per frame and each frame's sweep."""
     path: str
     frames: np.ndarray           # [T, Y, X] photons
-    z_um: np.ndarray             # [T]
+    z_um: np.ndarray             # [T] as the objective's: turned round where the stage moves the sample
     sweep: np.ndarray            # [T] the sweep within the file
 
 
@@ -296,7 +296,8 @@ def read_file(path, camera, settings: MoleculeStackSettings | None = None) -> Sw
                              "frames per sweep (more)")
         n = int(s.sweep_frames or len(frames))
         z = (np.arange(len(frames)) % n) * float(s.z_step_nm) / 1000
-    return SweepFile(str(path), to_photons(frames, camera), np.asarray(z, float), split_sweeps(z))
+    z = np.asarray(z, float) * getattr(source, "stage_sign", 1)   # `io.tiff.ImageSource.stage_sign`
+    return SweepFile(str(path), to_photons(frames, camera), z, split_sweeps(z))
 
 
 # ------------------------------------------------------------------ 2: the width curve

@@ -4,7 +4,8 @@
 each bead's phase from a circle of twelve on the starting model -- the fringe's phase at the focus is
 the pupils', which the data alone do not give, and a bead started half a turn off can stop there --
 then the Zernikes up to n = 4 of both objectives with everything else but the arms' balance, the
-misalignment started off zero (`OFFSET_START_NM`), then all of them.
+misalignment started off zero, then all of them -- from both of two opposite misalignments
+(`OFFSET_STARTS_NM`), the better kept.
 
 **The export** (`calibration`) samples the model as SMAPpy's fitter will evaluate it: each channel's
 image of one photon on the centre of its ROI, at three phases 2π/3 apart.  The model is
@@ -17,7 +18,7 @@ demodulated D = Q e^{−ikz} varies as slowly as the envelope, and A = Re D, B =
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 import torch
@@ -47,7 +48,18 @@ HELD_FIRST = SYMMETRIC + ("optics.n_med",)
 #: stage-1 optimum (or its swap, Δ → −Δ) and stage 2 then 1 060 569, with the phase scatter 7 % and z's
 #: 5 % above v1's model's (docs/4pi.md §20).  Any direction would do; 60 nm is a fraction of the ~100
 #: nm measured, small beside the fringe's ~270 nm.
-OFFSET_START_NM = (60.0, 0.0, 0.0)
+#:
+#: **Both of two opposite starts are learnt to the end and the better kept.**  On six beads of another 4Pi,
+#: 24 starts ended in five optima, 6 691 448 to 6 819 690 nats, and +x alone reached the worst of them -- with
+#: z the right way round; with z negated it had reached the best, which had hidden this.  Negating z and
+#: exchanging the pupils turns Δ's x and y round and is the same model, so a pair (Δ, −Δ) is mapped onto itself:
+#: what is learnt cannot depend on which way the stage was said to move.  The pair reached the best of every
+#: start tried on all six beads, the first three and the last three; stage 1's objective does not tell which
+#: start will win (the best's was 10 000 nats above the worst's), so neither is dropped early (docs/4pi.md §38).
+OFFSET_STARTS_NM = ((60.0, 0.0, 0.0), (-60.0, 0.0, 0.0))
+#: two first stages are one optimum, and the second start is dropped, where their objectives agree to this
+#: fraction (the loosened stage stops up to 1e-5 apart) and their misalignments, or the swap's, to this many nm
+SAME_FIRST, SAME_OFFSET_NM = 2e-5, 5.0
 
 
 @dataclass
@@ -57,6 +69,9 @@ class FourPiFit:
     result: FitResult
     start: dict
     first: FitResult | None = None
+    #: one line per start learnt: ``offset_nm`` it started from, ``first`` and ``objective`` it reached (None:
+    #: its first stage was another start's)
+    starts: list = field(default_factory=list)
 
     def shared(self) -> dict:
         p = self.result.params
@@ -131,18 +146,45 @@ def learn_fourpi(model: FourPiModel, batch, noise=None, first_order: int | None 
         return FourPiFit(model, result, start, None)
     low = model if first_order is None else model.with_pupils([pu.truncated(first_order) for pu in model.pupils])
     values = _pupil_values(params.physical(), model, low, embed=False)
-    values["fourpi.offset"] = torch.tensor(OFFSET_START_NM, dtype=dtype, device=device)
     specs = [_like(s, params.specs[s.name]) for s in low.specs(batch, start)]
-    p1 = Params(specs, batch.n_emitters, dtype=dtype, device=device, values=values)
-    p1 = p1.fix(*[n for n in HELD_FIRST if n in p1.specs])
-    first = _loosened(solver).solve(Problem(low, noise, batch), p1, progress=_tagged(progress, 1), cancel=cancel)
-    if first.stop_reason == "cancelled":
-        return FourPiFit(model, first, start, first)
-    values = _pupil_values(first.params.physical(), model, low, embed=True)
-    params = Params(list(params.specs.values()), batch.n_emitters, dtype=dtype, device=device, values=values)
-    result = solver.solve(Problem(model, noise, batch), params, progress=_tagged(progress, 2), cancel=cancel)
-    result.history = [dict(h, stage=1) for h in first.history] + [dict(h, stage=2) for h in result.history]
-    return FourPiFit(model, result, start, first)
+    starts, firsts = [], []
+    for offset in OFFSET_STARTS_NM:
+        values["fourpi.offset"] = torch.tensor(offset, dtype=dtype, device=device)
+        p1 = Params(specs, batch.n_emitters, dtype=dtype, device=device, values=values)
+        p1 = p1.fix(*[n for n in HELD_FIRST if n in p1.specs])
+        first = _loosened(solver).solve(Problem(low, noise, batch), p1, progress=_tagged(progress, 1), cancel=cancel)
+        if first.stop_reason == "cancelled":
+            return FourPiFit(model, first, start, first, starts)
+        starts.append({"offset_nm": list(offset), "first": _objective(first), "objective": None})
+        firsts.append(None if any(_same_first(first, f) for f in firsts if f is not None) else first)
+    best = None
+    for line, first in zip(starts, firsts, strict=True):
+        if first is None:
+            continue
+        values = _pupil_values(first.params.physical(), model, low, embed=True)
+        params = Params(list(params.specs.values()), batch.n_emitters, dtype=dtype, device=device, values=values)
+        result = solver.solve(Problem(model, noise, batch), params, progress=_tagged(progress, 2), cancel=cancel)
+        line["objective"] = _objective(result)
+        result.history = [dict(h, stage=1) for h in first.history] + [dict(h, stage=2) for h in result.history]
+        fit = FourPiFit(model, result, start, first, starts)
+        if result.stop_reason == "cancelled":
+            return fit
+        if best is None or line["objective"] < _objective(best.result):
+            best = fit
+    return best
+
+
+def _objective(result: FitResult) -> float:
+    return float(result.history[-1]["objective"]) if result.history else math.inf
+
+
+def _same_first(a: FitResult, b: FitResult) -> bool:
+    """Two first stages in one optimum, or in its swap (`model.fourpi.swapped`, Δ → −Δ): `SAME_FIRST`."""
+    fa, fb = _objective(a), _objective(b)
+    if not abs(fa - fb) <= SAME_FIRST * abs(fb):
+        return False
+    da, db = (to_cpu64(r.params.physical()["fourpi.offset"]) for r in (a, b))
+    return bool(min((da - db).abs().max(), (da + db).abs().max()) <= SAME_OFFSET_NM)
 
 
 # ---------------------------------------------------------------------------------------------- export

@@ -1870,7 +1870,7 @@ Freed in stage 1 from an offset start, every start reached one stage-1 optimum o
 | stage 2 from Δ = (100, 0, 0) | 1 056 993 | (116, 5, −3) | 0.0512 | 7.93 |
 | Δ free in stage 1 from (±60, 0, 0) or (0, ±60, 0) | 1 060 569 | ±(100, 49, −33) | 0.0543 | 7.12 |
 
-The last is now `learn_fourpi`'s (`OFFSET_START_NM` = (60, 0, 0), only the balance held in stage 1): the
+The last became `learn_fourpi`'s ((60, 0, 0), only the balance held in stage 1): the
 same optimum by JVPs and linearised, with 8 tangents or 1, and the long test passes again.  The lowest
 objective found, 1 056 993, came only from one start in stage 2 and has z 17 % worse than v1's.
 
@@ -3530,6 +3530,10 @@ lower_noll7002 (only Noll 7 = +20 nm).
 | 14 | quadrafoil | +6.8 | +14 to +22 | +7.7 to +9.4 |
 | 8 | coma x | -14.0 | ∓27 to 30 | ∓8 to 11 |
 
+**Corrected 2026-12-17 (§38): these stacks were learnt with z negated**, so every even-m coefficient in the
+"learnt" columns (Noll 5, 6, 11-15, 22) has the wrong sign: the flat lower arm has Noll 6 = about +50, not -50.
+The rule for turning a learnt pupil into a mirror setting below is wrong for those modes; §38 has the right one.
+
 The x/y focal separation fell from 243-275 nm to 4-15 nm.  For the cosine and symmetric modes a learnt
 coefficient A is corrected by a mirror setting D of the same sign (learnt after = A - D); the x-odd modes
 (coma x) change sign between quadrants 1-2 and 3-4, which the layout mirrors.  **The sine modes are
@@ -3667,3 +3671,77 @@ that changes over the field is partly in z.  A jump of the phase is smoothed ove
 bead-to-bead differences as §36's.
 
 It takes 5-30 s a movie, most of it for b and the choice of the order.
+
+## 38. z is the height in the sample, and what a negated z did to the pupils (2026-12-17)
+
+**What was wrong.**  On the Vienna 4Pi the objectives are fixed and the stage moves the sample: +z is the
+sample going up, towards the upper objective (the record says so, `z.plus_direction`).  A bead's height above
+the common focus is then z = +stage.  SMAPpy took z = -stage, the rule of a microscope whose *objective* moves
+up towards the sample, in the 4Pi bead scans and in a one-arm stack alike.  So every 4Pi z was upside down:
+the first Nup96 movie showed the bottom of the nucleus as a dome.
+
+**The rule now.**  In a 4Pi model z_nm is the height in the sample, up positive.  `io/fourpi_capture.py` hands
+the direction of its stage on as `ImageSource.stage_sign`; a 4Pi scan's z comes from `fourpi_beads.scan_z_nm`,
+which takes the scan's direction from the files, and scans that run in opposite directions are not learnt together.
+A model so learnt has `z_is_height` in its parameters (`smappy.fourpi.HEIGHT`).  One without it, learnt by SMAPpy before
+this date, still fits as it did and Spline 4Pi warns that its z is upside down (`direction_warning`).  There is nothing to convert: calibrate
+the beads again.  Models imported from uiPSF v1 and SMAP keep the direction their files have, since nothing in
+them says which way that stage moved.
+
+**One arm open.**  Then the stack is an ordinary single-objective one, and z is what it is everywhere else in
+SMAPpy: the distance from the objective, growing away from it.  For the lower arm that is +stage, for the
+upper -stage.  Each arm's Zernikes are then right in its own frame, and an upper arm's calibration used alone gives
+z growing downwards.
+
+**What a negated z does to a pupil.**  For one objective, A at z and its twin A*(-k) at -z are the same image.
+So a stack learnt with z negated fits as well, and gives the twin: every mode of even m -- astigmatism,
+spherical -- with the wrong sign, coma and trefoil right.  Nothing in the fit says so.  In 4Pi the two pupils
+also change places, with the cavity phases, the channels' offsets and the steps negated, the balance r -> 1 - r
+and the misalignment (dx, dy, dz) -> (-dx, -dy, dz).  That is exact, to the digit in the objective (below).
+
+**The start decided which optimum was found.**  With z right, the learning from its one start, a misalignment of
+(60, 0, 0) nm, stopped 128 000 nats above what it had reached with z negated.  The six bead scans of that day,
+learnt from 24 starts (8 directions, the z offset 0 or +-60 nm), each with z right and negated:
+
+| objective | starts (of 24) | Noll 6, lower / upper (nm) | Noll 11 | misalignment (nm) |
+| --- | --- | --- | --- | --- |
+| 6 691 449 | 4 | -105 / +96 | -15 / -38 | (10, 95, -37) |
+| 6 699 080 | 2 | -148 / +93 | -14 / -26 | (-16, 74, -31) |
+| 6 699 651 | 1 | -71 / +96 | +46 / -17 | (72, 26, -321) |
+| 6 738 190 | 7 | -95 / +116 | -3 / -25 | (45, 88, -119) |
+| 6 819 685 | 10 | -97 / +103 | +43 / +24 | (15, -39, -77) |
+
+With z negated the same five, mirrored, each from the mirrored start.  Since the symmetry turns the misalignment's x and y
+round, **`learn_fourpi` now learns from (60, 0, 0) and from (-60, 0, 0) and keeps the better**
+(`OFFSET_STARTS_NM`): the pair is mapped onto itself, so the result cannot depend on the sign of z.  It found the best
+of all starts tried on all six scans, the first three and the last three, with either sign.  The first stage's
+objective does not tell which start will win (7 019 901 for the best, 7 009 920 for the worst), so both are learnt to the end
+unless their first stages agree.  It doubles the time: 10 to 20 s on an H100, 150 s on an M-series Mac.  The astigmatism is much the same in
+all five; what a poor optimum gets wrong is the spherical aberration and the misalignment.
+
+The last three scans alone put the misalignment's z at +-540 nm and Noll 8 at -115 nm: three beads without mirror
+steps do not fix it (§20 found the same with five).
+
+**Which objective is which** the fit cannot say: the arms' labels are a gauge (`uipsf.model.fourpi.swapped`), and *lower* and *upper* on the
+*Pupils* page are the labelling it settled in.  The swap turns Noll 6 = (-105, +96) into (-96, +105), so each arm's sign does not
+depend on it, only on the direction of z.
+
+**The mirrors again (§35).**  With z right, the flat lower arm has Noll 6 = about +50 nm and its correction, -46.8,
+*adds*: 50 - 47 = 3.  In this run the lower mirror's Noll 6 was -160 and the pupil learnt from the 4Pi
+beads has -105 = -160 + 50 within 5 nm; the upper's was +132, learnt +96.  So the pupil's change for a mode set on the mirror has
+
+| modes | measured on | sign of the change |
+| --- | --- | --- |
+| even m, cosine and symmetric | Noll 6, 11, 14 | + |
+| odd m, cosine | Noll 8 | - |
+| odd m, sine | Noll 7 | + |
+| even m, sine | none | -, if it is the mirror image below |
+
+in channels 1 and 2.  That is the mirror's surface seen mirrored in x and nothing else; §35's signs needed a flip in y *and*
+the phase negated.  To correct a learnt pupil, set minus its coefficient times this sign.  The control software's
+`orientation_to_camera` (lower: `cos_sign` -1, `sin_sign` +1) comes from §35 and is wrong for even m; one sign for
+the cosines and one for the sines cannot describe a mirror image in x.  SMAPpy does not read it.
+
+**Checked.**  Each bead fitted back follows +stage with slope 0.94-0.98.  The first 8000 frames of the Nup96 movie
+refitted with the new calibration: the same molecules (94 % found again), their envelope's z reversed (r = -0.988 with
+the old), and the bottom of the nucleus a bowl, its rim rising.

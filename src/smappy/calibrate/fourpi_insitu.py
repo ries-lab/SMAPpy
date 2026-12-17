@@ -437,7 +437,7 @@ def save(result: FourPiInSituRun, path) -> object:
     so in situ can start from it again -- at ``path``; the calibration."""
     from uipsf.workflows import fourpi_insitu as fi
 
-    from ..fourpi import save_fourpi_calibration
+    from ..fourpi import HEIGHT, save_fourpi_calibration
     from .fourpi_beads import recipe_record, shared_record
     bead_cal = result.bead_calibration
     roi = bead_cal.shape[1] + 1                     # the bead model's box: its knots per side
@@ -445,6 +445,8 @@ def save(result: FourPiInSituRun, path) -> object:
     z = z_range_of(bead_cal)
     params = {"bead_model": str(bead_cal.source), "heldout_nats": result.heldout,
               "shared": shared_record(result.fit.shared)}
+    if (bead_cal.parameters or {}).get(HEIGHT):
+        params[HEIGHT] = True                       # in situ keeps the direction of the model it starts from
     if getattr(result.fit, "learnt_on", None):
         params["learnt_on"] = dict(result.fit.learnt_on)
     recipe = getattr(result.bead[0], "recipe", None)

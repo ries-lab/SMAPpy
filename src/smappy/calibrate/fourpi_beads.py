@@ -12,9 +12,10 @@ calls it as a script does.
 * **Each channel's ROI** is centred on the bead's centroid in that channel's own summed image, to the
   pixel: the quadrants are registered to about a pixel by the microscope, and the learning refines the
   maps between them (``ch<c>.transform``).
-* **z** is minus the stage position from the middle slice (``Z Positions.txt``, else the step given):
-  the stage moves the sample, so a bead rises through the focus as the stage rises, and SMAPpy's z
-  falls -- the direction uiPSF v1's model of the same beads gives them.
+* **z** is the height in the sample, the stage's position from the middle slice (`scan_z_nm`): a 4Pi's
+  objectives stand still and its stage moves the sample, up as its z grows, so a bead is above the
+  common focus by as much as the stage was raised.  Until 2026-12-17 it was minus the stage, the rule of a
+  stand whose objective moves, and every 4Pi fit came out upside down (docs/4pi.md §38).
 """
 from __future__ import annotations
 
@@ -26,6 +27,7 @@ import numpy as np
 
 from ..plugins import param
 from ..channels import FourPiChannelsSettings
+from ..fourpi import HEIGHT
 from .pupil import PSFModelSettings
 
 
@@ -49,7 +51,7 @@ class FourPiBeads:
 
 
 def stage_z(path, n_slices: int, step_nm: Optional[float]) -> np.ndarray:
-    """z of each slice, minus the stage from the middle slice: ``step_nm`` per slice, or the median step of
+    """z of each slice, the stage from the middle slice: ``step_nm`` per slice, or the median step of
     the scan's ``Z Positions.txt`` (µm) beside it.  The median, not the positions: the example scans
     repeat their first reading (54.3205 µm twice, then steps of 50 ± 1 nm), the stage read before it
     moved, and taken as they are the first two slices would be one."""
@@ -59,7 +61,7 @@ def stage_z(path, n_slices: int, step_nm: Optional[float]) -> np.ndarray:
         if positions is None or len(positions) != n_slices:
             raise ValueError(f"{Path(path).name}: no Z Positions.txt with {n_slices} positions; give the z step")
         step_nm = float(np.median(np.diff(positions))) * 1000
-    return -(np.arange(n_slices) - (n_slices - 1) // 2) * float(step_nm)
+    return (np.arange(n_slices) - (n_slices - 1) // 2) * float(step_nm)
 
 
 def find_beads(paths: Sequence, conversion: float, offset: float, roi_size: int = 21, step_nm=None,
@@ -248,7 +250,7 @@ def save(fit, path, z_range_nm: float = 600.0, dz_nm: float = 25.0, roi_px: Opti
     recipe = getattr(fit, "recipe", None)
     if recipe is not None:
         # what `model_from_calibration` rebuilds the model from, to start from it again (in situ)
-        extra = {"parameters": {"model": recipe_record(recipe), "shared": shared_record(fit.shared())}}
+        extra = {"parameters": {HEIGHT: True, "model": recipe_record(recipe), "shared": shared_record(fit.shared())}}
         if getattr(fit, "learnt_on", None):
             extra["parameters"]["learnt_on"] = dict(fit.learnt_on)
     cal = calibration(fit, z_range_nm=z_range_nm, dz_nm=dz_nm, roi_px=roi_px, **extra)
@@ -434,13 +436,31 @@ def scan_step_nm(path, given: float = 0.0) -> float:
     folder = Path(path).parent
     positions = read_z_positions(folder)
     if positions is not None and len(positions) > 1:
-        return float(np.median(np.diff(positions))) * 1000
+        return abs(float(np.median(np.diff(positions)))) * 1000
     import re
     for text in sorted(folder.glob("*.txt")) + sorted(folder.parent.glob("*.txt")):
         found = re.search(r"Step Size \(um\):\s*([0-9.]+)", text.read_text(encoding="utf-8", errors="replace"))
         if found:
             return float(found.group(1)) * 1000
     raise ValueError(f"{Path(path).name}: no record of the z step beside it; give the z step")
+
+
+def scan_direction(path) -> int:
+    """1 for a scan that raised the sample from slice to slice, -1 for one that lowered it: by the stage's
+    z of its planes, else the ``Z Positions.txt`` beside it; upwards where neither is recorded."""
+    from ..io.quadrants import is_quadrant_mat, read_z_positions
+    from ..io.tiff import open_stack
+    planes = [] if is_quadrant_mat(path) else getattr(open_stack(path), "planes", [])
+    z = [md["ZPositionUm"] for md in planes if "ZPositionUm" in md]
+    if len(z) < 2:
+        z = read_z_positions(Path(path).parent)
+    return -1 if z is not None and len(z) > 1 and np.median(np.diff(z)) < 0 else 1
+
+
+def scan_z_nm(path, n_slices: int, step_nm: float = 0.0) -> np.ndarray:
+    """z of each slice of a scan: the sample's height from the middle slice, nm (module docstring), by the
+    scan's step (`scan_step_nm`) and direction (`scan_direction`)."""
+    return scan_direction(path) * (np.arange(n_slices) - (n_slices - 1) // 2) * scan_step_nm(path, step_nm)
 
 
 def phases_per_slice(path) -> int:
@@ -572,7 +592,11 @@ def scan_beads(paths, settings: FourPiBeadSettings, camera, progress=None):
     if not data:
         raise ValueError("no bead lies far enough from every channel's edge for its box")
     J = scans[0][1].shape[1]
-    z_nm = -(np.arange(J) - (J - 1) // 2) * scan_step_nm(scans[0][0], settings.z_step_nm)
+    z_nm = scan_z_nm(scans[0][0], J, settings.z_step_nm)
+    for path, *_ in scans[1:]:
+        if scan_direction(path) != scan_direction(scans[0][0]):
+            raise ValueError(f"{Path(path).name} was scanned the other way than {Path(scans[0][0]).name}: "
+                             "calibrate scans of one direction together")
     return FourPiBeads(np.stack(data), np.asarray(roi_xy, float), z_nm, records), layout, registration
 
 
@@ -876,7 +900,10 @@ def average_model(found: dict, excluded=(), settings: Optional[FourPiBeadSetting
                        .reshape(part.shape))
         stacks.append(per)
     step = float(abs(beads.z_nm[1] - beads.z_nm[0]))
-    return iab_from_beads(np.asarray(stacks), dz=step, steps=steps_of(settings, M), layout=layout.to_dict(),
+    stacks = np.asarray(stacks)
+    if beads.z_nm[-1] > beads.z_nm[0]:
+        stacks = stacks[:, :, ::-1]                  # `iab_from_beads`: z falls with the slice
+    return iab_from_beads(stacks, dz=step, parameters={HEIGHT: True}, steps=steps_of(settings, M), layout=layout.to_dict(),
                           transforms=np.asarray(layout.maps),
                           scan_of=[beads.records[i].get("stack", 0) for i in keep])
 
@@ -1051,7 +1078,7 @@ def parameter_rows(run_result: dict, cal) -> tuple:
         per("coherence α", values["fourpi.coherence"])
         share = np.r_[1 - values["fourpi.share"].sum(), values["fourpi.share"]]
         per("share of the light", share)
-        per("upper arm's fraction", values["fourpi.balance"])
+        per("lower arm's fraction", values["fourpi.balance"])      # `ARMS`
         deltas = np.r_[0.0, values["fourpi.delta"]]
         # interference phases in π (`fourpi.in_pi`): a quarter turn between the channels reads 0.5π
         per("phase offset δ", deltas, in_pi)
@@ -1073,12 +1100,19 @@ def parameter_rows(run_result: dict, cal) -> tuple:
     return ("parameter", "value"), rows
 
 
+#: Which objective each of uiPSF's two 4Pi pupils is, in its order.  Its first (``pupil.*``) sees an emitter
+#: at z, away from it as z grows; its second (``lo.pupil.*``) sees it at −z.  With z the height in the
+#: sample the first is the objective below -- uiPSF's own names, "up" and "lo", were right while z was
+#: minus the stage, and a run saved then has no ``arms`` and keeps them (`draw_pupil_values`).
+ARMS = ("lower", "upper")
+
+
 def arms_mismatch(model, shared: dict) -> dict:
-    """How far the lower objective's pupil is from the twin of the upper one, {"phase": [P, P], "magnitude": [P,
-    P]} (NaN outside the aperture) and the coefficients of each: W_up(k) + W_lo(−k) and M_up(k) − M_lo(−k), the
-    phase in radians.  Zero where the arms compensate: the lower objective sees the emitter from the other side,
-    z → −z, so its pupil makes the upper one's PSF -- the same intensity at every height -- when it is the upper
-    one's twin, A_lo(k) = A_up*(−k) (`uipsf.model.fourpi`, "The arms' labels are a gauge").  A mode of azimuthal
+    """How far the second objective's pupil is from the twin of the first (`ARMS`), {"phase": [P, P],
+    "magnitude": [P, P]} (NaN outside the aperture) and the coefficients of each: W_1(k) + W_2(−k) and
+    M_1(k) − M_2(−k), the phase in radians.  Zero where the arms compensate: the second objective sees the
+    emitter from the other side, z → −z, so its pupil makes the first one's PSF -- the same intensity at every
+    height -- when it is the first one's twin, A_2(k) = A_1*(−k) (`uipsf.model.fourpi`, "The arms' labels are a gauge").  A mode of azimuthal
     order m flips with (−1)^m under k → −k, so for the even ones (astigmatism, spherical) the mismatch is the
     sum of the two arms' coefficients, for the odd ones (coma, trefoil) their difference: a plain sum of the two
     maps would call opposite comas compensated."""
@@ -1090,7 +1124,7 @@ def arms_mismatch(model, shared: dict) -> dict:
     out = {}
     for which, sign in (("phase", 1.0), ("magnitude", -1.0)):
         a = up.coefficients(shared, which)
-        b = lo.coefficients(lower_view(shared), which)          # a shared magnitude: the upper one's
+        b = lo.coefficients(lower_view(shared), which)          # a shared magnitude: the first one's
         modes = sorted(set(a) | set(b))
         c = {j: a.get(j, 0.0) + sign * (-1.0) ** abs(noll_to_nm(j)[1]) * b.get(j, 0.0) for j in modes}
         basis = zernike_basis(grid, modes, high_na=up.high_na and which == "phase").cpu().double().numpy()
@@ -1102,8 +1136,8 @@ def arms_mismatch(model, shared: dict) -> dict:
 
 def pupil_values(fit) -> dict:
     """What *Pupils* draws of a learnt 4Pi model, as arrays and numbers, the phase in radians: each
-    objective's phase and magnitude over the aperture (``phase`` and ``magnitude``, [upper, lower], NaN
-    outside), what the two leave together (`arms_mismatch`), the modes learnt and each arm's coefficients,
+    objective's phase and magnitude over the aperture (``phase`` and ``magnitude``, in the order of
+    ``arms``, `ARMS`; NaN outside), what the two leave together (`arms_mismatch`), the modes learnt and each arm's coefficients,
     and the emission (``wavelength_nm``) the phase's units are taken at.  Needs uiPSF and PyTorch; what it
     gives needs neither, so a saved run keeps it (`saved_run`) and draws it again (`draw_pupil_values`)."""
     import torch
@@ -1111,7 +1145,8 @@ def pupil_values(fit) -> dict:
     from uipsf.model.fourpi import lower_view
     model = fit.model
     shared = {k: v.detach() for k, v in fit.shared().items()}
-    out = {"wavelength_nm": float(model.psf_up.grid.optics.wavelength_nm), "phase": [], "magnitude": []}
+    out = {"wavelength_nm": float(model.psf_up.grid.optics.wavelength_nm), "phase": [], "magnitude": [],
+           "arms": list(ARMS)}
     for psf, values in ((model.psf_up, shared), (model.psf_lo, lower_view(shared))):
         with torch.no_grad():
             magnitude, phase = psf.pupil({k: v for k, v in values.items() if k.startswith("pupil.")})
@@ -1123,8 +1158,8 @@ def pupil_values(fit) -> dict:
         out[f"{name}_mismatch"] = mismatch[name]
         out[f"{name}_mismatch_coefficients"] = {int(j): float(v) for j, v in mismatch[f"{name}_coefficients"].items()}
         out[f"{name}_modes"] = [int(j) for j in getattr(model.pupils[0], f"{name}_modes")]
-        out[f"{name}_upper"] = shared[f"pupil.{name}"].cpu().double().numpy()
-        out[f"{name}_lower"] = shared.get(f"lo.pupil.{name}", shared[f"pupil.{name}"]).cpu().double().numpy()
+        out[f"{name}_{ARMS[0]}"] = shared[f"pupil.{name}"].cpu().double().numpy()
+        out[f"{name}_{ARMS[1]}"] = shared.get(f"lo.pupil.{name}", shared[f"pupil.{name}"]).cpu().double().numpy()
     return out
 
 
@@ -1145,6 +1180,7 @@ def draw_pupil_values(figure, values: dict, units: Optional[str] = None) -> str:
     from uipsf.diagnostics.figures import FAMILY_COLOURS, OTHER, phase_factor
     from uipsf.optics.zernike import zernike_family, zernike_name
     factor, label = phase_factor(values["wavelength_nm"], units)
+    one, two = values.get("arms") or ("upper", "lower")          # a run saved before 2026-12-17: `ARMS`
     # The maps in a block on the left, phase and magnitude as columns, the arms and their mismatch as rows;
     # the coefficients on the right.  Side by side in two rows the round maps left most of the page white.
     # The bars horizontal, as wide as the map above them (insets on the map's own drawn box), in rows of
@@ -1171,7 +1207,7 @@ def draw_pupil_values(figure, values: dict, units: Optional[str] = None) -> str:
             "magnitude": [np.asarray(m, float) for m in values["magnitude"]]}
     mismatch = {"phase": np.asarray(values["phase_mismatch"], float) * factor,
                 "magnitude": np.asarray(values["magnitude_mismatch"], float)}
-    for ax, row in zip(grid[:, 0], ("upper", "lower", "mismatch")):
+    for ax, row in zip(grid[:, 0], (one, two, "mismatch")):
         ax.set_ylabel(row, fontsize="small")
     for col, (name, unit, cmap) in enumerate((("phase", label, "RdBu_r"), ("magnitude", "", "viridis"))):
         up_ax, lo_ax, both = grid[:, col]
@@ -1195,7 +1231,7 @@ def draw_pupil_values(figure, values: dict, units: Optional[str] = None) -> str:
             r = np.nanmax(np.abs(mismatch[name])) or 1.0
             bar(im, lo_ax)
             bar(both.imshow(mismatch[name], cmap="RdBu_r", vmin=-r, vmax=r), both)
-        both.set_title("upper + lower(−k)" if name == "phase" else "upper − lower(−k)", fontsize="x-small")
+        both.set_title(f"{one} + {two}(−k)" if name == "phase" else f"{one} − {two}(−k)", fontsize="x-small")
         for ax in (up_ax, lo_ax, both):
             ax.set_xticks([])
             ax.set_yticks([])
@@ -1203,8 +1239,8 @@ def draw_pupil_values(figure, values: dict, units: Optional[str] = None) -> str:
                 spine.set_visible(False)
         modes = [int(j) for j in values[f"{name}_modes"]]
         scale = factor if name == "phase" else 1.0
-        up = np.asarray(values[f"{name}_upper"], float) * scale
-        lo = np.asarray(values[f"{name}_lower"], float) * scale
+        up = np.asarray(values[f"{name}_{one}"], float) * scale
+        lo = np.asarray(values[f"{name}_{two}"], float) * scale
         if len(modes) == 0:
             right.set_axis_off()
             right.text(0.5, 0.5, f"no {name} modes learnt", ha="center", va="center", fontsize="small")
@@ -1213,7 +1249,7 @@ def draw_pupil_values(figure, values: dict, units: Optional[str] = None) -> str:
         families = [zernike_family(j) for j in modes]
         colours = [FAMILY_COLOURS.get(f, OTHER) for f in families]
         left_over = values[f"{name}_mismatch_coefficients"]
-        # the arms told apart by fill, the aberration by colour: upper solid, lower hatched, the mismatch pale
+        # the arms told apart by fill, the aberration by colour: the first solid, the second hatched, the mismatch pale
         right.bar(x - 0.27, up, 0.27, color=colours)
         right.bar(x, lo, 0.27, color="white", edgecolor=colours, hatch="////", lw=0.8)
         right.bar(x + 0.27, [left_over[j] * scale for j in modes], 0.27, color=colours, alpha=0.35)
@@ -1227,15 +1263,15 @@ def draw_pupil_values(figure, values: dict, units: Optional[str] = None) -> str:
         right.set_ylabel(f"{name}{f' ({unit})' if unit else ''}", fontsize="small")
         if col == 0:
             right.set_title("Zernike coefficients", fontsize="small")
-            handles = [Patch(color="0.45", label="upper"),
-                       Patch(facecolor="white", edgecolor="0.45", hatch="////", label="lower"),
+            handles = [Patch(color="0.45", label=one),
+                       Patch(facecolor="white", edgecolor="0.45", hatch="////", label=two),
                        Patch(color="0.45", alpha=0.35, label="mismatch")]
             handles += [Patch(color=c, label=f) for f, c in FAMILY_COLOURS.items()
                         if any(f in (zernike_family(j) for j in values[f"{w}_modes"]) for w in ("phase", "magnitude"))]
             right.legend(handles=handles, fontsize="x-small", frameon=False, ncols=2)
     return ("each objective's pupil as learnt, phase and magnitude, and what is left of them together: the "
-            "lower pupil turned through the centre, as it sees the emitter from the other side, added to "
-            "the upper one (its magnitude subtracted) -- zero where the two arms make the same PSF.  The "
+            f"{two} pupil turned through the centre, as it sees the emitter from the other side, added to "
+            f"the {one} one (its magnitude subtracted) -- zero where the two arms make the same PSF.  The "
             "deformable mirrors' astigmatism shows with opposite signs and cancels there.  The key "
             "aberrations in colour: astigmatism, coma and spherical")
 

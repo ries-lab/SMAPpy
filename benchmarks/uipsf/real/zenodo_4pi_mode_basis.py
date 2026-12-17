@@ -157,7 +157,7 @@ def learn(model: ModeBasisFourPi, batch, noise, plus: int, minus):
     params = wf.best_phases(model, batch, params, noise)
     low = stage_model(model, plus, minus)
     values = moved(params.physical(), model, low)
-    values["fourpi.offset"] = torch.tensor(wf.OFFSET_START_NM, dtype=dtype, device=device)
+    values["fourpi.offset"] = torch.tensor(wf.OFFSET_STARTS_NM[0], dtype=dtype, device=device)
     specs = [_like(s, params.specs[s.name]) if s.shape == params.specs[s.name].shape else s
              for s in low.specs(batch, start)]
     p1 = Params(specs, batch.n_emitters, dtype=dtype, device=device, values=values).fix(*wf.SYMMETRIC)
@@ -218,7 +218,7 @@ def main():
     ap.add_argument("--basis", choices=("arms", "modes"), default="modes")
     ap.add_argument("--data", choices=("v1", "sms"), default="v1")
     ap.add_argument("--stage1", default="4,4", help="q+ and q−'s radial orders in stage 1 (modes basis)")
-    ap.add_argument("--offset", type=float, nargs=3, default=list(wf.OFFSET_START_NM),
+    ap.add_argument("--offset", type=float, nargs=3, default=list(wf.OFFSET_STARTS_NM[0]),
                     help="where stage 1 starts the misalignment Δ, nm")
     ap.add_argument("--device", default=None)
     ap.add_argument("--n-max", type=int, default=6)
@@ -240,7 +240,7 @@ def main():
                 intensity=PerObservation())
     if a.hold_sigma is not None:
         model.psf_up.fit_sigma, model.psf_up.sigma_init = False, (a.hold_sigma, a.hold_sigma)
-    wf.OFFSET_START_NM = tuple(a.offset)
+    wf.OFFSET_STARTS_NM = (tuple(a.offset),)
     noise = ShiftedPoisson()
     plus, minus = a.stage1.split(",")
     t = time.time()

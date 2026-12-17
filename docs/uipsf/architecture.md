@@ -3002,9 +3002,10 @@ JVPs; `tangents = 8`, since the JVPs' memory budget no longer binds.  One normal
 count per observation learn in 0.5 min (5.0 by JVPs).  The results, against v1's model, are in
 `docs/4pi.md` §8.
 
-**The start** (`docs/4pi.md` §20): stage 1 holds only the balance; Δ is free from `OFFSET_START_NM`, off the
-symmetric point where it has no curvature, so the learning reaches one optimum or its swap, whatever the
-rounding.  The window's vectorial model learns a rotationally symmetric magnitude (`magnitude_modes`,
+**The start** (`docs/4pi.md` §20): stage 1 holds only the balance; Δ is free from `OFFSET_STARTS_NM`, off the
+symmetric point where it has no curvature.  There are two, opposite, each learnt to the end and the better
+kept: on the Vienna 4Pi's beads one start alone could stop 128 000 nats short, and which one did depended on
+the sign of z (§38).  The window's vectorial model learns a rotationally symmetric magnitude (`magnitude_modes`,
 `optics.zernike.symmetric_modes`): free in every mode it had three optima on v1's beads.
 
 ## Field dependence (November 2026; `model/field.py`, `smappy/field_splines.py`)

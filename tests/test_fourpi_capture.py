@@ -202,6 +202,40 @@ def test_one_arm_shut_is_a_single_channel_bead_stack_with_the_step_set(tmp_path)
     assert float(stack.dz) == pytest.approx(20.0)
 
 
+def test_one_arms_stack_runs_as_its_own_objective_sees_the_sample_move(tmp_path):
+    """The stage raises the sample: away from the lower objective (as if that one were lowered), towards the
+    upper.  Planes in the stage's order for both gave the lower arm's pupil as its twin, its astigmatism and
+    spherical with the wrong sign (docs/4pi.md §38)."""
+    lower, = read_bead_stacks(write_capture(tmp_path / "lower", _blank(8), VIENNA, upper_open=False))
+    assert [int(lower.images[k][0, 0]) for k in range(8)] == [107 - k for k in range(8)]
+    assert np.all(np.diff(lower.z_nm) > 0)
+    folder = write_capture(tmp_path / "upper", _blank(8), VIENNA)
+    record = json.loads((folder / "metadata.json").read_text())
+    record["devices"]["shutters"]["commanded_at_start"]["shutter_4pi_lower"] = False
+    (folder / "metadata.json").write_text(json.dumps(record))
+    upper, = read_bead_stacks(folder)
+    assert [int(upper.images[k][0, 0]) for k in range(8)] == [100 + k for k in range(8)]
+
+
+def test_a_4pi_scans_z_is_the_samples_height_whichever_way_it_was_scanned(tmp_path):
+    from smappy.calibrate.fourpi_beads import scan_z_nm
+    up = write_capture(tmp_path / "up", _blank(5), VIENNA)
+    assert np.allclose(scan_z_nm(up / "beads_642_00000_00000.ome.tif", 5), [-40, -20, 0, 20, 40])
+    down = write_capture(tmp_path / "down", _blank(5), VIENNA, step_um=-0.02)
+    assert np.allclose(scan_z_nm(down / "beads_642_00000_00000.ome.tif", 5), [40, 20, 0, -20, -40])
+
+
+def test_a_4pi_model_learnt_with_z_upside_down_is_said_to_be(tmp_path):
+    cal = fourpi.model_calibration()
+    assert fourpi.direction_warning(cal) is None                        # closed form: not learnt
+    cal.parameters = {"method": "uiPSF v2 4Pi bead model"}
+    fourpi.save_fourpi_calibration(tmp_path / "old_4pi.h5", cal)
+    assert "upside down" in fourpi.direction_warning(fourpi.load_fourpi_calibration(tmp_path / "old_4pi.h5"))
+    cal.parameters[fourpi.HEIGHT] = True
+    fourpi.save_fourpi_calibration(tmp_path / "new_4pi.h5", cal)
+    assert fourpi.direction_warning(fourpi.load_fourpi_calibration(tmp_path / "new_4pi.h5")) is None
+
+
 def test_both_arms_open_is_a_4pi_scan_and_refused_as_a_single_channel_stack(tmp_path):
     folder = write_capture(tmp_path / "interference001", _blank(8), VIENNA)
     assert is_fourpi_scan(folder) and is_fourpi_scan(folder / "beads_642_00000_00003.ome.tif")
@@ -222,7 +256,7 @@ def test_a_4pi_scan_gives_its_beads_in_every_channel_and_its_z_with_nothing_type
     layout = from_corners([x for x, _ in quadrants], [y for _, y in quadrants], size, size, flip_x=[0, 0, 1, 1])
     xy = np.array([[12.0, 12.0], [31.0, 14.0], [14.0, 31.0], [30.0, 30.0]])
     n, step_nm = 31, 20.0
-    z = -(np.arange(n) - (n - 1) // 2) * step_nm
+    z = (np.arange(n) - (n - 1) // 2) * step_nm               # the stage raises the sample
     photons = fourpi.render_frames(fourpi.model_calibration(), layout, np.repeat(np.arange(n), len(xy)),
                                    np.tile(xy[:, 0], n), np.tile(xy[:, 1], n), np.repeat(z, len(xy)), 30000,
                                    phase0=0.4, n_frames=n, background=5, seed=0, frame_shape=(48, 200))

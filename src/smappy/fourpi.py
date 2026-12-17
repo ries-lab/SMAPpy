@@ -48,6 +48,23 @@ FORMAT = "smappy-4pi-calibration"
 VERSION = 1
 
 
+#: in ``parameters`` of a model SMAPpy learnt: its z is the height in the sample.  Models learnt before
+#: 2026-12-17 lack it and are upside down (`direction_warning`)
+HEIGHT = "z_is_height"
+
+
+def direction_warning(cal) -> Optional[str]:
+    """What to say of a 4Pi model SMAPpy learnt from beads (or in situ, from such a model) while it took a
+    scan's z for minus the stage's: its z runs down.  None for one learnt since, and for models made
+    elsewhere or in closed form, whose direction is their maker's."""
+    p = getattr(cal, "parameters", None) or {}
+    learnt = str(p.get("method", "")).startswith(("uiPSF v2 4Pi", "IAB from a bead scan"))
+    if not learnt or p.get(HEIGHT):
+        return None
+    return ("this 4Pi model was learnt before SMAPpy took z as the sample's height: its z is upside down "
+            "(high is near the lower objective).  Calibrate the beads again")
+
+
 @dataclass
 class FourPiCalibration:
     """The IAB spline model of every channel, on one z grid.
@@ -1161,7 +1178,9 @@ def iab_from_beads(stacks: np.ndarray, dz: float, smooth_nm: float = 60.0,
                    max_condition: float = 10.0, scan_of=None, **kwargs) -> FourPiCalibration:
     """A 4Pi model from bead scans.
 
-    ``stacks`` is (beads, C, Z, h, w), or (beads, C, Z, M, h, w) with the
+    ``stacks`` is (beads, C, Z, h, w), the slices in the order z falls
+    (the model's knots; a scan that raised the sample is turned round
+    first, `calibrate.fourpi_beads.average_model`), or (beads, C, Z, M, h, w) with the
     mirror ``steps`` (M, rad, as set; which way round they act is found
     from the data): each bead's ROI in every channel through the scan,
     background removed, centred on the bead to a fraction of a pixel in

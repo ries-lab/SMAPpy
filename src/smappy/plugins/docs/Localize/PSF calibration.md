@@ -1,5 +1,5 @@
 ---
-version: "3"
+version: "4"
 covers: [smappy.calibrate.pupil.run_calibration, smappy.calibrate.insitu_run.run_insitu,
          smappy.calibrate.psf_run.inputs, smappy.calibrate.psf_run.calibrate,
          smappy.calibrate.psf_run.with_region]

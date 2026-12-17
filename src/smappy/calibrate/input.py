@@ -82,7 +82,7 @@ class Planes:
 @dataclass
 class BeadStack:
     images: np.ndarray                 # z, y, x; original camera values (a `Planes` when read from files)
-    z_nm: np.ndarray                    # increasing objective positions
+    z_nm: np.ndarray                    # increasing objective positions, relative to the sample
     source: str = "array"
     axes: dict = field(default_factory=dict)  # channel, position, time, etc.
     roi: tuple | None = None  # camera x,y,width,height; None means unknown
@@ -142,7 +142,10 @@ def _stack(planes):
     return Planes([p[:2] for p in planes], next(iter(shapes)), next(iter(dtypes)))
 
 
-def _assemble(records, summary, source, dz_nm):
+def _assemble(records, summary, source, dz_nm, stage_sign=1):
+    """The z stacks of ``records``, their planes ordered by the objective's position relative to the sample:
+    the stage's z, turned round where the stage carries the sample away from the objective
+    (``stage_sign`` -1, `io.tiff.ImageSource.stage_sign`)."""
     if not records:
         raise ValueError(f'{source}: no image planes found')
     groups = {}
@@ -186,6 +189,7 @@ def _assemble(records, summary, source, dz_nm):
             if not indexed or step is None or not np.isfinite(float(step)) or float(step) == 0:
                 raise ValueError(f'{source}: no usable z spacing; supply dz_nm explicitly')
             z = np.arange(len(planes)) * float(step) * 1000
+        z = z * stage_sign
         if z[-1] < z[0]:
             order = order[::-1]
             z = z[::-1]
@@ -250,15 +254,15 @@ def acquisition_kind(path):
 def read_bead_stacks(path, dz_nm=None):
     """Read all distinct channel/position/repeat z-stacks in one acquisition.
 
-    Positive z follows increasing objective position; the fitter reports emitter
-    z with the opposite sign. A supplied dz overrides spacing, not grouping.
+    Positive z follows increasing objective position relative to the sample (`_assemble`);
+    the fitter reports emitter z with the opposite sign. A supplied dz overrides spacing, not grouping.
     """
     path = Path(path)
     if is_fourpi_scan(path):
         # read as a TIFF it failed with "not a TIFF file: header=b'MATL'"
         raise ValueError(f"{path.name} is a 4Pi scan, four phase images per frame: choose the 4Pi mode "
                          "at the top of the window to calibrate it")
-    records = []
+    records, stage_sign = [], 1
     if path.is_dir() and (path / 'NDTiff.index').exists():
         source = open_ndtiff(path)
         for i, axes in enumerate(source.index.axes):
@@ -273,7 +277,7 @@ def read_bead_stacks(path, dz_nm=None):
         from ..io.fourpi_capture import is_capture, open_capture
         if is_capture(path):                         # its metadata is beside the files, not in them
             source = open_capture(path)
-            summary, planes = dict(source.summary), iter(source.planes)
+            summary, planes, stage_sign = dict(source.summary), iter(source.planes), source.stage_sign
         for f in _series_files(path):
             with tifffile.TiffFile(f) as tf:
                 summary.update((tf.micromanager_metadata or {}).get('Summary', {}))
@@ -286,4 +290,4 @@ def read_bead_stacks(path, dz_nm=None):
                     if isinstance(md, str):
                         md = json.loads(md)
                     records.append(((f, page.index, page.shape, page.dtype), _plane_axes(md), md))
-    return _assemble(records, summary, path, dz_nm)
+    return _assemble(records, summary, path, dz_nm, stage_sign)

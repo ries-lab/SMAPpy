@@ -30,6 +30,8 @@ What this module adds, all of it read from ``metadata.json``:
 * **Whether the arms interfered** (`interferes`): both 4Pi shutters open.  With one shutter shut the
   four images are one objective's, with no fringes, and the stack is a single-channel bead stack
   (each quadrant on its own), not a 4Pi scan.
+* **Which way z runs** (`stage_sign`): the objectives stand still and the stage moves the sample, up as its z
+  grows (the record's ``z.plus_direction``: "sample toward the upper objective").
 """
 from __future__ import annotations
 
@@ -268,6 +270,18 @@ def interferes(rec: dict) -> Optional[bool]:
     return None if arms is None or len(arms) < 2 else all(arms.values())
 
 
+def stage_sign(rec: dict) -> int:
+    """`ImageSource.stage_sign` of the arm that was open: the sample raised moves away from the lower
+    objective and towards the upper one.  With both open a 4Pi scan has no single answer, and its reader
+    (`calibrate.fourpi_beads.scan_z_nm`) takes the sample's height itself.
+
+    Each arm in its own frame, because a pupil is: learnt with z the wrong way round, one objective's
+    pupil comes out as its twin, every even Zernike mode (astigmatism, spherical) with the wrong sign and
+    the images as well explained (docs/4pi.md §38)."""
+    arms = arms_open(rec) or {}
+    return 1 if arms.get("upper") and not arms.get("lower") else -1
+
+
 def layout(rec: dict):
     """The detection channels as a `channels.ChannelLayout` on the frames as written (ROI
     coordinates), from ``instrument.quadrants``; None where the record has none."""
@@ -302,6 +316,7 @@ def open_capture(path) -> "CaptureSource":
     return CaptureSource(files=files, shape=shape, dtype=dtype, n_frames=n,
                          n_frames_declared=None, mm_metadata={}, summary=summary,
                          recorded_layout=layout(rec), interference=interferes(rec),
+                         stage_sign=stage_sign(rec),
                          planes=[md for md, k in zip(plane_metadata(files), written) for _ in range(k)])
 
 

@@ -155,7 +155,7 @@ class PSFCalibration(Plugin):
     Settings = PSFCalibrationSettings
     # 2: the bead detection's: merged neighbours cost isolation, doubles by shape left out (`core.judge_shapes`)
     # 3: a run without the window, from settings: detect, calibrate, finish, saved and listed
-    version = "3"
+    version = "4"
     window = "psf calibration"
     form_in_window = True
 

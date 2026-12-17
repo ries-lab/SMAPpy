@@ -525,11 +525,15 @@ says so.
   page shows each objective's phase (in the *units* chosen above it) and
   magnitude, a row each, their Zernike coefficients beside them, the key
   aberrations (astigmatism, coma, spherical) in colour, and a third row,
-  what the two leave together: the lower
+  what the two leave together: the upper
   pupil turned through the centre, as it sees the emitter from the other
-  side, added to the upper one -- zero where the two arms make the same PSF
+  side, added to the lower one -- zero where the two arms make the same PSF
   at every height.  The deformable mirrors' opposite astigmatism cancels
-  there; equal comas do not.
+  there; equal comas do not.  The images alone cannot tell which objective is
+  which, so *lower* and *upper* may be exchanged; the sign of each one's
+  astigmatism does not depend on that.  The learning runs twice, from two
+  opposite misalignments of the objectives, and keeps the better fit, because
+  from one start alone it can stop at a poorer one.
 - **bead average:** I, A and B solved from the beads themselves, with no
   physical model.
   - Each bead's box is moved onto the bead to a fraction of a pixel, its
@@ -546,6 +550,15 @@ says so.
   - The model is smoothed along z by 60 nm.  A model of a few beads carries
     their noise, and a noisy model claims precisions it does not have.
   - Seconds to a couple of minutes, no PyTorch.
+
+**Which way is up.**  In a 4Pi the objectives are fixed and the stage moves the
+sample, so z is the height in the sample: a molecule nearer the upper objective
+has the larger z.  The direction in which a scan ran is read from its files, and
+scans that ran in opposite directions are refused together.  A model calibrated
+before 2026-12-17 has z upside down; *Spline 4Pi* says so when it is used, and
+calibrating the beads again puts it right.  A stack taken with one objective
+shut is calibrated as *single channel*, and its z grows away from the
+objective that was open: upwards for the lower one, downwards for the upper.
 
 The model is saved with the channel layout its maps belong to, as
 `<name>_4pi.h5` beside the scans.

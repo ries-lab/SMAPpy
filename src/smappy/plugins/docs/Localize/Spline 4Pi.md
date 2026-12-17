@@ -291,6 +291,11 @@ not 0.  Grouping a blink's localizations averages the phase as unit
 vectors, each weighted by its error, and combines `phase_err_rad` like any
 precision.
 
+**Which way is up.**  z is the height in the sample, larger nearer the upper
+objective, as the calibration was learnt.  A calibration SMAPpy made before
+2026-12-17 has it upside down, and the form and the run say so: calibrate the
+beads again.  One imported from uiPSF v1 or SMAP keeps its own direction.
+
 **The phase's direction.**  The phase's slope in z is part of the model and
 kept with the table, for 4Pi z.  uiPSF v1 built its bead models and its
 in-situ models with opposite signs; each is read with its own.

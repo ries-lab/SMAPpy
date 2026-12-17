@@ -17,7 +17,7 @@ def _dcimg_scan(folder, cal, layout, beads_xy, step_nm=20.0, n=31, seed=0):
     """One DCIMG file per slice, the four channels on one chip, a ``Cell01.txt`` with the step, as the
     4Pi-SMS example's bead scans are written."""
     from tests.test_fourpi import _write_new_dcimg
-    z = -(np.arange(n) - (n - 1) // 2) * step_nm
+    z = (np.arange(n) - (n - 1) // 2) * step_nm               # the stage raises the sample
     frame = np.repeat(np.arange(n), len(beads_xy))
     frames = fourpi.render_frames(cal, layout, frame, np.tile(beads_xy[:, 0], n), np.tile(beads_xy[:, 1], n),
                                   np.repeat(z, len(beads_xy)), 30000, phase0=0.4, n_frames=n, background=5,
@@ -275,7 +275,7 @@ def test_the_pupils_page_draws_both_objectives_phase_and_magnitude():
     rows = [ax.get_ylabel() for ax in figure.axes]
     assert "upper" in rows and "lower" in rows and "mismatch" in rows and "magnitude" in text
     assert "phase (nm)" in titles and "magnitude" in titles
-    assert "upper + lower(−k)" in titles and "upper − lower(−k)" in titles
+    assert "lower + upper(−k)" in titles and "lower − upper(−k)" in titles
     plt.close(figure)
 
 
@@ -487,7 +487,7 @@ def _capture_scan(folder, n=31, step_nm=20.0):
     quadrants, size = [(4, 2), (54, 2), (104, 2), (154, 2)], 44
     layout = from_corners([x for x, _ in quadrants], [y for _, y in quadrants], size, size, flip_x=[0, 0, 1, 1])
     xy = np.array([[12.3, 12.6], [31.4, 14.2], [14.7, 31.1], [30.2, 29.8]])
-    z = -(np.arange(n) - (n - 1) // 2) * step_nm
+    z = (np.arange(n) - (n - 1) // 2) * step_nm               # the stage raises the sample
     photons = fourpi.render_frames(fourpi.model_calibration(), layout, np.repeat(np.arange(n), len(xy)),
                                    np.tile(xy[:, 0], n), np.tile(xy[:, 1], n), np.repeat(z, len(xy)), 30000,
                                    phase0=0.4, n_frames=n, background=5, seed=0, frame_shape=(48, 200))

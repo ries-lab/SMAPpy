@@ -222,6 +222,65 @@ def _tracks(cal, data, crop=15, step_nm=50.0):
             np.median(np.angle(np.exp(1j * (phase[:, 1:] - phase[:, :1]))), axis=(0, 2)))
 
 
+def _light(monkeypatch, objectives):
+    """`learn_fourpi` with a solver that only says ``objectives``, one per call, and where it started."""
+    from types import SimpleNamespace
+
+    import uipsf.workflows.fourpi as workflow
+    asked, left = [], list(objectives)
+
+    class Solver:
+        def solve(self, problem, params, progress=None, cancel=None):
+            asked.append(params.physical()["fourpi.offset"].tolist())
+            return SimpleNamespace(params=params, history=[{"objective": left.pop(0)}], stop_reason="f")
+    monkeypatch.setattr(workflow, "_loosened", lambda solver: solver)
+    monkeypatch.setattr(workflow, "best_phases", lambda model, batch, params, noise: params)
+    return workflow.learn_fourpi, Solver(), asked
+
+
+def test_a_4pi_learning_keeps_the_better_of_two_opposite_misalignments(beads, monkeypatch):
+    """Both are learnt to the end though the first looked better after its first stage: that stage does not tell
+    which will win (docs/4pi.md §38)."""
+    model, batch, _ = beads
+    model = FourPiModel(model.grid, (R, R), n_max=4, magnitude_n_max=0, steps_rad=[2, 0, -2], kind="scalar")
+    learn, solver, asked = _light(monkeypatch, [100.0, 110.0, 60.0, 50.0])
+    fit = learn(model, batch, solver=solver)
+    assert np.allclose(asked, [[60, 0, 0], [-60, 0, 0]] * 2)
+    assert fit.result.history[-1]["objective"] == 50.0 and fit.first.history[-1]["objective"] == 110.0
+    assert [(s["first"], s["objective"]) for s in fit.starts] == [(100.0, 60.0), (110.0, 50.0)]
+
+
+def test_a_second_start_in_the_firsts_optimum_is_not_learnt_twice(beads, monkeypatch):
+    """Misalignments opposite and objectives alike are one optimum under the arms' two labellings."""
+    model, batch, _ = beads
+    model = FourPiModel(model.grid, (R, R), n_max=4, magnitude_n_max=0, steps_rad=[2, 0, -2], kind="scalar")
+    learn, solver, asked = _light(monkeypatch, [1e6, 1e6 + 5, 9e5])
+    fit = learn(model, batch, solver=solver)
+    assert len(asked) == 3 and fit.starts[1]["objective"] is None
+
+
+@pytest.mark.slow
+def test_a_4pi_learning_with_z_negated_gives_the_same_fit_mirrored(beads):
+    """Negating z exchanges the pupils and is the same model otherwise (docs/4pi.md §38), so the learning must end
+    at the same objective, with the pupils exchanged (or their labels swapped back) --
+    not in another optimum, as it did from one start."""
+    from dataclasses import replace
+
+    from uipsf.solve import GaussNewtonLBFGS
+    from uipsf.workflows.fourpi import learn_fourpi
+    model, batch, _ = beads
+    model = FourPiModel(model.grid, (R, R), n_max=4, magnitude_n_max=0, steps_rad=[2, 0, -2], kind="scalar")
+    few = GaussNewtonLBFGS(max_iter=12)
+    up = learn_fourpi(model, batch, solver=few)
+    down = learn_fourpi(model, replace(batch, z_nm=-batch.z_nm), solver=few)
+    a, b = up.result.history[-1]["objective"], down.result.history[-1]["objective"]
+    assert abs(a - b) < 2e-4 * abs(a)
+    got, b = up.shared(), down.shared()
+    mirrored = {**b, "pupil.phase": b["lo.pupil.phase"], "lo.pupil.phase": b["pupil.phase"]}
+    assert min(max(float((got[n] - want[n]).abs().max()) for n in ("pupil.phase", "lo.pupil.phase"))
+               for want in (mirrored, swapped(model, mirrored))) < 0.03        # the arms' labels are a gauge
+
+
 @pytest.mark.long
 def test_the_learned_model_measures_v1s_beads_as_straight_as_v1s_model():
     """uiPSF v1's 18 training beads (its own ROIs, so both models see the same pixels), learnt here and
