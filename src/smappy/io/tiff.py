@@ -137,7 +137,8 @@ class ImageSource:
             return
         if wanted[0] < 0 or wanted[-1] >= self.n_frames:
             raise IndexError(f"frames {wanted[0]} to {wanted[-1]} of a stack of {self.n_frames}")
-        if type(self).frames is not ImageSource.frames:      # a format of its own, which finds a frame directly
+        own = type(self)
+        if own.frames is not ImageSource.frames or own.frame is not ImageSource.frame:     # a format's own way
             for k in wanted:
                 yield int(k), self.frame(int(k))
             return
