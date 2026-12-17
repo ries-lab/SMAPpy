@@ -3778,3 +3778,48 @@ misalignment starts (0 and 60 nm in 8 directions), one learning each.  Reached t
 
 So with the mirrors known one learning from a misalignment of 0 is enough; with their sign wrong it is worse than
 knowing nothing.  The last three scans alone gave implausible pupils from every start (above) and decide nothing.
+
+## 39. In situ on the Vienna Nup96: the channels' maps were the error (2026-12-17)
+
+§38's bead model as the start, 4913 molecules of the 25 000-frame Nup96 movie (above 2500 photons, alone within 1.5 boxes over
+the frame and the ones beside it, spread over +-870 nm), a fifth held out.  About 2 minutes a learning on the H100.
+
+| learnt | nats per held-out molecule | coherence | blur (nm) | period (nm) |
+| --- | --- | --- | --- | --- |
+| maps only | 108.3 | held, 0.70-0.75 | held, 64.5 | 285.4 |
+| coherence only | 5.0 | 0.88, 0.82, 0.99, 0.93 | held | 285.4 |
+| misalignment only | 2.7 | held | held | 285.6 |
+| blur only | -0.1 | held | 56.3 | 287.5 |
+| maps and coherence | 118.2 | 0.90, 0.96, 0.99, 1.00 | held | 285.4 |
+| maps, misalignment, channels | 119.8 | 0.93, 0.97, 1.00, 1.00 | held | 285.7 |
+| everything | 125.8 | 0.88, 0.89, 0.93, 0.97 | 46.7 | 288.7 |
+
+**The maps.**  The six beads learnt from all lie within 20 px of each other in the middle of the 168 px channels; the
+maps are measured there and extrapolated elsewhere (`coverage_warning` says so).  At the beads the maps learnt in situ
+agree with them to 20 nm; over the molecules they differ by 80-115 nm on average in channels 2 and 4, with 60-95 nm sd over the field.  From
+the poorer bead optimum of §38, whose maps were up to 540 nm off the better one's, in situ found the same maps to 5 nm.
+Untied from the cavity's phase the gains are the same (119.9 and 126.3).
+
+**The whole movie** refitted with each, *4Pi z* and COMET; the 85 pores in which every fit shows two rings:
+
+| | beads | maps, misalignment, channels | everything | everything, from the poorer beads |
+| --- | --- | --- | --- | --- |
+| localizations | 318 248 | 335 972 | 337 506 | 338 234 |
+| log likelihood over the beads', above 2000 photons, median | 0 | 35 | 41 | 39 |
+| median z error (nm) | 5.1 | 3.9 | 3.9 | 3.9 |
+| expected wrong fringes | 10.0 % | 7.9 % | 6.5 % | 6.5 % |
+| consecutive fits of a blink a fringe apart | 8.8 % | 5.6 % | 4.9 % | 5.0 % |
+| the same, scatter per fit in x, y, z (nm) | 7.7, 9.1, 4.9 | 7.1, 8.0, 4.6 | 7.1, 8.0, 4.7 | 7.1, 8.1, 4.7 |
+| pores (of 263) with two rings | 122 | 137 | 144 | 140 |
+| ring distance, its spread, a ring's width (nm) | 49.8, 6.9, 8.9 | 49.7, 5.7, 8.3 | 49.2, 6.0, 8.5 | 49.6, 5.9, 8.5 |
+
+So in situ is better by every measure here, most of it from the maps; a bead scan with beads over the whole field, or a
+registration from a field of beads, should give most of that without it.  *Everything* resolves fringes best, from either start; its
+period is 1 % longer than the beads', which the molecules cannot measure.
+
+**`warnings_of` speaks against the better model here.**  11 % of the held-out molecules land on another fringe than with the bead
+model, over the 5 % at which Spline 4Pi's *in situ* falls back to it.  The rule takes the bead model's fringes for the truth; here they
+were the ones wrong near the edges, as the blinks a fringe apart show.  Open: judge the fringes by the molecules' own consistency instead.
+
+**Two faults found on the way**, both fixed: the molecules' boxes could not be cut from a recording whose camera ROI starts
+partway down the chip (the ROI's corner taken off twice), and each frame opened the movie again (over 20 minutes; 7 s now, `ImageSource.frames_at`).
