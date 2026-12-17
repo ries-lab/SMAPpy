@@ -962,7 +962,10 @@ time, and a workstation's GPU does in minutes what takes a laptop an hour.
 Everything else stays here: the files are read and the beads or molecules found
 on this computer, and the calibration is drawn and saved here, under the same
 name.  Only the small cut-out images and the settings are sent, never the
-movie.  The result is the same within the rounding of the two GPUs.  The
+movie.  The result agrees within its error bars; as with a second run on
+this computer, a molecule on the edge of being rejected can be judged the other
+way.  A workstation busy with other work is slower, sometimes slower than this
+computer.  The
 summary and the saved calibration say where it was learnt.
 
 The connection is held open for the run.  *Stop* works as it does here.  If the

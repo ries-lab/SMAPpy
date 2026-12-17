@@ -98,6 +98,14 @@ their bound at zero (gamma and the ring's h in the bead run) did not: 0.007 agai
 same run through a worker on the Mac gives the Mac's, so that is the two GPUs' rounding, not the sending.
 *Stop* was obeyed after 0.6 s.
 
+Full size, in situ with 1000 molecules asked (865 used, default Zernike order, 14 MB sent): 42 s on the RTX 4090,
+339 s on an H100 that other jobs kept at 99 %.  A busy host can be slower than the laptop: the dual run above
+took 245 s there.
+
+**One run is not always the next, on the Mac**: the dual molecules learnt from the same data used 46, 47 or 48
+of 50 in different runs there, as molecules whose fit runs away were rejected or not; the H100 gave 47 each
+time, with the objective of one of the Mac's runs to 1e-6.  That is the learning's, not the sending's.
+
 ## Not in this change
 
 The fitters' own *learn* (Spline 3D and 3D 2C, Train DECODE, Spline 4Pi in situ) reaches the same calls
