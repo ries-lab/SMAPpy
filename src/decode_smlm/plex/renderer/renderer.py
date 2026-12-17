@@ -398,14 +398,14 @@ class RendererIndividual2D(Renderer2D):
 
         return W / torch.clamp_min(W.sum(-1).sum(-1), 1.0)[:, None, None]
 
-    @torch.jit.script
+    @staticmethod
     def _place_gaussians(int_hist, inds, W, fs):
         for i in range(len(W)):
             int_hist[inds[i, 1] : inds[i, 1] + fs, inds[i, 0] : inds[i, 0] + fs] += W[i]
 
         return int_hist
 
-    @torch.jit.script
+    @staticmethod
     def _place_gaussians_weighted(comb_hist, inds, weights, W, fs):
         for i in range(len(W)):
             comb_hist[

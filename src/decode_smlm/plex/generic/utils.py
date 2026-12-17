@@ -107,7 +107,6 @@ def extent_by_sizes(
     return xextent, yextent
 
 
-@torch.jit.script
 def frame_grid_kernel(
     img_size: tuple[int, int],
     xextent: tuple[float, float],

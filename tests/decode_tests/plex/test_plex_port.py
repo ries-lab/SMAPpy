@@ -225,3 +225,13 @@ def test_a_published_model_gives_the_originals_localizations(run, device):
     np.testing.assert_allclose(mine["xyz"][ia, 2], ref["xyz"][ib, 2], atol=0.05)
     np.testing.assert_allclose(mine["phot"][ia], ref["phot"][ib], rtol=1e-4, atol=0.01)
     np.testing.assert_allclose(mine["prob"][ia], ref["prob"][ib], atol=1e-4)
+
+
+def test_nothing_here_is_compiled_with_torchscript():
+    """torch 2.16 removed `torch.jit.script`: a decorator with it fails the import of all of plex."""
+    from pathlib import Path
+
+    import decode_smlm
+
+    sources = Path(decode_smlm.__file__).parent.rglob("*.py")
+    assert [p.name for p in sources if "torch.jit" in p.read_text(encoding="utf-8")] == []
