@@ -84,6 +84,20 @@ closing the laptop during a run loses it.
 
 Also: the help page, `CLAUDE.md`, the window's actions for the assistant, Preferences' text on hosts.
 
+Measured on an RTX 4090 against the Mac's GPU (M-series, small simulated runs, 2026-12-17), the whole run with
+detection, connection and save:
+
+| run | Mac | host | largest difference in the spline, of its peak |
+|---|---|---|---|
+| 10 beads, 25 slices | 12 s | 8 s | 1e-5 |
+| 47 molecules on the coverslip, dual | 18 s | 9 s | 3e-5 |
+| in situ, 210 molecules asked, 2 rounds | 57 s | 13 s | 5e-4 |
+
+Every learnt parameter agreed to a small part of its error bar.  The error bars of two parameters that lie on
+their bound at zero (gamma and the ring's h in the bead run) did not: 0.007 against 0.003, 3 against 1 nm.  The
+same run through a worker on the Mac gives the Mac's, so that is the two GPUs' rounding, not the sending.
+*Stop* was obeyed after 0.6 s.
+
 ## Not in this change
 
 The fitters' own *learn* (Spline 3D and 3D 2C, Train DECODE, Spline 4Pi in situ) reaches the same calls

@@ -225,8 +225,8 @@ def _class(module: str, name: str) -> type:
         found: Any = importlib.import_module(module)
         for part in name.split("."):
             found = getattr(found, part)
-    except (ImportError, AttributeError):
-        raise WireError(f"this SMAPpy has no {module}.{name}: the two computers' versions differ") from None
+    except (ImportError, AttributeError) as error:          # its reason too: an installation half built, say
+        raise WireError(f"no {module}.{name} in this SMAPpy ({error})") from error
     if not isinstance(found, type) or found.__module__ != module:
         raise WireError(f"{module}.{name} is not a class")
     return found
