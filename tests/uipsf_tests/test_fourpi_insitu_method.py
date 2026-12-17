@@ -203,3 +203,29 @@ def test_spline_4pi_in_situ_learns_a_movie_and_fits_it_with_the_model_learnt(tmp
     kept = fourpi.load_fourpi_calibration(tmp_path / "out_locs.hdf5")
     assert kept.parameters["method"] == "uiPSF v2 4Pi in-situ model"
     assert embedded.carried_format(tmp_path / "out_locs.hdf5") == "smappy-4pi-calibration"
+
+
+def test_molecules_are_cut_alike_whatever_camera_roi_recorded_them():
+    """A fit's positions are on the chip, its table's channel layout on the recorded frames: a ROI read from row
+    1004 (the Vienna 4Pi's) moves the first and not the second."""
+    from types import SimpleNamespace
+
+    from smappy.calibrate.fourpi_insitu import cut
+    rng = np.random.default_rng(0)
+    layout = side_by_side(4, 30, 30)
+    frames = rng.integers(100, 400, (2, 30, 120)).astype(np.uint16)
+    source = SimpleNamespace(shape=frames.shape[1:], n_frames=2, n_frames_declared=2, files=[],
+                             dtype=frames.dtype, mm_metadata={}, summary={},
+                             frame=lambda k: frames[k])
+    x, y = np.array([10.2, 14.7]), np.array([12.1, 15.4])
+    cuts = []
+    for corner in ((0, 0), (0, 1004)):
+        camera = CameraMetadata(conversion=0.5, offset=100.0, pixelsize_um=0.1, roi=(*corner, 120, 30))
+        locs = {"x_nm": (x + corner[0]) * 100.0, "y_nm": (y + corner[1]) * 100.0, "z_nm": np.zeros(2),
+                "photons": np.full(2, 900.0), "frame": np.arange(2)}
+        cuts.append(cut(source, layout, locs, np.arange(2), camera, 9, 100.0))
+    here, there = cuts
+    assert len(here) == len(there) == 2
+    assert np.array_equal(here.data, there.data) and np.array_equal(here.roi_xy, there.roi_xy)
+    assert np.allclose(here.start["xyz"], there.start["xyz"], atol=1e-6)
+    assert np.allclose(here.data[0, 0], (frames[0, 8:17, 6:15] - 100.0) * 0.5)

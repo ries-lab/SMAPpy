@@ -174,16 +174,16 @@ class InSituMolecules:
 def cut(source, layout, locs, index, camera, roi_size: int, pixel_nm, drift=None, progress=None) -> InSituMolecules:
     """The molecules ``index`` of the table ``locs`` cut from ``source`` (a `channels.ChannelSource`, or any
     source of whole frames, which is wrapped) in every channel of ``layout``, in photons by ``camera`` (module
-    docstring).  ``pixel_nm`` (x, y); ``drift`` a `multichannel.ChannelDrift` the fit measured.  Molecules
-    whose box leaves a channel are dropped."""
+    docstring).  ``layout`` is on the source's frames, as a fit's table keeps it: the camera ROI's corner is in
+    the table's positions and not in it, so it is taken off those alone.  ``pixel_nm`` (x, y);
+    ``drift`` a `multichannel.ChannelDrift` the fit measured.  Molecules whose box leaves a channel are dropped."""
     from types import SimpleNamespace
 
     from ..camera import to_photons
     from ..channels import ChannelSource
     from ..multichannel import channel_candidates
     if not isinstance(source, ChannelSource):
-        source = ChannelSource.wrap(source, layout.on_camera(camera.roi_offset, source.shape)
-                                    if getattr(camera, "roi_offset", None) else layout)
+        source = ChannelSource.wrap(source, layout)
     px = np.broadcast_to(np.asarray(pixel_nm, float), (2,))
     index = np.asarray(index)
     roi = np.asarray(getattr(camera, "roi_offset", (0, 0)) or (0, 0), float)
