@@ -8,8 +8,10 @@ layer's own settings.  Nothing here imports Qt.
 """
 from __future__ import annotations
 
+import itertools
 import math
 import time
+import weakref
 from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import Optional, Tuple
@@ -746,6 +748,41 @@ def _depth_front_and_range(projection: Projection, slab: Optional[Slab],
     return float(d.max()), (float(d.min()), float(d.max()))
 
 
+_TOKEN_SERIALS = itertools.count()
+
+
+class _Token:
+    """What `table_token` keeps: weak references to the columns it was made
+    for.  Neither pickled nor deep-copied with them -- a copy is a table
+    of its own (`__reduce__` makes one that matches no columns)."""
+
+    __slots__ = ("serial", "columns", "__weakref__")
+
+    def __init__(self, columns: dict):
+        # the caches' key: never reused, as an id is once its token is gone
+        self.serial = next(_TOKEN_SERIALS)
+        self.columns = {name: weakref.ref(values) for name, values in columns.items()
+                        if _referable(values)}
+
+    def holds(self, columns: dict) -> bool:
+        """Whether every column it was made for is still the same array --
+        never for one that knows none (a copy's), which every table would
+        otherwise match, the rewritten one too."""
+        return bool(self.columns) and all(name in columns and ref() is columns[name]
+                                          for name, ref in self.columns.items())
+
+    def __reduce__(self):
+        return _Token, ({},)
+
+
+def _referable(values) -> bool:
+    try:
+        weakref.ref(values)
+    except TypeError:
+        return False
+    return True
+
+
 def table_token(locs: Localizations) -> object:
     """An object that stands for the table as long as it lives.
 
@@ -755,10 +792,17 @@ def table_token(locs: Localizations) -> object:
     buffers) must still see one table.  `snapshot_3d` sets it on the
     session's table before taking the snapshots; one first set on a snapshot
     would die with it, and every frame would upload the table anew.
+
+    But a table made from another by copying its metadata carries the token
+    too: a drift correction (`Drift.apply`), *Transform*, *Overlay channels*
+    hand back the same rows with new positions, and the 3D window kept
+    drawing the old ones from the GPU.  So the token holds only while the
+    columns it was made for are the same arrays -- a snapshot shares them, a
+    rewritten table does not; a column added since does not count.
     """
     token = locs.metadata.get("_gpu_token")
-    if token is None:
-        token = object()
+    if not isinstance(token, _Token) or not token.holds(locs.columns):
+        token = _Token(locs.columns)
         locs.metadata["_gpu_token"] = token
     return token
 
@@ -775,8 +819,8 @@ def _column_id(locs: Localizations, name: Optional[str]) -> Optional[int]:
 
 
 def _table_key(locs: Localizations, *extra):
-    """A key that dies with the table: an object stored on it, not a bare id."""
-    return (id(table_token(locs)), len(locs)) + extra
+    """A key that dies with the table: its token's serial, not a bare id."""
+    return (table_token(locs).serial, len(locs)) + extra
 
 
 _median_cache: dict = {}
