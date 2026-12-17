@@ -163,3 +163,26 @@ def test_every_frame_says_the_data_is_simulated_unless_a_tutorial_says_otherwise
     assert '<div class="data-note" id="dataNote">simulated data</div>' in page
     page = player.write(tmp_path, [_step("one")], "Title", data_note="").read_text()
     assert 'id="dataNote" hidden>' in page
+
+
+def test_a_tutorial_starts_without_the_files_of_the_last_one(tmp_path, monkeypatch):
+    """Else its fit asks whether to overwrite them, and the published build waits for an answer."""
+    pytest.importorskip("PySide6")
+    import tempfile
+    from smappy.tutorial.director import Director
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
+    monkeypatch.delenv("SMAPPY_TUTORIAL_DATA", raising=False)
+    left = tmp_path / "SMAPpy demo" / "demo_acquisition_locs.hdf5"
+    left.parent.mkdir()
+    left.touch()
+    director = Director.__new__(Director)      # no window: only where it puts its files
+    director._data_emptied = False
+    made = director.data_dir() / "demo_acquisition.tif"
+    assert not left.exists()
+    made.touch()
+    director.data_dir()
+    assert made.exists(), "its own files stay"
+    monkeypatch.setenv("SMAPPY_TUTORIAL_DATA", str(made.parent))
+    director._data_emptied = False
+    director.data_dir()
+    assert made.exists(), "a folder somebody named is never emptied"

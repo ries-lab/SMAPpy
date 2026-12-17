@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import tempfile
 import time
 from dataclasses import asdict, dataclass, field
@@ -93,6 +94,7 @@ class Director:
         self.out.mkdir(parents=True, exist_ok=True)
         self.size = size
         self._config = Path(tempfile.mkdtemp(prefix="smappy-tutorial-"))
+        self._data_emptied = False
         from PySide6.QtWidgets import QApplication
         if QApplication.instance() is not None:
             raise RuntimeError("a tutorial needs its own QApplication: make the "
@@ -382,8 +384,15 @@ class Director:
         # SMAPPY_TUTORIAL_DATA moves it, for the test: tutorials run side by
         # side there, and two that fit the same demo acquisition into one
         # file found it locked by the other
-        path = Path(os.environ.get("SMAPPY_TUTORIAL_DATA")
-                    or Path(tempfile.gettempdir()) / "SMAPpy demo")
+        chosen = os.environ.get("SMAPPY_TUTORIAL_DATA")
+        path = Path(chosen or Path(tempfile.gettempdir()) / "SMAPpy demo")
+        # emptied once per tutorial: a fit that finds the last tutorial's file
+        # under its name asks whether to overwrite it, and nobody answers --
+        # the published build hung there for six hours a push (2026-12).  Only
+        # our own folder: one that was named may hold somebody's files
+        if not chosen and not self._data_emptied:
+            shutil.rmtree(path, ignore_errors=True)
+        self._data_emptied = True
         path.mkdir(parents=True, exist_ok=True)
         return path
 
