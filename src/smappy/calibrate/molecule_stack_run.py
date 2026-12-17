@@ -104,7 +104,7 @@ def run_molecule_stack(paths, optics, model, stack: MoleculeStackSettings | None
     memory available, `uipsf.workflows.molecule_stack.molecule_chunk`).  ``dual``: a chip split in two colours
     (`molecule_dual`), saved as a dual calibration for Spline 3D 2C."""
     from uipsf.workflows.calibrate import start_values
-    from uipsf.workflows.molecule_stack import StackRoundSettings, learn_molecule_stack
+    from uipsf.workflows.molecule_stack import StackRoundSettings
 
     from .pupil import RunSettings, SplineSettings, default_save_path, load_start, save
     stack = stack or MoleculeStackSettings()
@@ -130,11 +130,14 @@ def run_molecule_stack(paths, optics, model, stack: MoleculeStackSettings | None
     batch, noise = rois.batch()
     from uipsf.workflows.rejection import RejectionSettings
     rejection = RejectionSettings(k=model.rejection_k, max_masked=1.0, max_xy_offset_px=2.0)
-    learned = learn_molecule_stack(learnt, batch, rois.defocus_nm[used], noise,
-                                   StackRoundSettings(max_rounds=stack.max_rounds, rejection=rejection), start=start,
-                                   chunk_size=chunk_size, progress=progress, cancel=cancel)
-    result = MoleculeStackResult(rois, learned, learnt, previous)
+    from .remote import Learner
+    with Learner(run.run_on) as learn:
+        learned = learn("learn_molecule_stack", learnt, batch, rois.defocus_nm[used], noise,
+                        StackRoundSettings(max_rounds=stack.max_rounds, rejection=rejection), start=start,
+                        chunk_size=chunk_size, progress=progress, cancel=cancel)
+    result = MoleculeStackResult(rois, learned, learned.final.calibration.model, previous)
     cal = result.cal
+    cal.learnt_on = learn.record
     cal.options = model                    # kept with the model file, as a bead model's
     if rois.transform is not None:         # the split, which the dual calibration and its model file keep
         cal.geometry = dict(rois.transform.geometry)

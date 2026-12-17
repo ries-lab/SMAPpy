@@ -158,8 +158,8 @@ class GeneralPage(QWidget):
 
 
 class HostsPage(QWidget):
-    """The workstations the DECODE training window trains on (`training.jobs.Host`): reached with
-    ``ssh`` without a password, a job folder sent there and trained by its command."""
+    """The workstations the DECODE training window trains on and the PSF calibration learns on
+    (`training.jobs.Host`): reached with ``ssh`` without a password, the work done there by its command."""
 
     FIELDS = (("name", "name", "what the training window calls it"),
               ("ssh", "ssh", "what ssh is given: an alias of ~/.ssh/config or user@host; it must log in "
@@ -172,8 +172,9 @@ class HostsPage(QWidget):
         super().__init__(parent)
         from ..training import jobs
         layout = QVBoxLayout(self)
-        about = QLabel("Workstations DECODE trains on (Localize > Train DECODE): a computer with a GPU "
-                       "that ssh reaches without a password.  Only the job folder is copied there.")
+        about = QLabel("Workstations DECODE trains on (Localize > Train DECODE) and the PSF calibration "
+                       "learns on (its run on): a computer with a GPU that ssh reaches without a "
+                       "password.  Your movies are not copied there.")
         about.setWordWrap(True)
         about.setStyleSheet(note_style())
         layout.addWidget(about)
@@ -201,7 +202,8 @@ class HostsPage(QWidget):
         self.other_version = QCheckBox("train jobs another SMAPpy version prepared")
         self.other_version.setToolTip("a job records the SMAPpy that wrote it, and a training refuses "
                                       "another version unless this is on: for a workstation a version "
-                                      "behind or ahead of this computer")
+                                      "behind or ahead of this computer.  A PSF calibration run there "
+                                      "asks the same of its code")
         self.other_version.toggled.connect(lambda _: self.apply())
         form.addRow("", self.other_version)
         layout.addLayout(form)

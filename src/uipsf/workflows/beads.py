@@ -156,6 +156,7 @@ class Calibration:
     options: object = None                 # the choices it was learnt with (`calibrate.BeadSettings`)
     transform_start: dict | None = None    # pairs: each secondary's transform start, "gaussian" or "pairing"
     halves: object = None                  # diagnostics.HalfSplits, once asked for: the half-split uncertainty
+    learnt_on: dict | None = None          # the training host SMAPpy had it learnt on, None for this computer
 
     def shared(self) -> dict:
         return shared_values(self.result.params)

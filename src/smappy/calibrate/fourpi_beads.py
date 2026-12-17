@@ -117,7 +117,8 @@ def learn(beads: FourPiBeads, NA: float, wavelength_nm: float, n_imm: float, pix
           steps_rad=(2.0, 0.0, -2.0), spec=None, read_noise_var: float = 1.0, bead_radius_nm: float = 0.0,
           photons_per_observation: bool = True, device=None, progress=None, cancel=None,
           kind: str = "vector", plates: str = "aligned", warm: Optional[dict] = None, magnitude_modes=None,
-          same_magnitude: bool = True, n_med: Optional[float] = None, maps=None, start_maps=None):
+          same_magnitude: bool = True, n_med: Optional[float] = None, maps=None, start_maps=None,
+          run_on: str = "here"):
     """uiPSF's 4Pi model learnt from ``beads`` (`uipsf.workflows.fourpi.learn_fourpi`): a `FourPiFit`.
     ``steps_rad`` the deformable mirrors' steps as set; which way round they act is found from the data.
     ``spec`` the PSF model's choices (`PSFModelSettings`, default the 4Pi form's: `FourPiBeadSettings.psf`,
@@ -149,8 +150,9 @@ def learn(beads: FourPiBeads, NA: float, wavelength_nm: float, n_imm: float, pix
     fix a shift, or an affine map that holds only near them.  From two beads at 16 and 66 px in x, both in
     the left 40 % of a 168 px channel, the learnt maps of interference001's channels 2 and 3 ran 4-11 px off at its
     right, against a registration of its four beads (docs/4pi.md §35): uiPSF refines the maps where the
-    beads tell it something and leaves them near their start elsewhere, so the start is what holds there."""
-    from uipsf.workflows.fourpi import learn_fourpi
+    beads tell it something and leaves them near their start elsewhere, so the start is what holds there.
+    ``run_on`` as `pupil.RunSettings.run_on`."""
+    from .remote import Learner
     spec = spec if spec is not None else FourPiBeadSettings().psf
     batch = beads.batch(read_noise_var)
     C, M = beads.data.shape[1], beads.data.shape[3]
@@ -167,9 +169,10 @@ def learn(beads: FourPiBeads, NA: float, wavelength_nm: float, n_imm: float, pix
         start = rough_start(batch, model)
         # held: the model's own, the maps given, not the centroids'; learnt: started from the registration's
         start["transforms"] = None if maps is not None else [np.asarray(m, float) for m in start_maps[1:]]
-    fit = learn_fourpi(model, batch, progress=progress, cancel=cancel, values=warm, start=start)
+    with Learner(run_on) as learn:
+        fit = learn("learn_fourpi", model, batch, progress=progress, cancel=cancel, values=warm, start=start)
     if fit is not None:                              # what `save` keeps, to start from it again (in situ)
-        fit.recipe = recipe
+        fit.recipe, fit.learnt_on = recipe, learn.record
     return fit
 
 
@@ -246,6 +249,8 @@ def save(fit, path, z_range_nm: float = 600.0, dz_nm: float = 25.0, roi_px: Opti
     if recipe is not None:
         # what `model_from_calibration` rebuilds the model from, to start from it again (in situ)
         extra = {"parameters": {"model": recipe_record(recipe), "shared": shared_record(fit.shared())}}
+        if getattr(fit, "learnt_on", None):
+            extra["parameters"]["learnt_on"] = dict(fit.learnt_on)
     cal = calibration(fit, z_range_nm=z_range_nm, dz_nm=dz_nm, roi_px=roi_px, **extra)
     if layout is not None:
         cal.layout = layout.to_dict()

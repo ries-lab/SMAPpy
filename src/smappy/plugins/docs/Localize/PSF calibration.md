@@ -77,6 +77,13 @@ in the window.  Another mode is refused, with the modes the method has.  *4Pi* h
 scans, and *insitu* from a 4Pi movie, which reads the *4Pi in situ* part: the
 bead model to start from and the movie's fit with it.
 
+### run.run_on
+
+A pupil model is learnt on a [training host](plugin:Panels/Training hosts)
+where this names one.  The files are read and the calibration is saved on this
+computer either way.  A host that is not in Preferences is refused before any
+work.
+
 ### region
 
 The window's *fit region*, drawn on its *Stacks* page.  Without the window

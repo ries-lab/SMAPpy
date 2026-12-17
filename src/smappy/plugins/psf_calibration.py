@@ -185,7 +185,8 @@ class PSFCalibration(Plugin):
             "in_situ_detection": insitu, "molecules": molecules, "elliptical": reads.get("elliptical", False),
             "fourpi": fourpi, "fourpi_insitu": fourpi_insitu,
             "beads": not insitu and not fourpi and not molecules and not fourpi_insitu,
-            "run.start_from": reads["start from"], "beads.channels": dual, "beads.registration": dual,
+            "run.start_from": reads["start from"], "run.run_on": getattr(method, "remote", False),
+            "beads.channels": dual, "beads.registration": dual,
             "molecules.channels": dual, "molecules.registration": dual})
 
     def run(self, ctx: Context, settings: PSFCalibrationSettings) -> Result:

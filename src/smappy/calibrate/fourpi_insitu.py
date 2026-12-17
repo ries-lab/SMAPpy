@@ -349,13 +349,17 @@ def learnt(settings: FourPiInSituSettings, shared) -> dict:
 
 
 def run_insitu(paths, settings: FourPiInSituSettings, camera, save_to=None, progress=None, cancel=None,
-               device=None, molecules: InSituMolecules | None = None, layout=None) -> FourPiInSituRun:
+               device=None, molecules: InSituMolecules | None = None, layout=None,
+               run_on: str = "here") -> FourPiInSituRun:
     """In situ from the movie ``paths`` (module docstring; docs/4pi.md §27): the molecules (``molecules``, a
     detection's, or chosen and cut here), *held out* of them kept aside, the rest learnt from, both models
-    judged on those held out, and the model saved to ``save_to`` (None: not saved)."""
+    judged on those held out, and the model saved to ``save_to`` (None: not saved).  ``run_on`` as
+    `pupil.RunSettings.run_on`: the learning and the judging, not the fit of the movie."""
     import torch
 
     from uipsf.workflows import fourpi_insitu as fi
+
+    from .remote import Learner
     tell = progress or (lambda entry: None)
     cal, bead_model, bead_shared = bead_model_of(settings.bead_model, device)
     if molecules is None:
@@ -371,20 +375,22 @@ def run_insitu(paths, settings: FourPiInSituSettings, camera, save_to=None, prog
         return fi.subset(batch, index), {k: v[index] for k, v in start.items()}
 
     sub, sub_start = part(learn)
-    fit = fi.learn_insitu(bead_model, bead_shared, sub, sub_start, cal.period_nm,
-                          settings=fi.InSituSettings(rounds=settings.rounds,
-                                                     cavity_sigma_rad=settings.cavity_sigma_rad or None,
-                                                     **learnt(settings, bead_shared)),
-                          progress=tell, cancel=cancel)
     heldout, held_z = {}, {}
-    if len(held) and fit.result is not None and fit.result.stop_reason != "cancelled":
-        tell({"message": f"judging both models on {len(held)} held-out molecules", "fraction": 0.95})
-        hb, hs = part(held)
-        model = fi.molecule_model(bead_model, tuple(batch.data.shape[-2:]))
-        for name, shared in (("bead", bead_shared), ("in situ", fit.shared)):
-            found = fi.localise(model, shared, hb, hs, cal.period_nm)
-            heldout[name] = float(found["objective"].sum())
-            held_z[name] = found["xyz"][:, 2]
+    with Learner(run_on) as learn:
+        fit = learn("learn_insitu", bead_model, bead_shared, sub, sub_start, cal.period_nm,
+                    settings=fi.InSituSettings(rounds=settings.rounds,
+                                               cavity_sigma_rad=settings.cavity_sigma_rad or None,
+                                               **learnt(settings, bead_shared)),
+                    progress=tell, cancel=cancel)
+        if len(held) and fit.result is not None and fit.result.stop_reason != "cancelled":
+            tell({"message": f"judging both models on {len(held)} held-out molecules", "fraction": 0.95})
+            hb, hs = part(held)
+            model = fi.molecule_model(bead_model, tuple(batch.data.shape[-2:]))
+            for name, shared in (("bead", bead_shared), ("in situ", fit.shared)):
+                found = learn("localise", model, shared, hb, hs, cal.period_nm)
+                heldout[name] = float(found["objective"].sum())
+                held_z[name] = found["xyz"][:, 2]
+    fit.learnt_on = learn.record
     out = FourPiInSituRun(fit, (bead_model, {k: torch.as_tensor(v) for k, v in bead_shared.items()}), cal,
                           molecules, held, heldout, layout, held_z=held_z)
     if save_to is not None and fit.result is not None and fit.result.stop_reason != "cancelled":
@@ -439,6 +445,8 @@ def save(result: FourPiInSituRun, path) -> object:
     z = z_range_of(bead_cal)
     params = {"bead_model": str(bead_cal.source), "heldout_nats": result.heldout,
               "shared": shared_record(result.fit.shared)}
+    if getattr(result.fit, "learnt_on", None):
+        params["learnt_on"] = dict(result.fit.learnt_on)
     recipe = getattr(result.bead[0], "recipe", None)
     if recipe is not None:
         params["model"] = recipe_record(recipe)

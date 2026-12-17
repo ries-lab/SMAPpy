@@ -1,6 +1,6 @@
 # A PSF calibration learnt on a training host
 
-Design, 2026-12-17, to be agreed before building.  *Train DECODE* and the DECODE fitter can use a
+Design, 2026-12-17, agreed and built (`calibrate/remote.py`, `calibrate/wire.py`).  *Train DECODE* and the DECODE fitter can use a
 workstation of Preferences > Training hosts; the PSF calibration cannot, and it is slow on a laptop: a
 pupil from about 1000 molecules took 70-110 min on the Mac and about 1 min on the H100.
 
@@ -12,11 +12,14 @@ A *run on* choice in the *run* section of the window and the plugin (`RunSetting
 
 | method | run on |
 |---|---|
-| pupil model, one channel and dual; *Uncertainty from halves* | offered |
+| pupil model, one channel and dual | offered |
 | pupil model (in situ) | offered |
 | molecules on the coverslip, one channel and dual | offered |
 | 4Pi: pupil model, in situ | offered |
 | bead average (4Pi too), elliptical Gaussian | not shown: seconds, no torch |
+
+*Uncertainty from halves* is no method but a button on a finished pupil model, in one channel and dual
+(4Pi has none); it runs where *run on* says too.
 
 PyTorch is still needed on this computer: the spline is drawn and the pages are made here.
 
@@ -31,7 +34,7 @@ with everything resolved:
 * `learn_molecule_stack` (molecules on the coverslip)
 * `learn_fourpi`; `learn_insitu` and `localise` of 4Pi in situ
 
-`calibrate/remote.py` runs one of these by name, here or on a host.  The worker accepts only the names on
+`calibrate/remote.py`'s `Learner` runs one of these by name, here or on a host.  The worker accepts only the names on
 this list.  The solver and the choice of modes are not touched.
 
 ## What travels
@@ -64,11 +67,12 @@ worker lowers its priority and plans its memory on the host's GPU.
 | another version | refused before the data are sent, naming both, unless the host's *another version* tick is on; then it runs, with a warning kept with the calibration |
 
 The version is the SMAPpy version and a checksum of `src/uipsf`: two development copies of one version can
-differ, and the numbers with them.
+differ, and the numbers with them.  The checksum covers the few modules of `smappy.calibrate` whose classes
+travel as well.
 
-**The choice to agree: held open, or a job left running.**  A training is a job folder because it takes
-hours.  A calibration on a GPU takes minutes, so I propose the open connection: simpler, no list of jobs,
-nothing left on the host.  The cost is that closing the laptop during a run loses it.
+**Held open, not a job left running** (agreed, 2026-12-17).  A training is a job folder because it takes
+hours.  A calibration on a GPU takes minutes: no list of jobs, nothing left on the host.  The cost is that
+closing the laptop during a run loses it.
 
 ## Tests
 

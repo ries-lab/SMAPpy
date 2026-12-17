@@ -368,11 +368,7 @@ def run_insitu(paths, optics, model, insitu: InSituModelSettings, detection: InS
     import torch
 
     from uipsf.workflows import insitu_model
-    from uipsf.workflows.insitu_rounds import (
-        RoundSettings,
-        calibrate_insitu,
-        focus_from_data,
-    )
+    from uipsf.workflows.insitu_rounds import RoundSettings
 
     from .pupil import RunSettings, SplineSettings, default_save_path, save
     detection = detection or InSituSettings()
@@ -462,14 +458,19 @@ def run_insitu(paths, optics, model, insitu: InSituModelSettings, detection: InS
     learnt = make(guess)
     start, previous = start_shared(learnt, run.start_from, astigmatism or 0.0, o.wavelength_nm, kept)
     result_focus = None
-    if insitu.focus_nm is None:
-        tell({"message": "estimating the focus from the molecules on the coverslip"})
-        result_focus, _ = focus_from_data(learnt, rois, start, rois.batch()[1], guess)
-        learnt = make(result_focus)
-    start = dict(start, **{"geometry.focus": torch.tensor(learnt.geometry.focus_nm)})
-    learned = calibrate_insitu(learnt, rois, start, rois.batch()[1],
-                               RoundSettings(max_rounds=insitu.max_rounds, coverslip=edge, twin_test=not every),
-                               selection=detection, progress=progress, cancel=cancel)
+    from .remote import Learner, trimmed
+    noise = rois.batch(ids=rois.ids("used")[:1])[1]
+    with Learner(run.run_on) as learn:
+        if insitu.focus_nm is None:
+            tell({"message": "estimating the focus from the molecules on the coverslip"})
+            result_focus, _ = learn("focus_from_data", learnt, rois if learn.host is None else
+                                    trimmed(rois, ("used",)), start, noise, guess)
+            learnt = make(result_focus)
+        start = dict(start, **{"geometry.focus": torch.tensor(learnt.geometry.focus_nm)})
+        learned = learn("calibrate_insitu", learnt, rois if learn.host is None else trimmed(rois), start, noise,
+                        RoundSettings(max_rounds=insitu.max_rounds, coverslip=edge, twin_test=not every),
+                        selection=detection, progress=progress, cancel=cancel)
+    learned.final.calibration.learnt_on = learn.record
     result = InSituRunResult(rois, learned, learned.model or learnt, previous, result_focus)
     if source and every:
         messages.insert(0, f"held from {source}: every aberration; learnt: the focus and the blur")
@@ -564,6 +565,8 @@ def calibration_of(result: InSituRunResult, spline=None, insitu: InSituModelSett
         result.calibration = insitu_spline(model, cal.shared(), (low, high), dz,
                                            int(result.rois.units.regions.shape[-1]), insitu.spline_z,
                                            camera=result.rois.camera, extent=field_extent(cal))
+        if getattr(cal, "learnt_on", None):
+            result.calibration.parameters["learnt_on"] = dict(cal.learnt_on)
         from uipsf.diagnostics import coverslip_tilt
         tilt = coverslip_tilt(cal)                        # with its CRLB, as a bead model's record keeps it
         if tilt is not None:

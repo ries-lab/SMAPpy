@@ -4,11 +4,13 @@
     smappy-decode stop FOLDER
     smappy-decode status FOLDER
     smappy-decode serve
+    smappy-decode learn-psf
 
 ``train`` runs in the foreground and can be stopped with ``stop`` from another shell (or over
 ssh), Ctrl-C or SIGTERM; run again, it resumes from the last epoch.  ``status`` reads only the
 folder's files, so it needs neither torch nor the training's machine.  ``serve`` localizes for a
 SMAPpy on another computer, over stdin and stdout (`serve`): its DECODE fitter starts it over ssh.
+``learn-psf`` learns a PSF model likewise, for its PSF calibration (`smappy.calibrate.remote`).
 """
 from __future__ import annotations
 
@@ -66,6 +68,8 @@ def main(argv=None) -> int:
                        ("status", "where the job in FOLDER stands")):
         sub.add_parser(name, help=text).add_argument("folder", type=Path)
     sub.add_parser("serve", help="localize frames sent on stdin with a model sent first (SMAPpy's DECODE fitter)")
+    sub.add_parser("learn-psf", help="learn a PSF model for a SMAPpy on another computer, over stdin and stdout "
+                                     "(its PSF calibration's run on)")
     e = sub.add_parser("export-original", help="a model the original DECODE trained, as a model file for "
                                                "SMAPpy's DECODE fitter")
     e.add_argument("param", type=Path, help="its param_run.yaml")
@@ -91,6 +95,9 @@ def main(argv=None) -> int:
         from .plex.fitter import export
         print(export(a.run, a.trafo, a.out))
         return 0
+    if a.command == "learn-psf":            # smappy's and uipsf's own; here because a host's command is this one
+        from smappy.calibrate.remote import serve
+        return serve()
     if a.command == "serve":
         from .serve import serve
         return serve()

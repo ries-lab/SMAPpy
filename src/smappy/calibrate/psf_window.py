@@ -34,7 +34,7 @@ from dataclasses import fields, replace
 from pathlib import Path
 from typing import List, Optional
 
-from PySide6.QtCore import QObject, Qt, QThread, Signal
+from PySide6.QtCore import QEvent, QObject, Qt, QThread, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QLabel,
                                QListWidget, QMainWindow, QMessageBox, QProgressBar, QPushButton, QScrollArea,
@@ -75,6 +75,14 @@ def torch_slow():
         return None
     return (f"{reason}.  Install PyTorch replaces it with the build for the card; or, in a terminal:\n"
             f"{shell_line(torch_install.command(replace=True))}")
+
+
+def _learnt_with(inputs):
+    """A method's inputs without where they are learnt: *run on* moves no number, so a run from the last fit
+    can go to a host, or come back."""
+    if not inputs or "run" not in inputs:
+        return inputs
+    return {**inputs, "run": replace(inputs["run"], run_on="here")}
 
 
 def learning_device() -> str:
@@ -317,9 +325,10 @@ class PSFCalibrationWindow(QMainWindow):
         # one RunSettings, two forms: *start from* is a choice of the model, *save model* of the run
         self.run_form = SettingsForm(RunSettings)
         self.run_form.set_shown({"start_from": False})
+        self.run_form.field_changed.connect(lambda *_: self._run_changed())
         layout.addWidget(self.run_form)
         self.start_form = SettingsForm(RunSettings)
-        self.start_form.set_shown({"save_model": False})
+        self.start_form.set_shown({"save_model": False, "run_on": False})
         # the microscope control (`gui.microscope_form`): the first stack's microscope in one
         # line, its values a button away, locked until unlocked
         from ..gui.microscope_form import MicroscopeForm
@@ -501,6 +510,9 @@ class PSFCalibrationWindow(QMainWindow):
         files = getattr(self.method, "files", "")
         self.stack_browser.set_movie(files in ("movies", "z sweeps"), sweeps=files == "z sweeps")
         self.start_form.setVisible(reads["start from"])
+        # where it is learnt, of the methods uipsf learns; the hosts read again, as Preferences has them now
+        self.run_form.refresh()
+        self.run_form.set_shown({"start_from": False, "run_on": getattr(self.method, "remote", False)})
         wanted = DualColorSettings if self.is_dual else CalibrationSettings
         shared = {f.name for f in fields(CalibrationSettings)}
         for cls, form in self.detection_forms.items():
@@ -1265,15 +1277,31 @@ class PSFCalibrationWindow(QMainWindow):
         for form in self.detection_forms.values():
             form.set_hints({"dz_nm": text})
 
+    def _run_changed(self) -> None:
+        """*run on* changes what the detection's line says of the time, and nothing of what was found."""
+        if getattr(self, "detected", None) is not None and self.run_result is None:
+            self._show_detected_text()
+
+    def changeEvent(self, event) -> None:
+        """Back from Preferences, where a training host may have been added: *run on*'s list read again."""
+        if event.type() == QEvent.ActivationChange and self.isActiveWindow() and hasattr(self, "run_form"):
+            self.run_form.refresh()
+        super().changeEvent(event)
+
     def _show_detected_text(self) -> None:
         """The detection's line, with the time calibrating the beads as marked takes where the method knows
         it (`detected_text`): excluding beads shortens it."""
         text_of = getattr(self.method, "detected_text", None)
         text = text_of(self.detected, self.marks) if text_of else self.detected.text
         if self.method.key in ("pupil", "insitu", "molecules") or getattr(self.method, "needs_torch", False):
+            from .remote import HERE
+            run_on = self.run_form.value().run_on if getattr(self.method, "remote", False) else HERE
             if self._device is None:
                 self._device = learning_device()
-            if self._device:
+            if run_on != HERE:
+                # the time was measured here: a host's GPU is another, usually many times faster
+                text += f"; that is the time on this computer, but it is learnt on {run_on}"
+            elif self._device:
                 text += f"; learnt {self._device}"
         self.found_label.setText(text)
 
@@ -1315,7 +1343,7 @@ class PSFCalibrationWindow(QMainWindow):
         marks = dict(self.marks) if detected is not None else {}
         last = self.run_result
         again = (last is not None and detected is not None and last.dual == dual
-                 and last.extra.get("inputs") == inputs)
+                 and _learnt_with(last.extra.get("inputs")) == _learnt_with(inputs))
         self.status_bar.showMessage("calibrating again from the last fit, with your marks..." if again else
                                     "calibrating..." if detected else "detecting beads...")
 
@@ -1809,7 +1837,8 @@ class PSFCalibrationWindow(QMainWindow):
         """The forms set to a kept run's settings (`saved_run.settings_of`), each part only where it was
         kept: the rest keep what they hold."""
         if "run" in settings:
-            self.run_form.set(settings["run"])
+            # where to learn is this computer's matter now, not the kept run's: its host may not be one here
+            self.run_form.set(replace(settings["run"], run_on=self.run_form.value().run_on))
             self.start_form.set(settings["run"])
         if "optics" in settings:
             self.optics_form.set(settings["optics"])

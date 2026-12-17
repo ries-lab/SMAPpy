@@ -176,6 +176,23 @@ def memory_text(plan, dual: bool = False) -> str:
     return f", at most {held:.1f} GB{free}, {plan.chunk} {what if plan.chunk != 1 else what[:-1]} at a time"
 
 
+def learnt_there(run: "Run", record: Optional[dict]) -> "Run":
+    """``run`` with what learning it on a training host left to say (`remote.Learner.record`): where, in its
+    summary (``extra["learnt_on"]``, `learnt_text`), and a host of another version in its warning."""
+    if record:
+        run.extra["learnt_on"] = record
+        warnings = [w for w in (run.extra.get("warning"), record.get("warning")) if w]
+        if warnings:
+            run.extra["warning"] = "; ".join(warnings)
+    return run
+
+
+def learnt_text(run: "Run") -> str:
+    from .remote import said
+    text = said(run.extra.get("learnt_on"))
+    return f"; {text}" if text else ""
+
+
 def spill_text(spilled: int) -> str:
     """What a run that went beyond the graphics card's memory says after it (`uipsf.memory.cuda_spill`)."""
     if not spilled:
@@ -512,6 +529,7 @@ def focal_text(spline) -> str:
 
 class PupilModel:
     key, label = "pupil", "pupil model (uiPSF)"
+    remote = True                  # learnt by uipsf: *run on* a training host (`calibrate.remote`)
     sections = {"start from": True, "microscope": True, "model": True, "spline": True, "averaging": False}
     columns = ("bead", "stack", "x, y (px)", "brightness", "state", "reason", "deviance", "photons",
                "xy offset (px)")
@@ -541,7 +559,8 @@ class PupilModel:
         are in the model file."""
         from .pupil import half_split_uncertainty
         optics = run.extra.get("inputs", inputs)["optics"]
-        halves = half_split_uncertainty(run.result, optics, splits, progress=progress, cancel=cancel)
+        halves = half_split_uncertainty(run.result, optics, splits, progress=progress, cancel=cancel,
+                                        run_on=inputs["run"].run_on)
         if halves is not None and run.saved is not None:
             self.save_as(run, run.saved)
         return halves
@@ -585,12 +604,14 @@ class PupilModel:
                                decisions=dict(marks or {}) if detected is not None or previous is not None
                                else marks or None,
                                progress=progress, cancel=cancel, rois=None if detected is None else detected.found)
-        run = Run(done, dual, done.saved, extra={"spilled": cuda_spill()})
+        record = done.cal.learnt_on
+        run = Run(done, dual, done.saved,
+                  extra={"spilled": record.get("spilled", 0) if record else cuda_spill()})
         from .pupil import bead_size_warning
         warning = bead_size_warning(inputs["model"])
         if warning:
             run.extra["warning"] = warning
-        return run
+        return learnt_there(run, record)
 
     def finish(self, run: Run, progress=None) -> Run:
         """The fit quality (Spline 3D on every bead) and the model against the data, kept with the run;
@@ -694,7 +715,7 @@ class PupilModel:
         numbers = model_text(cal)
         spill = spill_text(run.extra.get("spilled", 0))
         return (f"{len(cal.beads.used)} of {len(cal.beads.rows)} beads used" + (f"; {numbers}" if numbers else "")
-                + _field_text(cal, getattr(run.result, "calibration", None)) + (f"; {spill}" if spill else "")
+                + _field_text(cal, getattr(run.result, "calibration", None)) + (f"; {spill}" if spill else "") + learnt_text(run)
                 + focal_text(getattr(run.result, "calibration", None) or run.extra.get("crlb spline")))
 
 
@@ -708,6 +729,7 @@ class InSitu:
     # its own label: its spline means something else than the others' -- valid at the imaging focus, z the
     # height in the sample
     key, label = "insitu", "pupil model (in situ)"
+    remote = True                  # learnt by uipsf: *run on* a training host (`calibrate.remote`)
     sections = {"start from": True, "microscope": True, "model": True, "spline": True, "averaging": False,
                 "in situ": True}
     columns = ("state", "units", "molecules")
@@ -743,7 +765,7 @@ class InSitu:
         warnings = [m.removeprefix("warning: ") for m in done.messages if m.startswith("warning: ")]
         if warnings:
             run.extra["warning"] = "; ".join(warnings)
-        return run
+        return learnt_there(run, done.cal.learnt_on)
 
     def finish(self, run: Run, progress=None) -> Run:
         """The model against the data per height, kept with the run; nothing after a stopped run."""
@@ -807,7 +829,8 @@ class InSitu:
         twin = result.run.final.twin
         from uipsf.diagnostics.figures import model_text
         numbers = model_text(result.cal)            # σ and the tilt, where learnt
-        text = (f"{len(result.cal.beads.used)} frames used, {len(result.run.rounds)} rounds, focus {focus:.0f} nm"
+        text = (f"{len(result.cal.beads.used)} frames used, {len(result.run.rounds)} rounds{learnt_text(run)}, "
+                f"focus {focus:.0f} nm"
                 + (f", {numbers}" if numbers else "") + ("" if twin is None else f", twin test: {twin.verdict}"))
         return (text + "".join(f"; {w}" for w in result.messages)
                 + _field_text(result.cal, getattr(result, "calibration", None)))
@@ -1103,7 +1126,8 @@ class _FourPi:
         warnings = [period_mismatch(self._calibration(run).period_nm, beads_period_nm(run.result["found"]["beads"]),
                                     run.result.get("wavelength_nm")),
                     run.result.get("coverage"),           # the learning beads' span (`coverage_warning`)
-                    run.result["found"].get("channels")]  # the entry's channels against the record's
+                    run.result["found"].get("channels"),  # the entry's channels against the record's
+                    (getattr(run.result["fit"], "learnt_on", None) or {}).get("warning")]
         run.extra["warning"] = "  ".join(w for w in warnings if w) or None
         return run.extra["warning"]
 
@@ -1228,8 +1252,8 @@ class _FourPi:
         cal = run.result.get("calibration")
         n = len(run.result["found"]["beads"].records) - len(run.result["excluded"])
         if cal is None:
-            return f"{n} beads learnt"
-        text = f"{n} beads learnt; fringe period {cal.period_nm:.1f} nm"
+            return f"{n} beads learnt{learnt_text(run)}"
+        text = f"{n} beads learnt{learnt_text(run)}; fringe period {cal.period_nm:.1f} nm"
         coherence = cal.parameters.get("coherence")
         if coherence is not None:
             text += "; coherence " + ", ".join(f"{c:.2f}" for c in coherence)
@@ -1241,6 +1265,7 @@ class FourPiPupil(_FourPi):
     rendered at three phases and saved as I, A and B with the period it shows."""
     key, label = "fourpi_pupil", "pupil model (uiPSF), 4Pi"
     START_SECONDS, SECONDS_PER_FRAME = 15.0, 0.03
+    remote = True                  # learnt by uipsf: *run on* a training host (`calibrate.remote`)
     sections = {"start from": False, "microscope": True, "model": False, "spline": False, "averaging": False,
                 "4Pi": True}
     needs_torch = True
@@ -1278,11 +1303,12 @@ class FourPiPupil(_FourPi):
                     maps=None if from_scans else found["layout"].maps,
                     # from the scans, learnt -- started from their registration where it is a map, not a
                     # shift: it saw every bead, the learning only those kept (docs/4pi.md §35)
-                    start_maps=found["layout"].maps if started else None)
+                    start_maps=found["layout"].maps if started else None, run_on=inputs["run"].run_on)
         run = Run({"fit": fit, "found": found, "excluded": excluded, "settings": settings,
                    "wavelength_nm": optics["wavelengths"][0],
                    "coverage": coverage_warning(used, found["layout"], registration, started) if from_scans
                    else None}, False)
+        learnt_there(run, getattr(fit, "learnt_on", None))
         if inputs["run"].save_model:
             path = previous.saved if previous is not None and previous.saved is not None else \
                 default_save_path(paths, False).with_name(default_save_path(paths, False).stem + "_4pi.h5")
@@ -1336,6 +1362,7 @@ class MoleculeStack:
     molecules' height).  Thousands of molecules are chosen by rules, so the table counts them by state, as
     in situ's does."""
     key, label = "molecules", "pupil model (uiPSF)"
+    remote = True                  # learnt by uipsf: *run on* a training host (`calibrate.remote`)
     sections = {"start from": True, "microscope": True, "model": True, "spline": True, "averaging": False,
                 "molecules": True}
     columns = ("state", "units", "molecules")
@@ -1375,7 +1402,7 @@ class MoleculeStack:
         warnings = [m.removeprefix("warning: ") for m in done.messages if m.startswith("warning: ")]
         if warnings:
             run.extra["warning"] = "; ".join(warnings)
-        return run
+        return learnt_there(run, done.cal.learnt_on)
 
     def finish(self, run: Run, progress=None) -> Run:
         """The model against the data per defocus, kept with the run; nothing after a stopped run."""
@@ -1445,7 +1472,7 @@ class MoleculeStack:
             return "stopped, nothing saved"
         from uipsf.diagnostics.figures import model_text
         numbers = model_text(result.cal)
-        text = (f"{len(result.cal.beads.used)} molecules used, {len(result.run.rounds)} rounds"
+        text = (f"{len(result.cal.beads.used)} molecules used, {len(result.run.rounds)} rounds{learnt_text(run)}"
                 + (f", {numbers}" if numbers else ""))
         text += "".join(f"; {m}" for m in result.messages if not m.startswith("warning: "))
         # with *field dependence*, as the beads' (`PupilModel.summary`)
@@ -1547,6 +1574,7 @@ class FourPiInSitu(_FourPi):
     out and judges the learnt model against the bead model: the summary says by how much it explains them
     better, the evidence that in situ helped on these data."""
     key, label = "fourpi_insitu", "pupil model (in situ), 4Pi"
+    remote = True                  # learnt by uipsf: *run on* a training host (`calibrate.remote`)
     sections = {"start from": False, "microscope": False, "model": False, "spline": False, "averaging": False,
                 "4Pi in situ": True}
     columns = ("state", "molecules")
@@ -1593,13 +1621,14 @@ class FourPiInSitu(_FourPi):
                 base = default_save_path(paths, False)
                 save_to = base.with_name(base.stem + "_insitu_4pi.h5")
         done = run_insitu(paths, settings, inputs.get("camera"), save_to=save_to, progress=progress, cancel=cancel,
-                          molecules=found["molecules"] if found else None, layout=found["layout"] if found else None)
+                          molecules=found["molecules"] if found else None, layout=found["layout"] if found else None,
+                          run_on=inputs["run"].run_on)
         run = Run({"insitu": done, "settings": settings, "calibration": done.calibration}, False, done.saved)
         from .fourpi_insitu import warnings_of
         warnings = warnings_of(done)
         if warnings:
             run.extra["warning"] = "; ".join(warnings)
-        return run
+        return learnt_there(run, done.fit.learnt_on)
 
     def finish(self, run: Run, progress=None) -> Run:
         return run
@@ -1670,7 +1699,7 @@ class FourPiInSitu(_FourPi):
         if done.fit.result is None or done.fit.result.stop_reason == "cancelled":
             return "stopped, nothing saved"
         coherence = ", ".join(f"{float(c):.2f}" for c in done.fit.shared["fourpi.coherence"])
-        text = f"{len(done.fit.kept)} molecules learnt; coherence {coherence}"
+        text = f"{len(done.fit.kept)} molecules learnt{learnt_text(run)}; coherence {coherence}"
         if done.calibration is not None:
             text += f"; fringe period {done.calibration.period_nm:.1f} nm"
         gain = done.gain_nats

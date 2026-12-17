@@ -1,6 +1,6 @@
 ---
 title: Training hosts
-summary: The workstations DECODE trains and localizes on, reached over ssh -- and, step by step, how to connect one when you have never used ssh, or how to let an AI assistant do it with you.
+summary: The workstations DECODE trains and localizes on and the PSF calibration learns on, reached over ssh -- and, step by step, how to connect one when you have never used ssh, or how to let an AI assistant do it with you.
 widget: smappy.gui.preferences.HostsPage
 covers: [smappy.training.jobs.Host, smappy.training.remote.check, smappy.training.remote.ssh]
 ---
@@ -13,8 +13,10 @@ GPU, a **training host** -- a workstation or server with an NVIDIA GPU,
 usually in a server room -- can do the work.  SMAPpy then sends it a
 small folder, starts the training there, and copies the progress and
 the finished model back.  The [DECODE fitter](plugin:Localize/DECODE)
-can run its network there too (*run on*).  Your movies stay on your
-computer.
+can run its network there too (*run on*), and so can the
+[PSF calibration](plugin:Panels/PSF calibration) learn its model there: a
+pupil learnt from a thousand molecules takes an hour or more on a laptop and
+a few minutes there.  Your movies stay on your computer.
 
 SMAPpy talks to the workstation with **ssh**, the standard program for
 logging in to another computer; it is part of macOS, Linux and Windows 10
@@ -178,6 +180,9 @@ it, type it in the terminal yourself; an assistant does not need it.
 - A training refuses a job **prepared by another SMAPpy version**: install
   the same version there (step 3), or tick *train jobs another SMAPpy
   version prepared*.
+- A PSF calibration says the workstation's **SMAPpy cannot learn a PSF yet**,
+  or has **another copy** of SMAPpy: update it there (step 3).  Nothing has
+  been sent.
 
 ## Controls
 
@@ -185,8 +190,8 @@ it, type it in the terminal yourself; an assistant does not need it.
 This page.
 
 ### name
-What the training window and the DECODE fitter call the workstation, in
-*run on*.
+What the training window, the DECODE fitter and the PSF calibration call the
+workstation, in *run on*.
 
 ### ssh
 What `ssh` is given to reach it: `user@address`, or a short name from your
@@ -202,7 +207,9 @@ with `-m decode_smlm.cli` (a conda environment's, say).
 ### train jobs another SMAPpy version prepared
 A job records the SMAPpy version that prepared it, and a training refuses
 one of another version unless this is ticked: for a workstation whose
-SMAPpy is behind or ahead of this computer's.
+SMAPpy is behind or ahead of this computer's.  A PSF calibration compares the
+code itself, not only the version number, and is refused likewise unless this
+is ticked; it then says in its result that the other version learnt it.
 
 ### Add
 A new workstation, to fill in.

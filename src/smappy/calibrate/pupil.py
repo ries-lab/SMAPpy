@@ -538,6 +538,8 @@ def _record(learned, dz_nm, z_range_nm, roi_size, upsample) -> dict:
     tilt = coverslip_tilt(learned)
     extra = {} if tilt is None else {"coverslip_tilt_deg": [[float(v), float(e)] for v, e in zip(*tilt, strict=True)]}
     extra.update(learnt_index(learned))
+    if getattr(learned, "learnt_on", None):
+        extra["learnt_on"] = dict(learned.learnt_on)
     return {"method": "uipsf2_pupil", "zernikes": _zernikes(learned), "options": options or {}, **extra,
             "sampling": {"dz_nm": float(dz_nm), "z_range_nm": float(z_range_nm), "roi_size": int(roi_size),
                          "upsample": _upsample(learned, upsample)},
@@ -940,6 +942,16 @@ class RunSettings:
                                  ".uipsf.h5): the start, and the reference the Zernikes are drawn against")
     save_model: bool = param(True, label="save model",
                              help="save the calibration and its model beside the stacks; off: figures only")
+    # the learning alone goes there (`calibrate.remote`): the files are read, and the calibration drawn and
+    # saved, here
+    run_on: str = param("here", label="run on", choices=lambda: _where_choices(),
+                        help="this computer, or a training host (Preferences > Training hosts): the beads or "
+                             "molecules found here are sent there and the model is learnt on its GPU")
+
+
+def _where_choices():
+    from .remote import where_choices
+    return where_choices()
 
 
 def load_start(path):
@@ -1108,7 +1120,7 @@ def run_calibration(paths, dual: bool, optics: OpticsSettings, model: BeadSettin
     as the window marks them, and {} none.  ``camera`` defaults to the first acquisition's, as a fit
     would resolve it.  ``save_to`` defaults to the bead calibration's name beside the stacks.  ``rois``,
     the beads found already (the window's *Detect beads*), skips finding them again."""
-    from uipsf.workflows import calibrate_beads
+    from .remote import Learner
     spline = spline or SplineSettings()
     run = run or RunSettings()
     if previous is not None:
@@ -1125,10 +1137,12 @@ def run_calibration(paths, dual: bool, optics: OpticsSettings, model: BeadSettin
     channels = 2 if dual else 1
     found = optics.optics(rois.camera, channels, main_half(rois))
     model = hold_gamma(model, start, rois.camera, found[0].wavelength_nm)
-    cal = calibrate_beads(rois.batch, found, learns_tilt(model, found),
-                          transforms=[None, rois.transform] if dual else None, geometry=rois.geometry,
-                          start=start, noise=rois.noise, decisions=decisions, warm_start=warm,
-                          progress=progress, cancel=cancel)
+    with Learner(run.run_on) as learn:
+        cal = learn("calibrate_beads", rois.batch, found, learns_tilt(model, found),
+                    transforms=[None, rois.transform] if dual else None, geometry=rois.geometry,
+                    start=start, noise=rois.noise, decisions=decisions, warm_start=warm,
+                    progress=progress, cancel=cancel)
+    cal.learnt_on = learn.record
     result = PupilRun(rois, cal, start, dual=dual)
     if run.save_model and cal.result.stop_reason != "cancelled":
         dz = spline.dz_nm or float(rois.batch.z_step_nm)
@@ -1148,17 +1162,19 @@ def run_calibration(paths, dual: bool, optics: OpticsSettings, model: BeadSettin
 
 
 def half_split_uncertainty(run: PupilRun, optics: OpticsSettings, splits: int = 3, seed: int = 0,
-                           progress=None, cancel=None):
+                           progress=None, cancel=None, run_on: str = "here"):
     """The window's *Uncertainty from halves*: ``run``'s calibration learnt again on halves of its used
     beads, ``splits`` complementary pairs, each from the run's own start -- the same ROIs, noise, transforms
     and settings (`uipsf.diagnostics.half_splits`, which says why).  ``optics`` are the settings the run was
-    made with.  None if cancelled; kept on the calibration (``cal.halves``), so a save writes it."""
-    from uipsf.diagnostics import half_splits
+    made with.  None if cancelled; kept on the calibration (``cal.halves``), so a save writes it.  ``run_on``
+    as `RunSettings.run_on`."""
+    from .remote import Learner
     rois, cal = run.rois, run.cal
-    halves = half_splits(rois.batch, optics.optics(rois.camera, 2 if run.dual else 1, main_half(rois)), cal.options,
-                         cal.beads.used, splits=splits, seed=seed,
-                         transforms=[None, rois.transform] if run.dual else None, geometry=rois.geometry,
-                         start=run.start, noise=rois.noise, progress=progress, cancel=cancel)
+    with Learner(run_on) as learn:
+        halves = learn("half_splits", rois.batch, optics.optics(rois.camera, 2 if run.dual else 1, main_half(rois)),
+                       cal.options, cal.beads.used, splits=splits, seed=seed,
+                       transforms=[None, rois.transform] if run.dual else None, geometry=rois.geometry,
+                       start=run.start, noise=rois.noise, progress=progress, cancel=cancel)
     if halves is not None:
         cal.halves = halves
     return halves
