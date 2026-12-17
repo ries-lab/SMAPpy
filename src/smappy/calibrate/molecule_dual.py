@@ -24,8 +24,9 @@ from __future__ import annotations
 import numpy as np
 
 from .insitu import Units, cut, gaussian
-from .molecule_stack import (DRAW_BIN_NM, MoleculeStackROIs, MoleculeStackSettings, _step_um, detect, draw,
-                             first_spots, illumination_radius, inside_circle, neighbours, read_file, width_curve)
+from .molecule_stack import (DRAW_BIN_NM, MoleculeStackROIs, MoleculeStackSettings, _step_um, circle_mask, detect,
+                             draw, first_spots, frame_contrast, illumination_radius, inside_circle, neighbours,
+                             read_file, width_curve)
 
 #: a secondary spot within this of where the map puts a main one (px) is the same molecule
 PAIR_PX = 2.0
@@ -121,16 +122,18 @@ def dual_molecule_rois(paths, settings: MoleculeStackSettings | None = None, cam
     px = pixel_size_nm(camera)
     roi = s.region(px)
     # the width curve of each half: its own focus, its own widths
-    spots, zs = [[], []], []
+    spots, contrast, zs = [[], []], [[], []], []
+    radius = [s.illumination_px or illumination_radius((h, w)) for _, _, w, h in rects]
     for k, path in enumerate(paths):
         tell({"message": f"the width curves: file {k + 1} of {len(paths)}", "fraction": 0.1 + 0.3 * k / len(paths)})
         f = read_file(path, camera, s)
         zs.append(f.z_um)
         for c, (x, y, w, h) in enumerate(rects):
-            spots[c].append(first_spots(f.frames[:, y:y + h, x:x + w]))
-    radius = [s.illumination_px or illumination_radius((h, w)) for _, _, w, h in rects]
+            half = f.frames[:, y:y + h, x:x + w]
+            spots[c].append(first_spots(half))
+            contrast[c].append(frame_contrast(half, circle_mask((h, w), radius[c])))
     curves = [width_curve(spots[c], zs, [inside_circle(p["x"], p["y"], (h, w), radius[c]) for p in spots[c]],
-                          s.psf_shape) for c, (_, _, w, h) in enumerate(rects)]
+                          contrast[c], s.psf_shape) for c, (_, _, w, h) in enumerate(rects)]
     parts, sweep_base, candidates, sources = [], 0, 0, []
     judged = None
     for k, path in enumerate(paths):

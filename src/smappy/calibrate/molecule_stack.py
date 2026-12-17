@@ -14,8 +14,8 @@ The steps, each a function:
    files' own metadata (`stage_z_um`: Micro-Manager's ``ZPositionUm``, or OME's ``PositionZ``), split into
    sweeps where z turns back or jumps (`split_sweeps`): sweeps up, down, or both alternately.
 2. **The width curve** (`first_spots`, `width_curve`): a difference of Gaussians and SMAPpy's elliptical
-   Gaussian on every frame, each file's focus where σx = σy (an astigmatic PSF) or where the spot is
-   smallest (a round one), and the median widths of the brighter half of each z step against defocus,
+   Gaussian on every frame, each file's focus where σx = σy (an astigmatic PSF) or where the frames have
+   the most contrast (a round one, `contrast_focus`), and the median widths of the brighter half of each z step against defocus,
    pooled over the files.  It says what a molecule should look like in each frame.
 3. **Detection** (`detect`): each frame filtered with the spot its defocus should show -- a zero-mean
    elliptical Gaussian of the curve's widths, so a flat background cancels -- and its local maxima above
@@ -335,30 +335,59 @@ def psf_shape_of(z_um, sx, sy, step_um) -> str:
     return "astigmatic" if float(np.ptp(e)) > 0.5 else "round"
 
 
-def focus_of(z_um, sx, sy, shape: str, step_um: float) -> float:
-    """The stage z (µm) of focus from one file's spots: where σx = σy (astigmatic), or where σx² + σy² is
-    smallest (round), each fitted near it on the spots' median widths per step."""
+def frame_contrast(frames: np.ndarray, inside: np.ndarray) -> np.ndarray:
+    """Each frame's contrast [T]: the variance of its difference of Gaussians (1 and 2 px, the size of a
+    focused spot) over the pixels ``inside`` [Y, X] the illumination."""
+    from scipy.ndimage import gaussian_filter
+    out = np.empty(len(frames))
+    for t, frame in enumerate(frames):
+        f = np.asarray(frame, np.float32)
+        out[t] = (gaussian_filter(f, 1.0) - gaussian_filter(f, 2.0))[inside].var()
+    return out
+
+
+def contrast_focus(z_um, contrast, step_um: float) -> float:
+    """The stage z (µm) where the frames' ``contrast``, its mean per z step over the sweeps and smoothed over
+    three, is highest, to a fraction of a step.
+
+    For a round PSF, whose widths have no crossing to find focus by.  A parabola through the spots' smallest
+    widths, as before, was drawn to the side where spherical aberration keeps a spot small as it fades: on
+    M5's 2D AF647 sweeps (2 November 2026) it lay 180 to 640 nm from the focus the model then found, and the
+    contrast 60 to 280 nm.  The peak of a spherically aberrated PSF is itself off its nominal focus; each
+    sweep's own focus is learnt with the model (`CoverslipStackGeometry`)."""
+    z, contrast = np.asarray(z_um, float), np.asarray(contrast, float)
+    bins = np.round((z - z.min()) / step_um).astype(int)
+    steps = np.unique(bins)
+    if len(steps) < 3:
+        raise ValueError("too few z steps to find the focus")
+    zs = np.array([z[bins == b].mean() for b in steps])
+    c = np.array([contrast[bins == b].mean() for b in steps])
+    c = np.convolve(np.pad(c, 1, mode="edge"), [0.25, 0.5, 0.25], "valid")
+    k = int(np.argmax(c))
+    if k in (0, len(c) - 1):
+        return float(zs[k])
+    a, b, d = c[k - 1:k + 2]
+    curved = a - 2 * b + d
+    return float(zs[k] + (0.0 if curved >= 0 else 0.5 * (a - d) / curved) * (zs[k + 1] - zs[k - 1]) / 2)
+
+
+def crossing_focus(z_um, sx, sy, step_um: float) -> float:
+    """The stage z (µm) of focus behind a cylindrical lens: where σx = σy, fitted near it on the spots'
+    median widths per step."""
     zs, rx, ry = _binned_widths(z_um, sx, sy, step_um)
     if len(zs) < 3:
         raise ValueError("too few spots to find the focus")
-    if shape == "astigmatic":
-        # only between the most elongated steps either way: beyond them the spots outgrow the 15-pixel fit,
-        # whose widths come back alike and cross again (simulated sweeps: a focus 2.5 µm off)
-        e = np.log(rx / ry)
-        lo, hi = sorted((int(np.argmin(e)), int(np.argmax(e))))
-        between = np.zeros(len(e), bool)
-        between[lo:hi + 1] = True
-        near = between & (np.abs(e) < 0.8)
-        if near.sum() < 2:
-            raise ValueError("the spots are never round: no focus where σx = σy")
-        a, b = np.polyfit(zs[near], e[near], 1)
-        return float(-b / a)
-    w = rx ** 2 + ry ** 2
-    near = w < 3 * w.min()
-    if near.sum() < 3:
-        return float(zs[np.argmin(w)])
-    c2, c1, _ = np.polyfit(zs[near], w[near], 2)
-    return float(-c1 / (2 * c2)) if c2 > 0 else float(zs[np.argmin(w)])
+    # only between the most elongated steps either way: beyond them the spots outgrow the 15-pixel fit,
+    # whose widths come back alike and cross again (simulated sweeps: a focus 2.5 µm off)
+    e = np.log(rx / ry)
+    lo, hi = sorted((int(np.argmin(e)), int(np.argmax(e))))
+    between = np.zeros(len(e), bool)
+    between[lo:hi + 1] = True
+    near = between & (np.abs(e) < 0.8)
+    if near.sum() < 2:
+        raise ValueError("the spots are never round: no focus where σx = σy")
+    a, b = np.polyfit(zs[near], e[near], 1)
+    return float(-b / a)
 
 
 @dataclass
@@ -373,9 +402,10 @@ class WidthCurve:
         return np.interp(d_nm, self.d_nm, self.sx), np.interp(d_nm, self.d_nm, self.sy)
 
 
-def width_curve(spots: list, z_um: list, inside: list, shape: str = "auto") -> WidthCurve:
+def width_curve(spots: list, z_um: list, inside: list, contrast: list, shape: str = "auto") -> WidthCurve:
     """Each file's focus and the pooled median widths (px) against defocus, from the brighter half of each
-    file's spots ``inside`` the illumination (module docstring, 2)."""
+    file's spots ``inside`` the illumination, and its frames' ``contrast`` (`frame_contrast`), which is where
+    a round PSF's focus comes from (module docstring, 2)."""
     step_um = _step_um(z_um)
     keep = []
     for s, z, ins in zip(spots, z_um, inside, strict=True):
@@ -385,8 +415,8 @@ def width_curve(spots: list, z_um: list, inside: list, shape: str = "auto") -> W
     if shape == "auto":
         shape = psf_shape_of(*(np.concatenate(v) for v in zip(*keep, strict=True)), step_um)
     focus, d_all, sx_all, sy_all = [], [], [], []
-    for z, sx, sy in keep:
-        f = focus_of(z, sx, sy, shape, step_um)
+    for (z, sx, sy), z_frame, c in zip(keep, z_um, contrast, strict=True):
+        f = crossing_focus(z, sx, sy, step_um) if shape == "astigmatic" else contrast_focus(z_frame, c, step_um)
         focus.append(f)
         d_all.append((z - f) * 1000)
         sx_all.append(sx)
@@ -439,6 +469,12 @@ def illumination_radius(shape) -> float:
 def inside_circle(x, y, shape, radius) -> np.ndarray:
     Y, X = shape
     return np.hypot(np.asarray(x) - (X - 1) / 2, np.asarray(y) - (Y - 1) / 2) <= radius
+
+
+def circle_mask(shape, radius) -> np.ndarray:
+    """The pixels [Y, X] inside the illuminated circle."""
+    y, x = np.indices(shape)
+    return inside_circle(x, y, shape, radius)
 
 
 # ------------------------------------------------------------------ 3: detection
@@ -662,17 +698,17 @@ def molecule_rois(paths, settings: MoleculeStackSettings | None = None, camera=N
     px = pixel_size_nm(camera)
     roi = s.region(px)
     tell = progress or (lambda entry: None)
-    spots, zs, shape = [], [], None
+    spots, zs, contrast, shape = [], [], [], None
     for k, path in enumerate(paths):
         tell({"message": f"the width curve: file {k + 1} of {len(paths)}", "fraction": 0.4 * k / len(paths)})
         f = read_file(path, camera, s)
         shape = f.frames.shape[1:]
+        radius = illumination_radius(shape) if s.illumination_px is None else s.illumination_px
         spots.append(first_spots(f.frames))
+        contrast.append(frame_contrast(f.frames, circle_mask(shape, radius)))
         zs.append(f.z_um)
-    radius = s.illumination_px
-    if radius is None:
-        radius = illumination_radius(shape)
-    curve = width_curve(spots, zs, [inside_circle(p["x"], p["y"], shape, radius) for p in spots], s.psf_shape)
+    curve = width_curve(spots, zs, [inside_circle(p["x"], p["y"], shape, radius) for p in spots], contrast,
+                        s.psf_shape)
     parts, sweep_base, candidates, sources = [], 0, 0, []
     for k, path in enumerate(paths):
         tell({"message": f"finding molecules: file {k + 1} of {len(paths)}",

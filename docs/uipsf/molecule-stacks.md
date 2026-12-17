@@ -52,6 +52,16 @@ bend over ±1 µm 12 nm rms for 18.  What did not help: significance 3 (2500 mor
 the rest failing the shape), fit regions of 25 or 31 px (wider widths of faint spots, fewer found), the
 template from the learnt model's widths, and following a molecule through a sweep (AB is on for 1.27 frames).
 
+## A round PSF's focus (17 December 2026)
+
+Without a cylindrical lens each file's focus was the vertex of a parabola through the spots' smallest widths.
+Spherical aberration keeps a spot small as it fades to one side, and on M5's 2D AF647 sweeps (Z40 0.41 rad)
+the parabola lay 180-640 nm from the focus the model then learnt, so the molecules were drawn from −0.8 to
++1.7 µm.  It is now where the frames have the most contrast (`contrast_focus`): 60-280 nm from the learnt
+focus, the molecules from −1.1 to +1.0 µm.  The pupil hardly moved (Z40 0.415 to 0.394, Z60 0.251 to 0.241):
+each sweep's focus is learnt.  An astigmatic PSF keeps its crossing σx = σy, which the contrast agrees with to
+about 50 nm per file.
+
 ## The geometry (`uipsf.model.CoverslipStackGeometry`)
 
 A detection in frame k of sweep s at chip position (u, v) µm from the field's centre is at defocus

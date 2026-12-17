@@ -3,7 +3,15 @@
 (`molecule_stack_run`)."""
 import numpy as np
 import pytest
-from smappy.calibrate.molecule_stack import MoleculeStackSettings, molecule_rois, read_file, split_sweeps
+from smappy.calibrate.molecule_stack import (
+    MoleculeStackSettings,
+    circle_mask,
+    contrast_focus,
+    frame_contrast,
+    molecule_rois,
+    read_file,
+    split_sweeps,
+)
 from smappy.calibrate.pupil import carries_model
 
 import uipsf
@@ -58,6 +66,39 @@ def test_the_molecules_are_found_at_each_files_focus_and_drawn_evenly_over_the_d
     batch, _ = rois.batch()
     assert tuple(batch.data.shape[1:]) == (1, 1, 25, 25) and batch.stack_id.max() == 3
     assert np.allclose(batch.z_nm[:, 0].numpy(), -rois.defocus_nm[used], atol=1e-3)
+
+
+@pytest.mark.parametrize("spherical_rad", [0.0, 0.8, -0.8])
+def test_a_round_psfs_focus_is_where_the_frames_have_the_most_contrast_not_mid_sweep(spherical_rad):
+    # a 2D PSF with strong spherical keeps its spot small as it fades to one side; the sweep here runs from
+    # 400 nm below the sharpest plane to 1600 nm above, with blinking molecules at random places
+    import torch
+
+    from uipsf.export import sample_psf
+    from uipsf_tests.molecule_sweeps import truth_model
+    model, shared = truth_model(OPTICS)
+    phase = torch.zeros_like(shared["pupil.phase"])
+    phase[list(model.psf.pupil.phase_modes).index(11)] = spherical_rad
+    shared = dict(shared, **{"pupil.phase": phase})
+    h = torch.tensor([10.0], dtype=torch.float64)
+
+    def spot(d):
+        return sample_psf(model, shared, torch.tensor([[0.0, 0.0, -d]], dtype=torch.float64), 25, h)[0].numpy()
+
+    fine = np.arange(-600, 601, 25.0)
+    sharpest = fine[np.argmax([spot(d).max() for d in fine])]
+    rng = np.random.default_rng(4)
+    z = np.tile(np.arange(-400, 1601, 50.0), 3)
+    frames = []
+    for zk in z:
+        image = np.full((96, 96), 20.0)
+        for x, y in rng.integers(16, 80, (5, 2)):
+            image[y - 12:y + 13, x - 12:x + 13] += rng.uniform(3000, 6000) * spot(zk + sharpest)
+        frames.append(rng.poisson(image))
+    contrast = frame_contrast(np.asarray(frames), circle_mask((96, 96), 48))
+    # within three steps: the energy in a focused spot's detail peaks some tens of nm from its highest pixel
+    # when there is spherical, and five molecules a frame are noisy; mid-sweep is 600 nm away
+    assert abs(1000 * contrast_focus(50.0 + z / 1000, contrast, 0.05) - 50000) < 150
 
 
 @pytest.mark.slow
