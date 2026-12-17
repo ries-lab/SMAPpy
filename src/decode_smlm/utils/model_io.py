@@ -5,7 +5,7 @@ import time
 
 import torch
 
-from . import hardware
+from . import hardware, torch_file
 
 
 def hash_model(modelfile):
@@ -75,7 +75,7 @@ class LoadSaveModel:
             print(f'Model SHA-1 hash: {hashv}')
             model.hash = hashv
 
-            state_dict = torch.load(self.warmstart_file, map_location=device)
+            state_dict = torch_file.load(self.warmstart_file, map_location=device)
             if self.state_dict_update is not None:
                 state_dict.update(self.state_dict_update)
 

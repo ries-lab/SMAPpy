@@ -118,12 +118,12 @@ def load_original(param_path, model_path, *, frames_mirrored: bool, device=None)
     the frames (plan §6, item 5).
     """
     from .neuralfitter import models
-    from .utils import hardware, param_io
+    from .utils import hardware, param_io, torch_file
 
     device = str(device or hardware.default_device())
     param = param_io.load_params(Path(param_path))
     model = getattr(models, param.HyperParameter.architecture).parse(param)
-    model.load_state_dict(torch.load(Path(model_path), map_location="cpu", weights_only=True))
+    model.load_state_dict(torch_file.load(model_path))
     return OriginalModel(param=param, model=model.to(device).eval(), frames_mirrored=bool(frames_mirrored),
                          device=device)
 

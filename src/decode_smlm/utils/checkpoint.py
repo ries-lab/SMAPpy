@@ -2,6 +2,8 @@ from pathlib import Path
 
 import torch
 
+from . import torch_file
+
 
 class CheckPoint:
     def __init__(self, path: str | Path):
@@ -47,9 +49,9 @@ class CheckPoint:
     def load(cls, path: str | Path, path_out: str | Path | None = None,
              map_location: str | torch.device = 'cpu'):
         # map_location: a checkpoint written on CUDA does not open on a machine without it.
-        # weights_only stays torch's default (True since 2.6): a v0.10.2 checkpoint, its log of
-        # floats included, loads under it (tried on a 4090 run's, 2026-11-10).
-        ckpt_dict = torch.load(path, map_location=map_location)
+        # weights_only: a v0.10.2 checkpoint, its log of floats included, loads under it (tried on a
+        # 4090 run's, 2026-11-10).  torch_file reads torch's old format too, which torch 2.16 does not.
+        ckpt_dict = torch_file.load(path, map_location=map_location)
 
         if path_out is None:
             path_out = path
