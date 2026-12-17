@@ -61,6 +61,13 @@ DESIGN_COVERSLIP_UM = 170.0
 
 #: the order a calibration learns up to unless told: n_max 6, with 8 the held-out check (plan §10)
 AUTO_ORDER = 6
+#: what beads and molecules on the coverslip learn besides unless told (`PSFModelSettings.phase_modes`), Noll: coma 3
+#: (Z(7, ±1)) and Z(8, 0), which order 6 folds into coma 1-2 and Z40, Z60.  Measured December 2026 against order 8 as
+#: the z a spot is put at wrongly over ±600 nm: on M5 order 6 is 12-17 nm off and this 4-5 nm, with beads and with
+#: AF647; on M2 both are within 2 nm.  Order 8's other modes bought nothing above the few nm between files, and order
+#: 10 was no longer determined by molecules.  In situ and 4Pi were not measured and stay at order 6; in situ holds
+#: these from the beads' model, as it holds everything above its order
+AUTO_EXTRA = (29, 30, 37)
 
 #: "held": the minimal magnitude with γ not learnt but held, as in situ holds it -- from *start from*, the
 #: microscope's kept pupil or its entry's gamma (`hold_gamma`).  A choice of the magnitude rather than a tick of
@@ -82,7 +89,8 @@ class PSFModelSettings:
     what one does not read (`model_shown`)."""
     zernike_order: int | None = param(
         None, label="Zernike order", min=2, max=12,
-        help=f"the highest radial order of the pupil's modes; auto: {AUTO_ORDER}")
+        help=f"the highest radial order of the pupil's modes; auto: {AUTO_ORDER}, and with beads or molecules on the "
+             "coverslip third-order coma and spherical (Z80) too")
     # the minimal model by default (the user's, November 2026, on M5's beads: `uipsf.model.MinimalPupil`)
     magnitude: str = param(
         "minimal", label="pupil magnitude", choices=MAGNITUDES,
@@ -140,6 +148,14 @@ class PSFModelSettings:
     @property
     def order(self) -> int:
         return AUTO_ORDER if self.zernike_order is None else int(self.zernike_order)
+
+    def phase_modes(self) -> Optional[list]:
+        """The phase modes beads and molecules on the coverslip learn (Noll): on *auto* those up to `AUTO_ORDER` and
+        `AUTO_EXTRA`, the third order of coma and spherical; None, all up to the order, where one is typed."""
+        if self.zernike_order is not None:
+            return None
+        from uipsf.optics.zernike import zernike_modes
+        return zernike_modes(AUTO_ORDER) + list(AUTO_EXTRA)
 
 
 @dataclass

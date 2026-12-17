@@ -205,3 +205,20 @@ def test_the_form_keeps_the_blur_under_more_and_the_pixel_blur_out():
     assert info["blur"].advanced and info["blur_nm"].advanced         # learnt round; the output page reports it
     assert info["pixel_blur"].hidden and PSFModelSettings().pixel_blur  # always on in the form, a script's choice
     assert not info["zernike_order"].advanced and not info["magnitude"].advanced
+
+
+def test_beads_and_molecule_stacks_learn_coma_3_and_z80_on_auto_and_only_the_order_where_one_is_typed():
+    from uipsf.optics.zernike import zernike_modes
+    from uipsf.workflows.calibrate import molecule_stack_model
+    auto, typed = PSFModelSettings(), PSFModelSettings(zernike_order=6)
+    six = zernike_modes(6)
+    for spec, modes in ((auto, six + [29, 30, 37]), (typed, six)):
+        bead = bead_model(OPTICS, BeadSettings(psf=spec), (15, 15), z_max_nm=800, device="cpu")
+        stack = molecule_stack_model(OPTICS, spec, (15, 15), 1, torch.zeros(1), (50.0, 50.0), device="cpu")
+        assert bead.psf.pupil.phase_modes == stack.psf.pupil.phase_modes == modes
+    # in situ and 4Pi (`make_pupil` alone) were not measured with them: order 6, what is above held from the beads
+    assert insitu_model(OPTICS, auto, (15, 15), 0.0, device="cpu").psf.pupil.phase_modes == six
+    assert make_pupil(OPTICS, auto, device="cpu").phase_modes == six
+    beads = {"kind": "minimal", "gamma": 0.3, "phase_nm": {"11": 5.0, "29": 1.0, "37": 4.0}}
+    held = held_from(beads, auto.order, 680.0)
+    assert sorted(held.phase) == [29, 37]

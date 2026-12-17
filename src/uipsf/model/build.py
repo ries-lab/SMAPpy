@@ -105,13 +105,14 @@ def spec_held(spec, held: Held) -> Held:
 
 
 def make_pupil(optics, spec, held: Held | None = None, *, grid: PupilGrid | None = None,
-               magnitude_override: list[int] | None = None, z_max_nm: float = 0.0, device=None,
-               dtype=torch.float32):
+               magnitude_override: list[int] | None = None, phase_modes: list[int] | None = None,
+               z_max_nm: float = 0.0, device=None, dtype=torch.float32):
     """The pupil ``spec`` describes for the objective ``optics`` (its NA the aperture), on ``grid`` or a new
     `pupil_grid`.  ``held`` holds phase modes and, by its kind, γ (and a learnt NA) or magnitude modes; a spec
     whose magnitude cannot hold them is refused, rather than the held part silently dropped.
-    ``magnitude_override`` replaces a Zernike magnitude's modes (4Pi's typed ones).  The spec's ``phase_mask``,
-    if it has one, is placed on the pupil in units of the objective's NA (`model.mask`)."""
+    ``phase_modes`` replaces the phase's modes, all up to the spec's order (beads' and molecule stacks' *auto*,
+    `PSFModelSettings.phase_modes`); ``magnitude_override`` a Zernike magnitude's (4Pi's typed ones).  The spec's
+    ``phase_mask``, if it has one, is placed on the pupil in units of the objective's NA (`model.mask`)."""
     held = spec_held(spec, held or Held())
     grid = grid if grid is not None else pupil_grid(optics, spec, z_max_nm, device=device, dtype=dtype)
     n_max = int(spec.order)
@@ -119,7 +120,7 @@ def make_pupil(optics, spec, held: Held | None = None, *, grid: PupilGrid | None
     if is_minimal(spec):
         if held.magnitude:
             raise ValueError("a minimal pupil cannot hold Zernike magnitude modes: hold a minimal model's γ")
-        return MinimalPupil(grid, n_max=n_max, na=optics.NA if held.na is None else held.na,
+        return MinimalPupil(grid, n_max=n_max, phase_modes=phase_modes, na=optics.NA if held.na is None else held.na,
                             held_phase=held.phase, saf_damping=spec.saf_damping, held_gamma=held.gamma,
                             learn_na=bool(getattr(spec, "learn_na", False)) and held.na is None, mask=mask)
     if held.gamma is not None:
@@ -128,20 +129,21 @@ def make_pupil(optics, spec, held: Held | None = None, *, grid: PupilGrid | None
     # the beads' ring on Zernikes only on request (the user's, November 2026): with free radial modes h traded
     # with them on M5's beads, and the spline drawn without it compressed z by up to 17 % (`model.pupil`)
     ring = spec.saf_damping and bool(getattr(spec, "zernike_ring", False))
-    return ZernikePupil(grid, n_max=n_max, magnitude_modes=modes, held_phase=held.phase,
+    return ZernikePupil(grid, n_max=n_max, phase_modes=phase_modes, magnitude_modes=modes, held_phase=held.phase,
                         held_magnitude=held.magnitude, mask=mask, saf_damping=ring)
 
 
 def make_psf(optics, spec, roi_shape, *, held: Held | None = None, bead_radius_nm: float = 0.0,
              upsample: int = 1, kind: str = "vector", analyser: str | None = "unpolarised",
              grid: PupilGrid | None = None, pupil=None, magnitude_override: list[int] | None = None,
-             z_max_nm: float = 0.0, device=None, dtype=torch.float32) -> VectorPSF:
+             phase_modes: list[int] | None = None, z_max_nm: float = 0.0, device=None,
+             dtype=torch.float32) -> VectorPSF:
     """The PSF ``spec`` describes: `make_pupil`'s pupil (or ``pupil``), the blur learnt round, free or held at
     ``spec.blur_nm``, the pixel's own blur under it with ``spec.pixel_blur``, the sample's index learnt from the
     optics' with ``spec.learn_n_med``."""
     if pupil is None:
-        pupil = make_pupil(optics, spec, held, grid=grid, magnitude_override=magnitude_override, z_max_nm=z_max_nm,
-                           device=device, dtype=dtype)
+        pupil = make_pupil(optics, spec, held, grid=grid, magnitude_override=magnitude_override,
+                           phase_modes=phase_modes, z_max_nm=z_max_nm, device=device, dtype=dtype)
     return VectorPSF(pupil.grid, pupil, tuple(roi_shape), upsample=upsample, kind=kind, analyser=analyser,
                      bead_radius_nm=bead_radius_nm, sigma_nm=(spec.blur_nm, spec.blur_nm),
                      fit_sigma=spec.blur != "fixed", round_sigma=spec.blur == "round", pixel_blur=spec.pixel_blur,

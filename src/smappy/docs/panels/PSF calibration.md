@@ -296,7 +296,8 @@ Poisson, SMAPpy's own fitters' likelihood; with EM gain, the excess noise
 factor 2.  Slices closer than *largest z step* (50 nm) are thinned for learning,
 and with *learn z range* only the slices that near the focus are kept.  The first
 stage frees the modes up to radial order 4 and stops early; the second frees
-all of them up to *Zernike order* (auto: 6).
+all of them up to *Zernike order* (auto: 6, and for beads and molecules on the
+coverslip third-order coma and spherical as well).
 
 The pupil magnitude is by default the *minimal* model: rotationally
 symmetric and physical, a few numbers that mean something.  It is
@@ -1078,7 +1079,17 @@ against 5 nm: learn the NA once (*learn NA*) and type what it finds.
 
 ### Zernike order
 The highest radial order of the pupil's modes.  Higher orders describe finer
-aberrations and cost more time and more beads.
+aberrations and cost more time and more beads.  *auto* is order 6; with beads
+and with molecules on the coverslip it adds the third order of coma (two
+modes, Z(7, ±1)) and of spherical aberration (Z80), 27 modes in all.  On a
+microscope with strong spherical aberration, order 6 alone put spots up to
+17 nm wrong in z compared with order 8, and these 27 modes 4 to 5 nm, about
+what differs between two bead files of one day; on one with little, they change
+nothing.  In situ and 4Pi stay at order 6; in situ holds the three from a bead
+model it starts from.  A typed number means all modes up to that order and no
+others.  Compare a coefficient only between calibrations that learnt the same
+modes: the orders share an aberration between them, and Z40 changes by up to
+0.15 rad when Z80 is added.
 
 ### pupil magnitude
 *minimal* (cos θ^γ, the ring beyond the critical angle and the aperture),

@@ -877,7 +877,8 @@ So a channel costs what a single-channel model costs.
 What SMAPpy's *PSF calibration* window will call; step 1 of §7.5's order of work.
 
 - **`BeadSettings`**: the choices shown in the form, as SMAPpy `param` fields (`smappy.plugins` imports no
-  Qt), so the window builds its form as it does a plugin's: *Zernike order* (auto: 6), *pupil magnitude*
+  Qt), so the window builds its form as it does a plugin's: *Zernike order* (auto: 6, with coma 3 and Z80 for
+  beads and molecule stacks, "Which Zernike modes" below), *pupil magnitude*
   (free; symmetric, the m = 0 modes, Noll 4, 11, 22 …; fixed, the apodisation only), *blur* (free or
   fixed) and *blur σ* (its start, or its value), *bead diameter*, and under *more* the rejection's k
   and the held-out fraction.  Choices, not flags, so an option added while plan §10, 2–3 is
@@ -3326,3 +3327,24 @@ scan line, or one held from each line's ends.
   centre with linear and elliptical light, and its physics in `test_excitation.py` (linear light azimuthal or
   radial as the plate turns, circular light half radial, dark again behind an HWP, linear light four spots
   there), and circular light's retardance and ellipse through the plate and an HWP.
+
+## Which Zernike modes (December 2026)
+
+*Auto* was order 6 everywhere; beads and molecules on the coverslip now learn Noll 29, 30 and 37 besides (coma 3 and
+Z80, `PSFModelSettings.phase_modes`), 27 modes.  Measured as the z error of a spot of one PSF localised with another,
+rms over ±600 nm with the common offset out (minimal pupil, round blur):
+
+| | M2 beads | M2 AF647, 3D | M5 beads | M5 AF647, 3D | M5 AF647, 2D |
+|---|---|---|---|---|---|
+| order 6 against 8 | 2 nm | 1.5 | 17 | 12 | 14 |
+| the 27 modes against 8 | 1 | 1 | 5 | 4 | 5 |
+| the 27 modes, half against half of the molecules | – | 1 | – | 2.5 | 2 |
+| between two files of a day | 2–3 | – | 5 | – | – |
+| between days | 16–18 | – | 26–30 | – | – |
+
+- M5 has the strong spherical aberration (Z40, Z60 and Z80 0.54, 0.34 and 0.15 rad on the 2D molecules), which is
+  where truncating the series costs.  Order 8's 15 modes beyond order 6 gain nothing over these three that the
+  scatter between files does not hide; order 4 was the worst, and order 10 gave no usable fit on molecules.
+- The coefficients are the mode set's: Z40 on M5 2D is 0.39 with order 6 and 0.54 with the 27.
+- Not measured, so left at order 6: in situ (where it holds what is above the order from the start model, these
+  three from a bead model of today) and 4Pi.

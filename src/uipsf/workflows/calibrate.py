@@ -113,7 +113,7 @@ def bead_model(optics, settings: BeadSettings, roi_shape, transforms=None, z_max
     channels = []
     for o, H in zip(optics, transforms, strict=True):
         psf = make_psf(o, settings.psf, roi_shape, held=held, bead_radius_nm=settings.bead_diameter_nm / 2,
-                       z_max_nm=z_max_nm, device=device, dtype=dtype)
+                       phase_modes=settings.psf.phase_modes(), z_max_nm=z_max_nm, device=device, dtype=dtype)
         field = None
         if settings.field_dependence:
             if field_centre_px is None:
@@ -195,7 +195,8 @@ def molecule_stack_model(optics, spec: PSFModelSettings, roi_shape, sweeps: int,
     transforms = list(transforms) if transforms is not None else [None] * len(optics)
     channels = []
     for o, H in zip(optics, transforms, strict=True):
-        psf = make_psf(o, replaced(spec, saf_damping=False), roi_shape, z_max_nm=z_max_nm, device=device, dtype=dtype)
+        psf = make_psf(o, replaced(spec, saf_damping=False), roi_shape, phase_modes=spec.phase_modes(),
+                       z_max_nm=z_max_nm, device=device, dtype=dtype)
         psf.saf_only_depth = True
         field = field_for(psf, centre_px, optics[0].pixel_size_nm) if field_dependence else None
         channels.append(Channel(psf, transform=H, field=field))
