@@ -60,7 +60,8 @@ The lab's record of the beam path is a Google sheet, "Beam Path - Optical Compon
 §8a, step 1, has its link and what it says).  In short:
 
 Excitation, 640 nm: Toptica iChrome MLE laser engine (405-640 nm) - one polarisation-maintaining single-mode fibre
-for every line (Coherent PM-S405-XP+: mode field 3.5 µm at 405 nm, 7.5 µm at 630 nm) - collimator f 15 mm (NA 0.16) - Glan-Taylor polariser at 45° - EOM 1 (axis 0°; sets the PhaseFLUX phase) - half-wave plate -
+for every line (Coherent PM-S405-XP+: mode field 3.5 µm at 405 nm, 7.5 µm at 630 nm) - collimator f 15 mm (NA 0.16) - Glan-Taylor polariser at 45° - EOM 1 (axis 0°; sets the PhaseFLUX phase) - half-wave plate (balancing: the SLM does
+not turn the polarisation by a full 90°) -
 spatial filter (the mode cleaner) f75, 30 µm pinhole, f150 (×2; ~80 % passed at 640 nm, where the pinhole cuts the
 ~38 µm spot and flattens the beam over the iris) - motorised iris Ø ~1.1-1.2 mm
 (approximate; the motor's reading, not yet in the files) **65 mm before the SLM (measured; 45 mm was an estimate)**
