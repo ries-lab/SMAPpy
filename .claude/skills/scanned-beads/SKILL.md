@@ -96,10 +96,17 @@ Data: `~/Library/Mobile Documents/com~apple~CloudDocs/Vienna/Data/Phaseflux/` (i
 only the stacks a laser lit (Ch2 there is PMT1 left on with no laser), step and planes from the axes
 (20 nm, 100 planes over ±1 µm), the optics from Imspector's tree (MINFLUX640, DET4 650-685 nm, a 60 µm
 pinhole at ×100 × 1.5 = ×150, the UPLXAPO100XO, NA 1.4), each field's beads found and cut
-(`find_beads`).  Not in the file: which pattern the SLM showed (only "SLM640 modes 0 1"), whether the z
-piezo moves the objective or the sample (*stage moves the sample*), and the beam before the SLM -- the
-PhaseFLUX's iris-before-the-SLM defaults do not apply: fit with *what sets the NA* a disc or the
-objective.  Ask Jonas before reading the numbers as that instrument's.
+(`find_beads`), and the SLM's settings (`msr_slm_settings`, kept with the result as `slm_settings`): a
+Hamamatsu used in its first order and split in two halves, a pattern per half (`pattern_generator_modes`
+"0 1"; what each number draws is not in the file), a 3 mm beam, the pattern's radius 0.65 / 0.54,
+vortex charges -2 / +2, and aberration corrections on (astigmatism x -0.2, y +0.1, coma x +0.05,
+y -0.15, Imspector's units): what the fit finds is left after them.  *What sets the NA* on *auto* is a
+disc for an .msr -- the SLM's own area, a hard edge in a pupil plane, no iris before it -- and the
+first two beads (`xy {3}`, `Ch1 {16}` bead 2) came out at NA 1.41, the objective's: the SLM's area is wider
+than the pupil.  Not in the file: whether the z piezo moves the objective or the sample (*stage moves the
+sample*), and how Imspector counts its Airy units -- its 0.83 AU for the 60 µm pinhole needs ×130 at
+640 nm, not the ×150 read (objective × `system_magnification`): a pinhole 15 % wider in the sample.  Ask
+Jonas before reading the numbers as that instrument's.
 
 **Reading**: the fit script reads through SMAPpy's `open_stack` -- tifffile's own Micro-Manager reader
 follows a broken index map in these files ("MMStack is missing 1 pages") and can return planes with the

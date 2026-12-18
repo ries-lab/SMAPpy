@@ -25,7 +25,7 @@ import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List, Optional, Sequence
+from typing import Dict, List, Optional, Sequence
 
 import numpy as np
 
@@ -64,6 +64,7 @@ class Scan:
     beads: int = 0                      # how many beads the field holds (`find_beads`); 0 not looked
     box: Optional[tuple] = None         # the cut, (x0, y0, width, height) in the stack's pixels
     optics: dict = field(default_factory=dict)   # what the file says of the optics (`msr_optics`)
+    slm_settings: dict = field(default_factory=dict)   # the SLMs' pattern and corrections (`msr_slm_settings`)
     notes: List[str] = field(default_factory=list)   # what the reading had to say: a crowded bead
 
     @property
@@ -160,6 +161,7 @@ class MsrStack:
     z_nm: np.ndarray
     optics: dict
     slm: str
+    slm_settings: dict = field(default_factory=dict)    # the SLMs' pattern and corrections (`msr_slm_settings`)
 
 
 def _imspector(info):
@@ -236,6 +238,61 @@ def msr_slm(root) -> str:
     return ", ".join(on)
 
 
+def _numbers(node) -> Optional[list]:
+    try:
+        return [float(v) for v in node.text.split()]
+    except (AttributeError, ValueError):
+        return None
+
+
+def msr_slm_settings(root) -> Dict[str, dict]:
+    """Each SLM that was on, as Imspector set it: its pattern generator's modes, one per half of a split SLM,
+    and the pattern's parameters -- the beam's diameter on it (mm), the pattern's radius and aperture limit,
+    the grating that sends the first order on, each half's offset (SLM pixels), the vortex's charge -- and the
+    aberrations it corrected, per half where Imspector keeps two.  Recorded with the fit: an aberration the
+    fit finds is what is left after these corrections, and the units are Imspector's (not documented in the
+    file)."""
+    out: Dict[str, dict] = {}
+    if root is None:
+        return out
+    doc, hwr = root.find("doc"), root.find("hwr")
+    for node in (doc if doc is not None else []):
+        if not node.tag.startswith("SLM") or (node.findtext("is_active") or "").strip() != "1":
+            continue
+        entry: Dict[str, object] = {"modes": _numbers(node.find("pattern_generator_modes"))}
+        dev = hwr.find(node.tag) if hwr is not None else None
+        if dev is not None:
+            entry["driver"] = (dev.findtext("prop_driver") or "").strip()
+            entry["split"] = (dev.findtext("split_area") or "").strip() == "1"
+            p = dev.find("pattern_parameters")
+            if p is not None:
+                diameter = _float(p.find("beam_diameter"))
+                if diameter is not None:
+                    entry["beam_diameter_mm"] = diameter * 1e3
+                for key, tag in (("radius", "radius"), ("aperture_limit", "aperture_limit"),
+                                 ("vortex_charge", "phase_delay_vortex"), ("rotation", "rotation"),
+                                 ("defocus", "defocus")):
+                    values = _numbers(p.find(tag))
+                    if values is not None:
+                        entry[key] = values
+                for key, tag in (("offset", "offset"), ("grating", "grating")):
+                    items = [[_float(i.find("x")), _float(i.find("y"))] for i in p.findall(f"{tag}/item")]
+                    if items:
+                        entry[key] = items
+                ab = p.find("aberrations")
+                if ab is not None:
+                    corr = {}
+                    for el in ab.iter():
+                        value = _float(el) if len(el) == 0 else None
+                        if value is not None:
+                            name = el.tag if el.tag in ("spherical", "spherical_2nd") else \
+                                f"{next(a.tag for a in ab.iter() if el in list(a))} {el.tag}"
+                            corr[name] = value
+                    entry["corrections"] = corr
+        out[node.tag] = entry
+    return out
+
+
 def msr_stacks(path, lit_only: bool = True) -> List[MsrStack]:
     """The z stacks of an .msr (a third axis of more than one plane), each with its step and planes' z from its
     axes and its optics from Imspector's tree; with ``lit_only`` only those whose channel a laser lit, the
@@ -256,7 +313,7 @@ def msr_stacks(path, lit_only: bool = True) -> List[MsrStack]:
         z = (info.offset_m[2] + (np.arange(K) + 0.5) * dz) * 1e9    # an axis's offset is its first pixel's edge
         out.append(MsrStack(info.index, info.name, channel, (K, res[1], res[0]),
                             (info.length_m[0] / res[0] * 1e9, info.length_m[1] / res[1] * 1e9), z, optics,
-                            msr_slm(root)))
+                            msr_slm(root), msr_slm_settings(root)))
     return out
 
 
@@ -401,7 +458,7 @@ def _read_msr(path, step_nm, z_step_nm, stack: str) -> Scan:
     else:
         z, z_from = s.z_nm, "the stack's z axis"
     return Scan(data, step, np.asarray(z, float), s.slm, f"{Path(path).stem} {s.name}", step_from, z_from,
-                stack_name=s.name, optics=s.optics)
+                stack_name=s.name, optics=s.optics, slm_settings=s.slm_settings)
 
 
 def _read_tiff(path, nm_per_v, step_nm, z_step_nm) -> Scan:

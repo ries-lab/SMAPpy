@@ -416,9 +416,15 @@ here; in the window *Hold this beam in the others* fills it in.  Empty it
 again before fitting another day's Gaussian scan.
 
 ### beam.iris
-*iris, shadow* is the PhaseFLUX's: its shadow fitted clearly better than a
-disc.  Choose *objective* when no iris is in the beam and the objective's
-aperture cuts a wide beam.
+On *auto* a TIFF is fitted with *iris, shadow*, the PhaseFLUX's -- its
+shadow fitted clearly better than a disc -- and an Abberior `.msr` with
+*iris, disc*: there the SLM works in its first order, so only the area its
+grating covers reaches the sample, a hard edge in a plane conjugate to the
+pupil with no iris before it.  The hint beside the field says which.  When
+the fitted NA comes out at the objective's own (1.41 for an NA 1.4 oil
+objective, as on the first Abberior scans) the SLM's area is wider than the
+pupil and the objective sets the NA; choose *objective* when no iris or
+aperture is in the beam at all.
 
 ### beam.iris_mm
 Measure it; the PhaseFLUX's motorised iris stands 65 mm before its SLM.  The
@@ -551,7 +557,13 @@ the scan -- for one of an `.msr`'s beads `<file>_<stack>_b<bead>_beam.json`,
 `Zstacks_Ch1-13_b2_beam.json` for bead 2 of stack *Ch1 {13}*, and the report
 and model file alike.  The result keeps which stack and bead it was, the box
 it was cut with, how many beads the field held, and the optics the fit took
-with where each came from (typed, the file or the PhaseFLUX's).  With *report* ticked, every fit -- from the window, a chain or a
+with where each came from (typed, the file or the PhaseFLUX's), and what
+set the NA.  For an `.msr` it also keeps each SLM's settings as Imspector set
+them (`slm_settings`): its pattern generator's modes, one per half of a
+split SLM, the beam's diameter on it, the pattern's radius, grating and
+offsets, the vortex's charge, and the aberrations it corrected -- the coma
+or astigmatism the fit finds is what is left after those corrections, in
+Imspector's units, which the file does not name.  With *report* ticked, every fit -- from the window, a chain or a
 script -- also writes `<scan>_beam.pdf` beside it: a page with the scan's
 name, when it was fitted, the key numbers below, the warnings and the
 settings changed from the defaults (by their labels here; the rest are the

@@ -29,7 +29,7 @@ TIFF_FILTER = "Bead scans (*.tif *.tiff *.ome.tif *.msr *.obf);;All files (*)"
 
 PATTERN_CHOICES = [("auto", "auto"), ("none", "none"), ("top-hat", "top-hat"), ("half-moon", "half-moon"),
                    ("vortex", "vortex")]
-IRIS_CHOICES = [("shadow", "iris, shadow"), ("disc", "iris, disc"), ("overfilled", "objective")]
+IRIS_CHOICES = [("auto", "auto"), ("shadow", "iris, shadow"), ("disc", "iris, disc"), ("overfilled", "objective")]
 POLARISATION_CHOICES = [("auto", "auto"), ("learnt", "learnt"), ("linear", "linear"),
                         ("circular +", "circular, χ +45°"), ("circular -", "circular, χ −45°")]
 BEAM_FILTER = "Scanned beam results (*_beam.json);;All files (*)"
@@ -105,9 +105,10 @@ class BeamPart:
     beam_from: str = param("", label="beam from", kind="open_file", file_filter=BEAM_FILTER,
                            help="empty: learnt from this scan; a result (_beam.json): its NA, iris, fill and "
                                 "aberrations held, only the pattern, bead and detector learnt")
-    iris: str = param("shadow", label="what sets the NA", choices=IRIS_CHOICES,
+    iris: str = param("auto", label="what sets the NA", choices=IRIS_CHOICES,
                       help="an overfilled iris sets the excitation NA: its Fresnel shadow (it stands before the SLM) or "
-                           "a disc in a pupil plane; or the objective's aperture cuts a wide beam")
+                           "a disc in a pupil plane; or the objective's aperture cuts a wide beam.  Auto: the "
+                           "PhaseFLUX's shadow for a TIFF, a disc for an Abberior .msr (the SLM's own area)")
     iris_mm: float = param(65.0, label="iris to SLM", unit="mm", min=0.0,
                            help="how far before the SLM the iris stands: its Fresnel shadow is what the pupil sees")
     slm_to_bfp: float = param(4.0, label="SLM to pupil", unit="×", min=0.01,
@@ -352,7 +353,8 @@ def _form_state(settings: ScannedBeamSettings, pattern: str, slm: str, said: Opt
     """What is shown, read and hinted for ``pattern``: a pattern's own fields only, the fill's for its kind, the
     beam's greyed and showing the result's values when they come from another fit (*beam from*)."""
     b, m = settings.beam, settings.mask
-    over = b.iris == "overfilled"
+    iris = iris_of(settings)
+    over = iris == "overfilled"
     flat = over or b.fill == "flat"
     shown = {"mask": pattern != "none",
              "mask.centre_x": pattern in ("top-hat", "vortex"), "mask.centre_y": pattern in ("top-hat", "vortex"),
@@ -364,11 +366,13 @@ def _form_state(settings: ScannedBeamSettings, pattern: str, slm: str, said: Opt
     plate = settings.retarder.plate != "none"
     for name in ("setup", "rotation_deg", "retardance", "centre_x", "centre_y"):
         shown[f"retarder.{name}"] = plate
-    active = {"beam.iris_mm": b.iris == "shadow", "fit.edge_columns": settings.fit.background == "line ends",
+    active = {"beam.iris_mm": iris == "shadow", "fit.edge_columns": settings.fit.background == "line ends",
               "beam.fill": not over, "beam.na": not over, "beam.na_start": not over and b.na is None,
               "beam.iris_x": not over, "beam.iris_y": not over, "mask.radius_start": m.radius is None,
               "detector.offset": optics(settings, said)[0]["apd_um"] > 0}
     hints = {}
+    if b.iris == "auto":
+        hints["beam.iris"] = dict(IRIS_CHOICES)[iris]
     values, origin = optics(settings, said)
     for name, (where, _) in OPTICS_FIELDS.items():
         if origin[name] != "typed":
@@ -575,7 +579,8 @@ def scan_options(settings: ScannedBeamSettings, slm: str = "", name: str = "", s
     from ..calibrate.scanned import pattern_of
     pattern = settings.pattern if settings.pattern != "auto" else pattern_of(slm, name)
     b, m, o, d, f, s = settings.beam, settings.mask, settings.objective, settings.detector, settings.fit, settings.scan
-    overfilled = b.iris == "overfilled"
+    iris = iris_of(settings)
+    overfilled = iris == "overfilled"
     seen, _ = optics(settings, said)
     fixed: Dict[str, object] = {}
     same: Dict[str, object] = {}
@@ -628,7 +633,7 @@ def scan_options(settings: ScannedBeamSettings, slm: str = "", name: str = "", s
         na=seen["na"], n_imm=o.n_imm, n_med=o.n_med, excitation_nm=seen["excitation_nm"],
         emission_nm=seen["emission_nm"],
         bead_radius_nm=o.bead_nm / 2, flip=s.flip, z_max_um=s.z_range_um, modes=parse_modes(b.modes),
-        na_start=_na_start(pattern, b), fill=fill, iris=True, iris_z_mm=b.iris_mm if b.iris == "shadow" else 0.0,
+        na_start=_na_start(pattern, b), fill=fill, iris=True, iris_z_mm=b.iris_mm if iris == "shadow" else 0.0,
         f_obj_mm=o.focal_mm, slm_to_bfp=b.slm_to_bfp, polarisation="linear" if chi == 0.0 else "elliptical",
         mask=pattern, mask_radius=m.radius_start, mask_rotation_deg=_rotation_start(m, slm), mask_charge=m.charge,
         balance=m.balance and pattern in ("top-hat", "half-moon"), retarder=order,
@@ -668,6 +673,17 @@ def _seen(path: str, nm_per_v, stack: str = "") -> dict:
     return _SEEN[key]
 
 
+def iris_of(settings: "ScannedBeamSettings") -> str:
+    """*what sets the NA* as the fit takes it.  On *auto* the PhaseFLUX's iris, which stands 65 mm before its
+    SLM and casts a Fresnel shadow, for a TIFF; for an Abberior .msr a disc in the pupil plane -- there the SLM
+    works in its first order, so only the area its grating covers reaches the sample, a hard edge on a plane
+    conjugate to the pupil, and no iris stands before it."""
+    from ..calibrate.scanned import is_msr
+    if settings.beam.iris != "auto":
+        return settings.beam.iris
+    return "disc" if settings.path and is_msr(settings.path) else "shadow"
+
+
 def _scan_record(scan, settings: ScannedBeamSettings) -> dict:
     """What the result line keeps of where the scan came from: an .msr's stack, the bead cut out of the field
     and its box, how many beads the field held, and the optics as the fit took them and from where."""
@@ -681,6 +697,9 @@ def _scan_record(scan, settings: ScannedBeamSettings) -> dict:
         out["beads_in_field"] = scan.beads
     if scan.optics:
         out["file_optics"] = {k: v for k, v in scan.optics.items() if k != "lasers"}
+    if scan.slm_settings:
+        out["slm_settings"] = scan.slm_settings
+    out["iris"] = iris_of(settings)
     return out
 
 

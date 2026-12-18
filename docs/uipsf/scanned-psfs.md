@@ -592,8 +592,12 @@ localisation from raster scans.
    fill the optics on *auto*.  Each stack is a field of 1-5 beads: found brightest first (`find_beads`: a
    peak is a bead of its own only where the light between it and a brighter one dips below 0.8 -- real beads
    0.9-2 µm apart dip to ≤ 0.5, a half-moon's two lobes to 0.98) and cut out, a box kept clear of a
-   neighbour's core.  The SLM pattern is not readable (Imspector stores mode numbers, "SLM640 modes 0 1"),
-   so it is typed.
+   neighbour's core.  The SLM pattern is not readable (Imspector stores mode numbers, "SLM640 modes 0 1",
+   one per half of its split SLM), so it is typed; its settings -- beam diameter, radius, grating, offsets,
+   vortex charge, the aberration corrections it applied -- are kept with the result.  That SLM works in its
+   first order, so the NA is set by its own area, a disc in a pupil plane (*what sets the NA* on *auto*);
+   the first two beads came out at NA 1.41, the objective's.  Imspector's 0.83 AU for the 60 µm pinhole
+   needs ×130 at 640 nm, where objective × system magnification reads ×150 -- open.
 4. **The report**: the PDF's pages as the window's results (fit quality; the pupil map in µm at the back
    aperture and at the SLM, ÷4, and after the f250-f500 relay ÷2; planes and side views; the tilt; the
    pupil and its Zernikes), exported as a PDF.  *Built (2026-12-09)*: `scanned_beam.write_report`, Qt-free

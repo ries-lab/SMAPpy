@@ -376,7 +376,12 @@ def _imspector(lit: bool) -> str:
     laser = ("<item><active>1</active><id>MINFLUX640</id><power><calibrated>2</calibrated></power></item>"
              if lit else "")
     channel = ("Ch1", "DET4", 650e-9, 685e-9) if lit else ("Ch2", "PMT1", 500e-9, 550e-9)
-    return (f"<root><hwr><Pinhole><system_magnification>1.5</system_magnification></Pinhole></hwr><doc>"
+    slm = ("<SLM640><prop_driver>Hamamatsu SLM Driver</prop_driver><split_area>1</split_area><pattern_parameters>"
+           "<beam_diameter>0.003</beam_diameter><radius>0.65 0.54</radius><phase_delay_vortex>-2 2</phase_delay_vortex>"
+           "<offset><item><x>-1</x><y>-46</y></item><item><x>73</x><y>-79</y></item></offset>"
+           "<aberrations><spherical>0</spherical><coma><x>0.05</x><y>-0.15</y></coma></aberrations>"
+           "</pattern_parameters></SLM640>")
+    return (f"<root><hwr><Pinhole><system_magnification>1.5</system_magnification></Pinhole>{slm}</hwr><doc>"
             f"<ExpControl><measurement><channels><item><name>{channel[0]}</name><detsel>"
             f"<detector>{channel[1]}</detector><spectral_range><min>{channel[2]}</min><max>{channel[3]}</max>"
             f"</spectral_range></detsel><lasers>{laser}"
@@ -461,6 +466,10 @@ def test_an_msrs_optics_are_the_fits_on_auto_and_its_scans_are_saved_by_stack_an
                                              split_entry)
     path = write_msr(tmp_path / "beads.msr", _two_beads())
     said = msr_stacks(path)[0].optics
+    assert msr_stacks(path)[0].slm_settings == {"SLM640": {
+        "modes": [0.0, 1.0], "driver": "Hamamatsu SLM Driver", "split": True, "beam_diameter_mm": 3.0,
+        "radius": [0.65, 0.54], "vortex_charge": [-2.0, 2.0], "offset": [[-1.0, -46.0], [73.0, -79.0]],
+        "corrections": {"spherical": 0.0, "coma x": 0.05, "coma y": -0.15}}}
     s = ScannedBeamSettings(path=str(path))
     s.detector.magnification = 100.0
     values, origin = optics(s, said)
@@ -468,10 +477,13 @@ def test_an_msrs_optics_are_the_fits_on_auto_and_its_scans_are_saved_by_stack_an
     assert origin["na"] == "the file" and origin["pinhole_mag"] == "typed"
     options = scan_options(s, said=said)
     assert (options.na, options.apd_um, options.pinhole_mag) == (1.4, 60.0, 100.0)
+    assert options.iris_z_mm == 0.0                              # the SLM's own area: a disc, no shadow
     tiff = scan_options(ScannedBeamSettings())                  # a file that says nothing: PhaseFLUX's
     assert (tiff.na, tiff.emission_nm, tiff.apd_um, tiff.pinhole_mag) == (1.45, 680.0, 90.0, 25.0)
+    assert tiff.iris_z_mm == 65.0                               # its iris's shadow, 65 mm before the SLM
     state = ScannedBeamCalibration().describe(None, s)
     assert state.hints["objective.na"] == "1.4 (the file)" and "detector.magnification" not in state.hints
+    assert state.hints["beam.iris"] == "iris, disc" and not state.active["beam.iris_mm"]
     assert state.shown["stack"] and ("Ch1 {7}", "Ch1 {7}") in state.choices["stack"]
     assert "Ch1 {7}" in state.notice.text
     entries = entries_of(path)
@@ -507,6 +519,7 @@ def test_a_bead_cut_from_an_msr_field_is_fitted_saved_by_its_stack_and_bead_and_
     row = done.fit.row
     assert row["stack"] == "Ch1 {7}" and row["bead"] == 1 and row["beads_in_field"] == 2
     assert row["optics_from"]["na"] == "the file" and row["optics"]["excitation_nm"] == 640.0
+    assert row["iris"] == "disc" and row["slm_settings"]["SLM640"]["corrections"]["coma y"] == -0.15
     # the bead cut out alone gives 1.197; the neighbour's out-of-focus light in the ±1 µm box takes 0.013 off
     assert row["na"] == pytest.approx(1.2, abs=0.02)
     assert row["mask_params"]["radius"] == pytest.approx(0.7, abs=0.01)
