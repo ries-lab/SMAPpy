@@ -587,8 +587,8 @@ localisation from raster scans.
    so the bypass Gaussian's NA (~0.95) is its own iris's, not the SLM branch's; the scanner, an xy piezo scanner (not galvos), sits in the scan lens's focus, aligned conjugate to the back focal plane (so the beam does not
    walk across the pupil as it scans, and the fit's one pupil serves every scan position), and the detection pinhole, a wheel of
    sizes, in the pinhole lens's; the bypass is the vortex-plate branch (2026-12-18, with Jonas): it leaves the
-   path after the spatial filter, then a manual iris ~20 mm before the plate, a horizontal polariser and the
-   plate, a Thorlabs AWPV10L-550 (m = 1) in a rotation mount, in a plane conjugate to the back focal plane as the SLM is, taken out for the bypass's Gaussian scans; it joins
+   path after the spatial filter at a flip mirror, then a PBS passing H, a manual iris ~20 mm before the plate
+   and the plate (m = 1; a WPV10L-633 or an AWPV10L-550, to be looked up) in a rotation mount, in a plane conjugate to the back focal plane as the SLM is, taken out for the bypass's Gaussian scans; it joins
    the SLM's path after a PBS that passes horizontal light behind the SLM (on the SLM's branch only), before the
    f250, so both branches share the f250 and f500.  New beside the 2026-12-03 proposal: the
    **light's source** -- a Toptica iChrome MLE (405-640 nm) through one polarisation-maintaining single-mode
@@ -743,10 +743,10 @@ NA 1.32 goes from 5.6×10⁻⁴ today to 5.5×10⁻² at twice the aperture.  A 
 at any aperture, placed after the SLM (where its squeeze is harmless), not before.  First, a bypass Gaussian scan
 says whether the astigmatism is the SLM's at all.
 
-Open against these notes (2026-12-18, to Jonas): the summary and the protocol name galvos where Jonas said an xy
-piezo scanner; a WPV10L-633 where he said an AWPV10L-550 (the leakage floor above is the 633 nm plate's); the
-vortex branch as PBS (H), iris, plate where he said iris, horizontal polariser, plate; and they leave out the
-Glan-Taylor polariser at 45° and the half-wave plate before the spatial filter that the sheet has.
+Settled against the summary and the protocol (Jonas, 2026-12-18): the scanner is an xy piezo scanner, not
+galvos; the vortex branch is PBS (H), iris, plate; the Glan-Taylor polariser at 45° and the half-wave plate
+before the spatial filter, which they leave out, are there.  Open: the plate, a WPV10L-633 (the protocol's, whose
+leakage floor at 640 nm is the ≈ 8×10⁻⁴ above) or an AWPV10L-550 -- Jonas looks it up.
 
 ## 9. Suggested milestones
 

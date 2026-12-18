@@ -927,7 +927,7 @@ derived numbers shown beside it as it is typed.  Three things the proposal lacke
   device it follows), the SLM's modulated polarisation, a vortex `plate` -- the Jones chain the scanned
   model takes as its polarisation and retarder;
 * **branches that share elements**: the PhaseFLUX's vortex-plate branch (the bypass: from after the spatial
-  filter, through its own iris, a horizontal polariser and the plate, to after the SLM's PBS) shares the
+  filter, through a PBS passing H, its own iris and the plate, to after the SLM's PBS) shares the
   source, the spatial filter and the SLM branch's relays; a
   branch names the elements it shares, and which branch a scan used is a device's state (the bypass mirror,
   the SLM's label).
