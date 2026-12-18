@@ -60,11 +60,14 @@ The lab's record of the beam path is a Google sheet, "Beam Path - Optical Compon
 §8a, step 1, has its link and what it says).  In short:
 
 Excitation, 640 nm: Toptica iChrome MLE laser engine (405-640 nm) - one polarisation-maintaining single-mode fibre
-for every line (Coherent PM-S405-XP+: mode field 3.5 µm at 405 nm, 7.5 µm at 630 nm) - collimator f 15 mm (NA 0.16) - Glan-Taylor polariser at 45° - EOM 1 (axis 0°) - half-wave plate -
+for every line (Coherent PM-S405-XP+: mode field 3.5 µm at 405 nm, 7.5 µm at 630 nm) - collimator f 15 mm (NA 0.16) - Glan-Taylor polariser at 45° - EOM 1 (axis 0°; sets the PhaseFLUX phase) - half-wave plate -
 spatial filter (the mode cleaner) f75, 30 µm pinhole, f150 (×2; ~80 % passed at 640 nm, where the pinhole cuts the
 ~38 µm spot and flattens the beam over the iris) - motorised iris Ø ~1.1-1.2 mm
 (approximate; the motor's reading, not yet in the files) **65 mm before the SLM (measured; 45 mm was an estimate)**
-in the collimated beam - SLM (Kopin LCoS) - f250 - f500 - quarter-wave plate - EOM 2 (45°) - dichroic (in the collimated beam) - scanner (an xy piezo scanner, not galvos, in
+in the collimated beam - SLM (Kopin LCoS) - f250 - f500 - EOM 2 (45°; its sweep gives x, y and circular at the sample) - half-wave
+plate (θ) - quarter-wave plate (45°) (the two the compensator of the later optics' s/p retardance; the old bias
+quarter-wave plate before EOM 2 is gone) - NPBS 90:10 (the 10 % reflected to a low-NA camera) - dichroic
+(the excitation transmitted, in the collimated beam) - scanner (an xy piezo scanner, not galvos, in
 the scan lens's focus, aligned conjugate to the back focal plane so the scan does not vignette) - scan lens f100 - tube lens f200 - objective (Olympus, f1.8, NA 1.45 oil).  After the SLM a PBS passes horizontal
 light (the SLM's branch only).  The bypass -- the vortex-plate branch -- leaves the path after the spatial filter
 through a mirror: a manual iris (~20 mm before the plate; its diameter only estimated, so the bypass Gaussian's
@@ -72,6 +75,11 @@ NA, ~0.95, is not the SLM branch's), a horizontal polariser, the vortex plate (T
 rotation mount, in a plane conjugate to the back focal plane, as the SLM is; taken out for a Gaussian scan), and it joins the SLM's path after the PBS, before the f250 (the
 f250 and f500 shared).  **The mirror's position is in no file** -- the SLM's label stays at the last pattern --
 so take it from the file name ("Bypass", "gauss") or ask.
+
+Polarisation and the vortex (`docs/uipsf/scanned-psfs.md` §8a, "Polarisation, the vortex and the alignment"): the
+plate's rotation is the one knob that fills the zero; the compensating half-wave plate has two good settings 45°
+apart, which for the vortex give a round donut (identity) or four lobes (a mirror, the model's ``hwp_after``) --
+which one is right is decided on beads, so ask which was set before fitting a vortex scan.
 
 Detection: objective - tube lens - scan lens - scanner, dichroic - f75 - pinhole (a wheel of sizes, in the f75's
 focus) - f100 - f30 - APD Ø 180 µm.

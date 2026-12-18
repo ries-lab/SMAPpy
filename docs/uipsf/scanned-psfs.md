@@ -605,11 +605,14 @@ localisation from raster scans.
    off centre only loses light (the far field of a real field is symmetric), and the f150 1 mm out of
    collimation is 7 nm of wavefront at the iris's edge (computed 2026-12-09).  Both branches leave
    it filtered (the vortex branch splits after it; it was once thought to split before, a ~2.8 mm beam);
-   and the **polarisation chain** -- a Glan-Taylor polariser at 45°, EOM 1 at 0°, a half-wave plate
-   before the SLM (which modulates one polarisation only), a quarter-wave plate and EOM 2 at 45° after it --
-   which the path's elements must hold as the model's Jones elements; the dichroic comes after EOM 2, before the
-   scanner, in the collimated beam (so it adds no aberration, only its retardance to the polarisation).  The objective is an Olympus (a 180 mm tube lens: f 1.8 mm, as the fits assume).  The sheet is the
-   information the database entry is filled from; the entry is the record.  What the EOMs do is still to be asked.
+   and the **polarisation chain** -- a Glan-Taylor polariser at 45°, EOM 1 at 0° (it sets the PhaseFLUX
+   phase), a half-wave plate before the SLM (which modulates one polarisation only), and after the f500 EOM 2 at
+   45° (its sweep gives x, y and circular light at the sample), a half-wave plate at θ and a quarter-wave plate
+   at 45° (the compensator, below; updated 2026-12-18: the quarter-wave plate that stood before EOM 2 as its
+   bias is gone), then an NPBS 90:10 sending 10 % to a low-NA camera -- which the path's elements must hold as
+   the model's Jones elements; the dichroic comes after the NPBS, before the scanner, the excitation
+   transmitted, in the collimated beam (so it adds no aberration, only its retardance to the polarisation).  The objective is an Olympus (a 180 mm tube lens: f 1.8 mm, as the fits assume).  The sheet is the
+   information the database entry is filled from; the entry is the record.
 2. **uipsf**: the iris shadow as a component of the excitation beam (an aperture at a distance before a
    pupil plane); the benchmark's fit as `workflows/scan_beads.py` -- photons and bleaching per plane, the
    detector as a disc, the Hessian's errors, the core's tilt, the alignment in µm at any plane the path
@@ -661,6 +664,48 @@ localisation from raster scans.
 Open: why the APD acts as 90 µm; patx's NA 1.10 against the top-hats' 1.21; patx's x tilt, which no
 alignment in the model explains; the halo at the field's edge.  Needed from the lab: the elements'
 positions along each path and their clear apertures, roughly to start.
+
+### Polarisation, the vortex and the alignment (December 2026, the alignment session)
+
+What the alignment of the PhaseFLUX's polarisation taught, from another session's summary that Jonas passed on
+(2026-12-18):
+
+1. **The vortex plate is a q-plate** (q = ½, m = 1).  Linear light in gives a vector beam, azimuthal when the
+   plate is turned right, and that is the tightest donut.  The low-NA camera cannot tell radial, azimuthal and
+   spiral beams apart; only high-NA bead scans can.  The plate's rotation is the one knob that fills the zero:
+   5° off fills it to 5×10⁻² (the model, `RetarderSpec`'s δ against the light's angle, 2δ − ψ).
+2. **The optics after the quarter-wave plate have an s/p retardance with H/V axes.**  It leaves H and V as they
+   are but turns circular light elliptical (13° ellipticity measured before the compensator).  It can only be
+   compensated after EOM 2: the half-wave plate at θ and the quarter-wave plate at 45° do it, so that EOM 2's
+   sweep gives x, y and circular light at the sample.
+3. **The half-wave plate has two good settings, 45° apart.**  Both give the same voltages for x and y; only the
+   two circular voltages swap handedness.  For the vortex one acts as the identity (a round donut) and the other
+   as a mirror (four lobes round a dark zero): the model's ``hwp_after`` case.  Which is right is picked on beads.
+4. **Alignment protocol** (a PDF of the earlier session's):
+   - zero the polarisation analyser on H with a PBS, and read the s/p retardance with a half-wave plate after
+     the PBS;
+   - align the quarter-wave plate parallel to EOM 2;
+   - tune the half-wave plate for circular light, and record both of its good angles;
+   - vortex: centre the plate on the camera without a polariser; turn it coarsely with a polariser at H (EOM 2
+     at V_x); fine-tune on beads.
+5. **The top-hat after the alignment** (second ring brighter, the fit of 2026-12-11): not the polarisation
+   (model and EOM 2 sweep agree); the aberrations small (Strehl 0.95; spherical 11 nm, astigmatism 0° 14 nm);
+   the fitted NA up from ~1.21 to 1.26, so the top-hat's radius is now 0.65 of the lit disc instead of 0.71;
+   the beam entering the pupil off axis (y −0.08 pupil radii, the opposite sign to before).  Suspects: the
+   iris's diameter, a clipping removed, the beam's position.  Fits use the iris 65 mm before the SLM (the
+   default since 2026-12-09), not 45.
+
+**Planned: a larger SLM aperture** (iris ~1.7-2.5 mm) at the same NA.  The relay at a fixed 1500 mm from the
+SLM to the scanner:
+- recommended, a 500 + 1000 pair (f ≈ 334) and an f400: iris 1.84 mm, the lenses almost where they are;
+- Edmund's 350 mm achromat (2″ only, as far as found) and an f400: an exact 4f, iris 1.93 mm;
+- a 750 + 750 pair for each lens, 1:1: iris 2.2 mm.
+
+What it costs: a less flat fill (expand the beam before the iris), and the vortex branch shares the relay, so
+its iris scales too.  Astigmatism from a bent SLM grows with the square of the aperture: the top-hat's zero at
+NA 1.32 goes from 5.6×10⁻⁴ today to 5.5×10⁻² at twice the aperture.  A cylindrical lens of f ≈ 2.3 m corrects it
+at any aperture, placed after the SLM (where its squeeze is harmless), not before.  First, a bypass Gaussian scan
+says whether the astigmatism is the SLM's at all.
 
 ## 9. Suggested milestones
 
