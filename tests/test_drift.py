@@ -718,10 +718,9 @@ def test_the_drift_plugins_estimate_from_the_blinks_the_render_tab_merged():
     from smappy.group import GroupSettings
     from smappy.plugins.drift_comet import CometDrift
     from smappy.plugins.drift_rcc import RCCDrift
-    from smappy.rcc import RCCSettings
     from smappy.session import Session
 
-    locs, truth, _ = simulate(n_frames=200, per_frame=60)
+    locs, _, _ = simulate(n_frames=200, per_frame=60)
     session = Session(locs)
     session.set_group_settings(GroupSettings(dx=40.0, dt=1))
     session.layers[0].set_bound("xy_err_nm", None, 30.0)

@@ -21,9 +21,9 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "drift_weights"))
-from study import data, error, truth_curve, with_pinned  # noqa: E402  (drift_weights')
+from study import data, error, truth_curve, with_pinned  # drift_weights' simulation
 
-from smappy.drift import DriftSettings, estimate_drift  # noqa: E402
+from smappy.drift import DriftSettings, estimate_drift
 
 N_FRAMES = 20000
 SPACINGS = (250, 500, 1000, 2000, 4000)
