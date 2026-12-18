@@ -91,6 +91,16 @@ then the drawing to match, element for element, and keep its labels clear of eve
 Data: `~/Library/Mobile Documents/com~apple~CloudDocs/Vienna/Data/Phaseflux/` (iCloud; the older scans in
 `PSF/`).  Never copy data into the repository.
 
+**Abberior `.msr`** (a MINFLUX's bead z stacks; the first example, `Zstacks.msr`, is in Jonas's
+`STRUCTBIO/RIES/Users/Jonas/msr_stacks_example` on the VBC share): read by `calibrate/scanned.py` --
+only the stacks a laser lit (Ch2 there is PMT1 left on with no laser), step and planes from the axes
+(20 nm, 100 planes over ±1 µm), the optics from Imspector's tree (MINFLUX640, DET4 650-685 nm, a 60 µm
+pinhole at ×100 × 1.5 = ×150, the UPLXAPO100XO, NA 1.4), each field's beads found and cut
+(`find_beads`).  Not in the file: which pattern the SLM showed (only "SLM640 modes 0 1"), whether the z
+piezo moves the objective or the sample (*stage moves the sample*), and the beam before the SLM -- the
+PhaseFLUX's iris-before-the-SLM defaults do not apply: fit with *what sets the NA* a disc or the
+objective.  Ask Jonas before reading the numbers as that instrument's.
+
 **Reading**: the fit script reads through SMAPpy's `open_stack` -- tifffile's own Micro-Manager reader
 follows a broken index map in these files ("MMStack is missing 1 pages") and can return planes with the
 frames' JSON in their first rows.  The warning itself is harmless when the planes are read by SMAPpy.

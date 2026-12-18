@@ -368,3 +368,170 @@ def test_a_scan_through_a_vortex_retarder_is_fitted_said_and_opened_again(tmp_pa
     assert not any("azimuthal" in w for w in done.warnings)
     again = open_saved(done.saved)
     assert np.allclose(again.fit.mu, done.fit.mu, rtol=1e-6)
+
+
+def _imspector(lit: bool) -> str:
+    """Imspector's parameter tree as an .msr stack carries it, cut to what `msr_optics` reads: the channel's
+    laser and detector, the pinhole, the objective, the SLM."""
+    laser = ("<item><active>1</active><id>MINFLUX640</id><power><calibrated>2</calibrated></power></item>"
+             if lit else "")
+    channel = ("Ch1", "DET4", 650e-9, 685e-9) if lit else ("Ch2", "PMT1", 500e-9, 550e-9)
+    return (f"<root><hwr><Pinhole><system_magnification>1.5</system_magnification></Pinhole></hwr><doc>"
+            f"<ExpControl><measurement><channels><item><name>{channel[0]}</name><detsel>"
+            f"<detector>{channel[1]}</detector><spectral_range><min>{channel[2]}</min><max>{channel[3]}</max>"
+            f"</spectral_range></detsel><lasers>{laser}"
+            "<item><active>0</active><id>MINFLUX488</id></item></lasers></item></channels></measurement></ExpControl>"
+            "<Pinhole><size_used>6e-05</size_used><size_used_au>0.83</size_used_au></Pinhole>"
+            "<IX83><light_path><oblens>100X_NA1.4_oil_UPLXAPO100XO</oblens></light_path></IX83>"
+            "<SLM640><is_active>1</is_active><pattern_generator_modes>0 1</pattern_generator_modes></SLM640>"
+            "</doc><meta_data><dwelltime_per_pixel>1e-05</dwelltime_per_pixel></meta_data></root>")
+
+
+def write_msr(path, field, step_nm=20.0, number=7, second=None, z_step_nm=None):
+    """``field`` (planes, y, x) as an Abberior .msr holds a z stack: channel Ch1, lit by the 640 nm laser, its
+    planes ``z_step_nm`` apart (the lateral step when None) and centred on z 0, beside a 2-D overview and
+    ``second`` (or a flat field) in Ch2, which no laser lit."""
+    from smappy.io.msr_write import image_stack, write_obf
+    K, Y, X = field.shape
+    s, dz = step_nm * 1e-9, (z_step_nm or step_nm) * 1e-9
+
+    def z_stack(name, data, lit):
+        return (name, (X, Y, K, 1), (X * s, Y * s, K * dz, 1.0), (0.0, 0.0, -K * dz / 2, 0.0), 0x08,
+                np.asarray(data, "<i2").tobytes(), {"imspector": _imspector(lit)})
+    overview = image_stack(f"Ch1 {{{number - 1}}}", field.sum(0) / K, s)
+    second = np.full(field.shape, 150.0) if second is None else second
+    write_obf(path, [overview, z_stack(f"Ch1 {{{number}}}", field, True),
+                     z_stack(f"Ch2 {{{number}}}", second, False)])
+    return path
+
+
+def _two_beads(K=5, Y=60, X=80, step_nm=20.0):
+    """A field of two Gaussian beads 0.8 µm apart in x, the right one the brighter, on a background of 2."""
+    z = (np.arange(K) - (K - 1) / 2)[:, None, None]
+    yy, xx = np.mgrid[:Y, :X]
+    field = np.full((K, Y, X), 2.0)
+    for x0, height in ((25, 120.0), (65, 200.0)):
+        width = 6.0 * np.sqrt(1 + (z / 2.0) ** 2)
+        field = field + height / width ** 2 * 36 * np.exp(-((xx - x0) ** 2 + (yy - 30) ** 2) / (2 * width ** 2))
+    return np.round(field)
+
+
+def test_an_msr_offers_its_lit_z_stacks_with_their_step_planes_and_optics(tmp_path):
+    from smappy.calibrate.scanned import msr_stacks
+    path = write_msr(tmp_path / "beads.msr", _two_beads())
+    stacks = msr_stacks(path)
+    assert [s.name for s in stacks] == ["Ch1 {7}"]              # the overview is no z stack, Ch2 no laser lit
+    assert [s.name for s in msr_stacks(path, lit_only=False)] == ["Ch1 {7}", "Ch2 {7}"]
+    s = stacks[0]
+    assert s.shape == (5, 60, 80) and s.step_nm == pytest.approx((20.0, 20.0))
+    assert s.z_nm == pytest.approx([-40, -20, 0, 20, 40])        # each plane's centre, the axis's offset its edge
+    o = s.optics
+    assert o["excitation_nm"] == 640.0 and o["emission_nm"] == pytest.approx(667.5)
+    assert o["na"] == 1.4 and o["pinhole_um"] == pytest.approx(60.0) and o["magnification"] == 150.0
+    assert s.slm == "SLM640 modes 0 1"
+    seen = describe_scan(path, stack="7")
+    assert seen["stack"] == "Ch1 {7}" and seen["stacks"] == ["Ch1 {7}"] and seen["pattern"] == "none"
+    with pytest.raises(ValueError, match="no z stack"):
+        describe_scan(path, stack="8")
+
+
+def test_the_beads_of_a_field_are_found_brightest_first_and_one_is_cut_out_clear_of_its_neighbour(tmp_path):
+    from smappy.calibrate.scanned import find_beads
+    field = _two_beads()
+    beads = find_beads(field, (20.0, 20.0), box_um=1.0)
+    assert [(b.x, b.y) for b in beads] == [(65, 30), (25, 30)]
+    assert all(b.crowded for b in beads)                        # 0.8 µm apart: boxes of ±0.5 µm, not ±1
+    assert beads[0].half_px == 25
+    path = write_msr(tmp_path / "beads.msr", field)
+    scan = read_scan(path, stack="Ch1 {7}", bead=2)
+    assert scan.bead == 2 and scan.beads == 2 and scan.box == (0, 5, 51, 51)
+    assert scan.stack.shape == (5, 51, 51) and scan.tag == "Ch1-7_b2" and scan.name == "beads Ch1 {7} bead 2"
+    assert any("neighbour" in note for note in scan.notes)
+    auto = read_scan(path)                                      # the first lit stack, its brightest bead
+    assert auto.bead == 1 and auto.box[0] == 40
+    with pytest.raises(ValueError, match="holds 2"):
+        read_scan(path, bead=3)
+    one = write_scan(tmp_path / "one.tif", _two_beads(X=50)[:, :, :50], np.arange(5) * 20.0)
+    assert read_scan(one, (1324.0, 1907.0)).box is None         # a field of one bead stays whole
+
+
+def test_an_msrs_optics_are_the_fits_on_auto_and_its_scans_are_saved_by_stack_and_bead(tmp_path):
+    from smappy.calibrate.scanned import msr_stacks
+    from smappy.plugins.scanned_beam import (entries_of, entry_label, optics, result_path, scan_entry, scan_options,
+                                             split_entry)
+    path = write_msr(tmp_path / "beads.msr", _two_beads())
+    said = msr_stacks(path)[0].optics
+    s = ScannedBeamSettings(path=str(path))
+    s.detector.magnification = 100.0
+    values, origin = optics(s, said)
+    assert values == {"na": 1.4, "excitation_nm": 640.0, "emission_nm": 667.5, "apd_um": 60.0, "pinhole_mag": 100.0}
+    assert origin["na"] == "the file" and origin["pinhole_mag"] == "typed"
+    options = scan_options(s, said=said)
+    assert (options.na, options.apd_um, options.pinhole_mag) == (1.4, 60.0, 100.0)
+    tiff = scan_options(ScannedBeamSettings())                  # a file that says nothing: PhaseFLUX's
+    assert (tiff.na, tiff.emission_nm, tiff.apd_um, tiff.pinhole_mag) == (1.45, 680.0, 90.0, 25.0)
+    state = ScannedBeamCalibration().describe(None, s)
+    assert state.hints["objective.na"] == "1.4 (the file)" and "detector.magnification" not in state.hints
+    assert state.shown["stack"] and ("Ch1 {7}", "Ch1 {7}") in state.choices["stack"]
+    assert "Ch1 {7}" in state.notice.text
+    entries = entries_of(path)
+    assert [split_entry(e) for e in entries] == [(str(path), "Ch1 {7}", 1), (str(path), "Ch1 {7}", 2)]
+    assert entry_label(entries[1]) == "beads.msr  Ch1 {7}  bead 2"
+    assert scan_entry(path) == str(path) and split_entry(str(path)) == (str(path), "", 0)
+    assert result_path(path, "Ch1-7_b2") == tmp_path / "beads_Ch1-7_b2_beam.json"
+
+
+@pytest.mark.slow
+def test_a_bead_cut_from_an_msr_field_is_fitted_saved_by_its_stack_and_bead_and_opened_again(tmp_path):
+    pytest.importorskip("torch")
+    from uipsf.workflows.scan_beads import ScanOptions, simulate_scan
+
+    from smappy.plugins.scanned_beam import fit_one, open_saved
+    # a top-hat, as the other fits here: a Gaussian beam's NA trades off against its fill's width; two beads
+    # 2 µm apart, the left the brighter
+    options = ScanOptions(grid=32, apd_um=0.0, iris_z_mm=0.0, mask="top-hat", na=1.4, excitation_nm=640.0,
+                          emission_nm=667.5)
+    truth = {"iris.na": 1.2, "iris.centre": [0.03, -0.02], "mask.centre": [0.05, 0.0], "mask.radius": 0.7,
+             "emitter.xyz": (0.0, 0.0, 100.0), "photons": 3e5, "background": 2.0}
+    # the field simulated whole, each bead with all its light: a bead simulated alone and pasted into a larger
+    # field has its out-of-focus tails cut at its square, which reads as a higher NA
+    left, _ = simulate_scan(options, dict(truth, **{"emitter.xyz": (-900.0, 0.0, 100.0)}), shape=(41, 81),
+                            step_nm=(50, 50))
+    right, _ = simulate_scan(options, dict(truth, **{"emitter.xyz": (1100.0, 0.0, 100.0), "photons": 1.2e5,
+                                                     "background": 1e-6}), shape=(41, 81), step_nm=(50, 50))
+    dz = float(np.diff(left.z_nm)[0])
+    path = write_msr(tmp_path / "field.msr", left.stack + right.stack, step_nm=50.0, z_step_nm=dz)
+    s = _quick(path)
+    s.stack, s.pattern = "7", "top-hat"                        # an .msr does not say its SLM's pattern
+    done = fit_one(s)
+    row = done.fit.row
+    assert row["stack"] == "Ch1 {7}" and row["bead"] == 1 and row["beads_in_field"] == 2
+    assert row["optics_from"]["na"] == "the file" and row["optics"]["excitation_nm"] == 640.0
+    # the bead cut out alone gives 1.197; the neighbour's out-of-focus light in the ±1 µm box takes 0.013 off
+    assert row["na"] == pytest.approx(1.2, abs=0.02)
+    assert row["mask_params"]["radius"] == pytest.approx(0.7, abs=0.01)
+    assert done.saved == tmp_path / "field_Ch1-7_b1_beam.json"
+    assert (tmp_path / "field_Ch1-7_b1_beam.pdf").exists() and done.entry == f"{path}::Ch1 {{7}}::1"
+    again = open_saved(done.saved)
+    assert np.allclose(again.fit.mu, done.fit.mu, rtol=1e-6) and again.tag == "Ch1-7_b1"
+
+
+def test_the_window_lists_an_msrs_beads_as_scans_and_rings_them_in_their_field(app, tmp_path):
+    from smappy.calibrate.scanned_window import ScannedBeamWindow
+    path = write_msr(tmp_path / "beads.msr", _two_beads())
+    window = ScannedBeamWindow()
+    try:
+        window.add_paths([path])
+        assert [window.file_list.item(i).text() for i in range(window.file_list.count())] == \
+            ["beads.msr  Ch1 {7}  bead 1", "beads.msr  Ch1 {7}  bead 2"]
+        s = window.settings(window.paths[1])
+        assert (s.path, s.stack, s.bead) == (str(path), "Ch1 {7}", 2)
+        browser = window.stack_browser
+        assert browser.acquisitions == window.paths and browser.stacks(1)[0].images.shape == (5, 60, 80)
+        assert sorted((x, y) for a, x, y, _ in browser.positions if a == 1) == [(25, 30), (65, 30)]
+        assert browser.states == {"0:1": "used", "0:2": "found", "1:1": "found", "1:2": "used"}
+        window.add_paths([path])                                # added again: nothing doubled
+        assert len(window.paths) == 2
+    finally:
+        window.close()
+        window.deleteLater()

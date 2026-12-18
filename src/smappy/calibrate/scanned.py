@@ -9,15 +9,23 @@ each plane's stage position (``Event`` → ``z_pos``, µm), the SLM's state and 
 stays at the last pattern, so a file named "Bypass" or "gauss" is a Gaussian beam whatever it says.  A file of
 another microscope records none of it: the scan step and z step are typed.
 
+An Abberior instrument's `.msr` (Imspector's OBF container, `io.obf`) is the other kind: one file holds every
+image of a session -- overviews, z stacks, a stack per detector channel -- each with Imspector's whole parameter
+tree as XML.  Its step and planes are the stack's own axes, in metres; the tree says which laser lit the channel,
+the detector's band, the pinhole and the objective (`msr_optics`), so a fit takes its optics from there
+(*auto*).  A channel no laser lit (a second detector left on) is no scan and is not offered (`msr_stacks`).
+Such a stack is a field of several beads, where the fit takes one: `find_beads` finds them on the stack's sum
+over z, brightest first, and `read_scan` cuts one out, its box kept clear of its neighbours.
+
 No torch here, and no Qt: the form's notice reads a file through `describe_scan` after every edit.
 """
 from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional, Sequence
+from typing import List, Optional, Sequence
 
 import numpy as np
 
@@ -25,6 +33,18 @@ import numpy as np
 MM_TAG = 51123
 #: the PhaseFLUX confocal's scanner, nm per volt (x, y): the data folder's meta file, 2026-11-27
 PHASEFLUX_NM_PER_V = (1324.0, 1907.0)
+#: Imspector's files
+MSR_SUFFIXES = (".msr", ".obf")
+#: a bead's light that must stay out of a neighbour's box: its core's radius, µm (a confocal spot's
+#: first minimum is ~0.3 µm at NA 1.4 and 640 nm)
+BEAD_CORE_UM = 0.3
+#: a peak is a bead of its own where the light between it and a brighter one falls below this share of its
+#: height: real beads 0.9-2 µm apart dip to 0.5 or less, a half-moon's two lobes to 0.98 (`find_beads`)
+SADDLE = 0.8
+#: peaks this close to the field's rim, pixels, are no beads (`find_beads`)
+EDGE_PX = 3
+#: the smallest box half-width a crowded bead is cut with, µm; below it the bead is said to be crowded
+BOX_FLOOR_UM = 0.5
 
 
 @dataclass
@@ -39,6 +59,23 @@ class Scan:
     name: str
     step_from: str = ""
     z_from: str = ""
+    stack_name: str = ""                # an .msr's stack, "Ch1 {13}"; "" for a file of one stack
+    bead: int = 0                       # the bead cut out, brightest first from 1; 0 the whole field
+    beads: int = 0                      # how many beads the field holds (`find_beads`); 0 not looked
+    box: Optional[tuple] = None         # the cut, (x0, y0, width, height) in the stack's pixels
+    optics: dict = field(default_factory=dict)   # what the file says of the optics (`msr_optics`)
+    notes: List[str] = field(default_factory=list)   # what the reading had to say: a crowded bead
+
+    @property
+    def tag(self) -> str:
+        """What tells this scan from the file's others in the names of what is saved for it: "Ch1-13_b2" for
+        bead 2 of an .msr's stack ``Ch1 {13}``; "" for a file's one stack, whole."""
+        parts = []
+        if self.stack_name:
+            parts.append(re.sub(r"[^A-Za-z0-9]+", "-", self.stack_name).strip("-"))
+        if self.bead:
+            parts.append(f"b{self.bead}")
+        return "_".join(parts)
 
 
 def frame_metadata(path) -> list:
@@ -107,10 +144,267 @@ def pattern_rotation(slm: str) -> float:
     return 90.0 if slm.strip().lower().startswith("1dy") else 0.0
 
 
+def is_msr(path) -> bool:
+    return Path(str(path)).suffix.lower() in MSR_SUFFIXES
+
+
+@dataclass
+class MsrStack:
+    """A z stack of an .msr, as its header and Imspector's tree describe it: (planes, y, x), the step (x, y) and
+    each plane's z in nm, the optics (`msr_optics`) and the SLM's state."""
+    index: int
+    name: str                           # Imspector's: "Ch1 {13}", the channel and the measurement's number
+    channel: str
+    shape: tuple
+    step_nm: tuple
+    z_nm: np.ndarray
+    optics: dict
+    slm: str
+
+
+def _imspector(info):
+    """The stack's parameter tree (``imspector`` tag) as XML, None when it has none."""
+    import xml.etree.ElementTree as ET
+    raw = info.tags.get("imspector", b"")
+    try:
+        root = ET.fromstring(raw) if raw else None
+    except ET.ParseError:
+        return None
+    return root if root is not None and root.find("doc") is not None else None
+
+
+def _float(node) -> Optional[float]:
+    try:
+        return float(node.text.split()[0])
+    except (AttributeError, IndexError, ValueError):
+        return None
+
+
+def msr_optics(root, channel: str) -> dict:
+    """What Imspector's tree says of the optics of ``channel`` (a measurement channel's name, "Ch1"): the lasers
+    lit for it (``lasers``, ``excitation_nm`` from the first one's name, "MINFLUX640"), its detector and band
+    (``emission_nm`` the band's centre), the pinhole (µm, Airy units) and the sample-to-pinhole magnification
+    (the objective's times Imspector's ``system_magnification``), the objective and its NA (from its name,
+    "100X_NA1.4_oil_..."), the pixel dwell time.  Keys left out where the tree does not say."""
+    out: dict = {}
+    if root is None:
+        return out
+    channels = root.findall("doc/ExpControl/measurement/channels/item")
+    ch = next((c for c in channels if (c.findtext("name") or "") == channel), None)
+    if ch is None and len(channels) == 1:
+        ch = channels[0]
+    if ch is not None:
+        lasers = [(item.findtext("id") or "", _float(item.find("power/calibrated")))
+                  for item in ch.findall("lasers/item") if (item.findtext("active") or "").strip() == "1"]
+        out["lasers"] = lasers
+        found = re.search(r"(\d{3,4})", lasers[0][0]) if lasers else None
+        if found:
+            out["excitation_nm"] = float(found.group(1))
+        out["detector"] = ch.findtext("detsel/detector") or ""
+        lo, hi = _float(ch.find("detsel/spectral_range/min")), _float(ch.find("detsel/spectral_range/max"))
+        if lo and hi:
+            out["band_nm"] = (lo * 1e9, hi * 1e9)
+            out["emission_nm"] = round((lo + hi) / 2 * 1e9, 1)
+    size = _float(root.find("doc/Pinhole/size_used"))
+    if size:
+        out["pinhole_um"] = size * 1e6
+        au = _float(root.find("doc/Pinhole/size_used_au"))
+        if au:
+            out["pinhole_au"] = au
+    lens = root.findtext("doc/IX83/light_path/oblens") or ""
+    if lens:
+        out["objective"] = lens
+        found = re.search(r"(\d+)X_NA(\d+(?:\.\d+)?)", lens, re.IGNORECASE)
+        if found:
+            out["na"] = float(found.group(2))
+            system = _float(root.find("hwr/Pinhole/system_magnification"))
+            out["magnification"] = float(found.group(1)) * (system or 1.0)
+    dwell = _float(root.find("meta_data/dwelltime_per_pixel"))
+    if dwell:
+        out["dwell_us"] = dwell * 1e6
+    return out
+
+
+def msr_slm(root) -> str:
+    """The SLMs on, with their pattern generator's modes, as Imspector records them: "SLM640 modes 0 1".
+    What a mode number draws is not in the file, so no pattern is read from it."""
+    if root is None:
+        return ""
+    doc = root.find("doc")
+    on = [f"{node.tag} modes {node.findtext('pattern_generator_modes', '').strip()}"
+          for node in doc if node.tag.startswith("SLM") and (node.findtext("is_active") or "").strip() == "1"]
+    return ", ".join(on)
+
+
+def msr_stacks(path, lit_only: bool = True) -> List[MsrStack]:
+    """The z stacks of an .msr (a third axis of more than one plane), each with its step and planes' z from its
+    axes and its optics from Imspector's tree; with ``lit_only`` only those whose channel a laser lit, the
+    channels of a detector left on with nothing to see being no scan."""
+    from ..io import obf
+    out = []
+    for info in obf.stacks(path):
+        res = list(info.res) + [1, 1, 1]
+        if res[2] <= 1 or res[0] <= 1 or res[1] <= 1 or any(r > 1 for r in res[3:]):
+            continue
+        root = _imspector(info)
+        channel = re.sub(r"\s*\{\d+\}\s*$", "", info.name).strip()
+        optics = msr_optics(root, channel)
+        if lit_only and root is not None and not optics.get("lasers"):
+            continue
+        K = res[2]
+        dz = info.length_m[2] / K
+        z = (info.offset_m[2] + (np.arange(K) + 0.5) * dz) * 1e9    # an axis's offset is its first pixel's edge
+        out.append(MsrStack(info.index, info.name, channel, (K, res[1], res[0]),
+                            (info.length_m[0] / res[0] * 1e9, info.length_m[1] / res[1] * 1e9), z, optics,
+                            msr_slm(root)))
+    return out
+
+
+def choose_stack(stacks: Sequence[MsrStack], stack: str = "") -> MsrStack:
+    """The stack named ``stack`` -- its name, "Ch1 {13}", or its measurement's number, "13" --, the first when
+    it is empty."""
+    if not stacks:
+        raise ValueError("the file holds no z stack a laser lit")
+    if not stack:
+        return stacks[0]
+    wanted = stack.strip()
+    for s in stacks:
+        if s.name == wanted or re.search(r"\{%s\}" % re.escape(wanted.strip("{}")), s.name):
+            return s
+    raise ValueError(f"no z stack {wanted!r}: the file holds {', '.join(s.name for s in stacks)}")
+
+
+@dataclass
+class Bead:
+    """A bead in a field: its peak (x, y) in the stack's pixels, its height over the background on the stack's
+    sum, and the box it is cut with (half-width, pixels) -- narrower than asked when a neighbour is near
+    (``crowded``)."""
+    x: int
+    y: int
+    height: float
+    half_px: int
+    crowded: bool = False
+
+
+def find_beads(stack, step_nm: Sequence[float], box_um: float = 1.0) -> List[Bead]:
+    """The beads of a field, brightest first: the peaks of the stack's sum over its planes, smoothed by 200 nm
+    -- enough to make one spot of a donut's ring or a half-moon's two lobes, whose zero fills out of focus
+    anyway --, each with a dip between it and every brighter one (`SADDLE`) and `EDGE_PX` from the rim, higher
+    than a sixth of the brightest's and six times the background's Poisson noise.  Each bead gets a box of ``box_um`` half-width,
+    narrowed to keep a neighbour's core (`BEAD_CORE_UM`) out."""
+    from scipy.ndimage import gaussian_filter, maximum_filter
+    stack = np.asarray(stack, float)
+    px = float(np.mean(step_nm))
+    sigma = 200.0 / px
+    summed = stack.sum(0)
+    # the field's edge values carried on beyond it: a mirrored edge (scipy's default) pulls a bead near the rim
+    # towards its own reflection, and zeros beyond it move a bright rim's maximum inside, where it reads as a bead
+    level = float(np.median(summed))
+    image = gaussian_filter(summed - level, sigma, mode="nearest")
+    # its noise as counts (Poisson) smoothed over the Gaussian's area: the spread of the smoothed image would
+    # take the beads' own tails for noise in a crowded field
+    background = 0.0
+    noise = np.sqrt(max(level, 1.0)) / (2 * np.sqrt(np.pi) * sigma)
+    # local maxima pixel by pixel, each a bead of its own only where the light between it and every brighter one
+    # kept dips (`SADDLE`): a maximum over a window would lose a bead on the flank of a brighter neighbour, and
+    # a distance alone would take a half-moon's two lobes (430 nm apart, no dip between them) for two beads
+    peak = (image == maximum_filter(image, size=3)) & (image > background)
+    # never at the field's rim: a line's turnaround there is bright on some scanners, and a bead cut in half
+    # is no scan to fit (the fit drops the same 3 columns at each line's end)
+    peak[:EDGE_PX], peak[-EDGE_PX:], peak[:, :EDGE_PX], peak[:, -EDGE_PX:] = False, False, False, False
+    ys, xs = np.nonzero(peak)
+    heights = image[ys, xs] - background
+    if not len(heights):
+        return []
+    bright = (heights >= heights.max() / 6) & (heights >= 6 * noise)      # the background's maxima out first
+    ys, xs, heights = ys[bright], xs[bright], heights[bright]
+    order = np.argsort(-heights)
+    kept: list = []
+    t = np.linspace(0.0, 1.0, 64)
+    for i in order:
+        if all(_dips(image, (ys[i], xs[i]), (ys[j], xs[j]), heights[i], t) for j in kept):
+            kept.append(i)
+    kept = np.asarray(kept, int)
+    ys, xs, heights = ys[kept], xs[kept], heights[kept]
+    box = max(int(round(box_um * 1000 / px)), 1)
+    core = BEAD_CORE_UM * 1000 / px
+    floor = max(int(round(BOX_FLOOR_UM * 1000 / px)), 1)
+    out = []
+    for i in range(len(ys)):
+        others = [max(abs(int(xs[j]) - int(xs[i])), abs(int(ys[j]) - int(ys[i]))) for j in range(len(ys)) if j != i]
+        half = box if not others else min(box, int(min(others) - core))
+        out.append(Bead(int(xs[i]), int(ys[i]), float(heights[i]), max(half, floor), half < box))
+    return out
+
+
+def _dips(image, a, b, height: float, t) -> bool:
+    """Whether the smoothed field falls below `SADDLE` of ``height`` on the line from peak ``a`` to ``b``."""
+    from scipy.ndimage import map_coordinates
+    line = map_coordinates(image, [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], order=1)
+    return float(line.min()) < SADDLE * height
+
+
+def cut(stack, bead: Bead) -> tuple:
+    """The bead's box of the stack, cut at the field's edge: (planes, (x0, y0, width, height))."""
+    K, Y, X = np.shape(stack)
+    x0, x1 = max(bead.x - bead.half_px, 0), min(bead.x + bead.half_px + 1, X)
+    y0, y1 = max(bead.y - bead.half_px, 0), min(bead.y + bead.half_px + 1, Y)
+    return np.asarray(stack)[:, y0:y1, x0:x1], (x0, y0, x1 - x0, y1 - y0)
+
+
 def read_scan(path, nm_per_v: Sequence[float] = PHASEFLUX_NM_PER_V, step_nm: Optional[float] = None,
-              z_step_nm: Optional[float] = None) -> Scan:
-    """A bead scan: its planes through SMAPpy's `open_stack`, its step from the metadata (or ``step_nm``, typed,
-    which wins), its planes' z from the metadata (or ``z_step_nm``, typed, the planes centred on 0)."""
+              z_step_nm: Optional[float] = None, stack: str = "", bead: int = 0, box_um: float = 1.0) -> Scan:
+    """A bead scan: its planes, its step from the metadata (or ``step_nm``, typed, which wins), its planes' z
+    from the metadata (or ``z_step_nm``, typed, the planes centred on 0).  An .msr's stack is ``stack``
+    (`choose_stack`).  ``bead`` k cuts the k-th brightest bead of the field out (`find_beads`, `cut`); 0 is
+    the whole field when it holds one bead, the brightest cut out when it holds more."""
+    if is_msr(path):
+        scan = _read_msr(path, step_nm, z_step_nm, stack)
+    else:
+        scan = _read_tiff(path, nm_per_v, step_nm, z_step_nm)
+    return _with_bead(scan, int(bead or 0), box_um)
+
+
+def _with_bead(scan: Scan, bead: int, box_um: float) -> Scan:
+    found = find_beads(scan.stack, scan.step_nm, box_um)
+    scan.beads = len(found)
+    if bead == 0 and len(found) <= 1:
+        return scan
+    k = bead or 1
+    if k > len(found):
+        raise ValueError(f"{scan.name}: bead {k} asked, the field holds {len(found)}")
+    chosen = found[k - 1]
+    scan.stack, scan.box = cut(scan.stack, chosen)
+    scan.bead = k
+    scan.name = f"{scan.name} bead {k}"
+    if chosen.crowded:
+        scan.notes.append(f"bead {k} has a neighbour near: cut to ±{chosen.half_px * np.mean(scan.step_nm) / 1000:.2f} "
+                          f"µm rather than ±{box_um:g} µm")
+    w, h = scan.box[2], scan.box[3]
+    if min(w, h) < 2 * chosen.half_px + 1:
+        scan.notes.append(f"bead {k} is near the field's edge: its box is cut to {w} x {h} pixels")
+    return scan
+
+
+def _read_msr(path, step_nm, z_step_nm, stack: str) -> Scan:
+    from ..io import obf
+    s = choose_stack(msr_stacks(path), stack)
+    info = obf.stacks(path)[s.index]
+    data = obf.read_stack(path, info).astype(float)
+    if step_nm:
+        step, step_from = (float(step_nm), float(step_nm)), "typed"
+    else:
+        step, step_from = s.step_nm, f"the stack's axes ({s.step_nm[0]:g} x {s.step_nm[1]:g} nm)"
+    K = data.shape[0]
+    if z_step_nm:
+        z, z_from = (np.arange(K) - (K - 1) / 2) * float(z_step_nm), "typed, centred on 0"
+    else:
+        z, z_from = s.z_nm, "the stack's z axis"
+    return Scan(data, step, np.asarray(z, float), s.slm, f"{Path(path).stem} {s.name}", step_from, z_from,
+                stack_name=s.name, optics=s.optics)
+
+
+def _read_tiff(path, nm_per_v, step_nm, z_step_nm) -> Scan:
     from ..io.tiff import open_stack
     source = open_stack(path)
     stack = np.stack([np.asarray(source.frame(i)) for i in range(source.n_frames)]).astype(float)
@@ -137,9 +431,16 @@ def read_scan(path, nm_per_v: Sequence[float] = PHASEFLUX_NM_PER_V, step_nm: Opt
     return Scan(stack, step, np.asarray(z, float), slm_label(first), Path(path).name, step_from, z_from)
 
 
-def describe_scan(path, nm_per_v: Sequence[float] = PHASEFLUX_NM_PER_V) -> dict:
+def describe_scan(path, nm_per_v: Sequence[float] = PHASEFLUX_NM_PER_V, stack: str = "") -> dict:
     """What the form says about a file before a run, without reading its pixels: the planes, the step, the z
-    range and the SLM pattern; ``{}`` keys left out where the file does not say."""
+    range and the SLM pattern -- and of an .msr its lit z stacks (``stacks``), the one ``stack`` names
+    (``stack``) and its optics; ``{}`` keys left out where the file does not say."""
+    if is_msr(path):
+        stacks = msr_stacks(path)
+        s = choose_stack(stacks, stack)
+        return {"planes": s.shape[0], "shape": s.shape[1:], "step_nm": s.step_nm,
+                "z_nm": (float(s.z_nm.min()), float(s.z_nm.max())), "slm": s.slm, "pattern": "none",
+                "stacks": [t.name for t in stacks], "stack": s.name, "optics": s.optics}
     import tifffile
     out = {}
     with tifffile.TiffFile(str(path), is_mmstack=False, is_ome=False) as t:

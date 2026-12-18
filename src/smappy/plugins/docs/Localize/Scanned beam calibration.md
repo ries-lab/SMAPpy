@@ -1,6 +1,6 @@
 ---
 version: "3"
-covers: [uipsf.workflows.scan_beads.fit_scan, uipsf.workflows.scan_beads.fit_best, uipsf.workflows.scan_beads.build, uipsf.workflows.scan_beads.tilt, uipsf.workflows.scan_beads.lit_disc, uipsf.workflows.scan_beads.correlations, uipsf.workflows.scan_beads.simulate_scan, uipsf.model.iris.FresnelIris, uipsf.model.iris.IrisPupil, uipsf.diagnostics.scan_figures.draw_alignment, smappy.calibrate.scanned.read_scan, smappy.calibrate.scanned.pattern_of, smappy.plugins.scanned_beam.scan_options, smappy.plugins.scanned_beam.key_numbers, smappy.plugins.scanned_beam.judge, smappy.plugins.scanned_beam.fit_one, smappy.plugins.scanned_beam.save_result, smappy.plugins.scanned_beam.write_report, smappy.plugins.scanned_beam.changed_settings, smappy.plugins.scanned_beam.log_fit, smappy.plugins.scanned_beam.export_model, uipsf.export.scanned_model.save_scanned_model, smappy.plugins.scanned_beam.log_numbers, uipsf.workflows.scan_beads.beam_of, uipsf.workflows.scan_beads.fixed_coordinates, uipsf.workflows.scan_beads.pattern_offset, smappy.calibrate.scanned.pattern_rotation, uipsf.model.excitation.ExcitationBeam.retarded, uipsf.model.excitation.ExcitationBeam.azimuthal_share, uipsf.model.excitation.ExcitationBeam.zero_fill, uipsf.workflows.scan_beads.retarder_row, uipsf.workflows.scan_beads.canonical_ellipse, uipsf.workflows.scan_beads.handedness_starts]
+covers: [uipsf.workflows.scan_beads.fit_scan, uipsf.workflows.scan_beads.fit_best, uipsf.workflows.scan_beads.build, uipsf.workflows.scan_beads.tilt, uipsf.workflows.scan_beads.lit_disc, uipsf.workflows.scan_beads.correlations, uipsf.workflows.scan_beads.simulate_scan, uipsf.model.iris.FresnelIris, uipsf.model.iris.IrisPupil, uipsf.diagnostics.scan_figures.draw_alignment, smappy.calibrate.scanned.read_scan, smappy.calibrate.scanned.pattern_of, smappy.calibrate.scanned.msr_stacks, smappy.calibrate.scanned.msr_optics, smappy.calibrate.scanned.find_beads, smappy.calibrate.scanned.cut, smappy.plugins.scanned_beam.optics, smappy.plugins.scanned_beam.entries_of, smappy.plugins.scanned_beam.scan_options, smappy.plugins.scanned_beam.key_numbers, smappy.plugins.scanned_beam.judge, smappy.plugins.scanned_beam.fit_one, smappy.plugins.scanned_beam.save_result, smappy.plugins.scanned_beam.write_report, smappy.plugins.scanned_beam.changed_settings, smappy.plugins.scanned_beam.log_fit, smappy.plugins.scanned_beam.export_model, uipsf.export.scanned_model.save_scanned_model, smappy.plugins.scanned_beam.log_numbers, uipsf.workflows.scan_beads.beam_of, uipsf.workflows.scan_beads.fixed_coordinates, uipsf.workflows.scan_beads.pattern_offset, smappy.calibrate.scanned.pattern_rotation, uipsf.model.excitation.ExcitationBeam.retarded, uipsf.model.excitation.ExcitationBeam.azimuthal_share, uipsf.model.excitation.ExcitationBeam.zero_fill, uipsf.workflows.scan_beads.retarder_row, uipsf.workflows.scan_beads.canonical_ellipse, uipsf.workflows.scan_beads.handedness_starts]
 ---
 
 ## What it does
@@ -31,7 +31,15 @@ them (the PhaseFLUX confocal writes `Confocal-StepX/Y` in volts and each
 plane's `z_pos`); for any other file they are typed under *scan*.  What no
 file records -- the scanner's nanometres per volt, the iris, the relays'
 magnification, the detector -- is set in the form; the defaults are the
-PhaseFLUX confocal's.  A widefield bead stack is the
+PhaseFLUX confocal's.
+
+An Abberior instrument's `.msr` is read too.  One file holds every image of
+a session, each with Imspector's settings; the plugin offers its z stacks
+that a laser lit (a second detector left on is no scan), takes the step and
+the planes from the stack itself, and the laser, the detection band, the
+pinhole and the objective's NA from the settings (*auto*).  Such a stack is
+usually a field of several beads: they are found and one is cut out
+(*stack*, *bead*).  A widefield bead stack is the
 [PSF calibration](plugin:Panels/PSF calibration) window's, not this.
 
 A fit takes a minute or a few on a laptop.  The plugin's button opens a
@@ -61,6 +69,51 @@ The SLM's label says which pattern was written: `1Dz..` a top-hat (a donut
 along z), `1Dx` or `1Dy` a half-moon (a donut along x or y).  The mirror that
 sends the beam past the SLM is in no file, so a file named "bypass" or
 "gauss" is taken for a plain Gaussian beam whatever the label says.
+
+An `.msr` stack's step and planes are its own axes, each plane at the centre
+of its slice.  Its optics come from the settings Imspector stored with it:
+the laser lit for the channel (its name, "MINFLUX640", gives 640 nm), the
+middle of the detector's band as the emission, the pinhole's size, and the
+objective's NA and magnification from its name times Imspector's system
+magnification as the pinhole's distance from the sample.  Which pattern its
+SLM showed is not in the file in a form that can be read: Imspector records
+only the pattern generator's mode numbers ("SLM640 modes 0 1"), shown in the
+form's line, and the pattern is chosen under *SLM pattern*.
+
+**A field of several beads.**  The fit takes one bead.  The beads of a field
+are found on the stack summed over its planes, smoothed by 200 nm -- which
+makes one spot of a donut's ring -- as peaks 3 pixels or more from the
+field's rim (where a scan line's turnaround can be bright), higher than a
+sixth of the brightest and six times the background's noise.  A peak is a
+bead of its own only where the light between it and every brighter bead
+dips below 0.8 of its height: two real beads a micrometre apart dip to half
+or less, a half-moon's two lobes, 0.4 µm apart, hardly at all (0.98 on the
+PhaseFLUX's x donut).  They are numbered brightest first, and
+*bead* k is cut out as a box of ±*bead box* round its peak, narrowed so that
+a neighbour's core (0.3 µm round its peak) stays outside, never below
+±0.5 µm.  A field of one bead is fitted whole, as before.
+
+```figure A simulated field of four beads, two of them 0.8 µm apart: the stack's sum over its planes, the beads found and numbered brightest first, and the box each is cut with at a *bead box* of ±0.6 µm -- the close pair's (red) narrowed to keep the other's core out.
+from smappy.calibrate.scanned import find_beads
+from matplotlib.patches import Rectangle
+yy, xx = np.mgrid[:110, :150]
+field = np.full((9, 110, 150), 2.0)
+for x0, y0, h in ((25, 25, 200.0), (125, 25, 150.0), (55, 75, 120.0), (95, 75, 170.0)):
+    w = 5.0 * np.sqrt(1 + (np.arange(-4, 5)[:, None, None] / 2.0) ** 2)
+    field = field + h * 25 / w ** 2 * np.exp(-((xx - x0) ** 2 + (yy - y0) ** 2) / (2 * w ** 2))
+field = np.random.default_rng(1).poisson(field).astype(float)
+beads = find_beads(field, (20.0, 20.0), box_um=0.6)
+ax = fig.subplots()
+ax.imshow(field.sum(0), cmap="magma")
+for k, b in enumerate(beads, start=1):
+    colour = "#e0453a" if b.crowded else "#00e5ff"
+    ax.add_patch(Rectangle((b.x - b.half_px - 0.5, b.y - b.half_px - 0.5), 2 * b.half_px + 1, 2 * b.half_px + 1,
+                           fill=False, edgecolor=colour, linewidth=1.5))
+    ax.text(b.x, b.y, str(k), color="white", ha="center", va="center")
+ax.set_xlabel("x (pixels of 20 nm)")
+ax.set_ylabel("y")
+fig.set_size_inches(6.4, 4.8)
+```
 
 **2. A model of the scan.**  Each count is the light the bead gives back while
 the beam's focus is at that scan position: the beam's intensity at the bead,
@@ -328,6 +381,31 @@ A wrong calibration scales every distance in the sample and the NA with it;
 ### scan.flip
 Wrong, the bead's z comes out mirrored and the tilt's sign flips with it.
 
+### stack
+Shown for an `.msr` only.  The window lists every lit stack's beads itself;
+this is for a run without it, a chain or a script.
+
+### bead
+In the window each bead is a scan of its own in the list, ringed on *Scans*
+with its number.  A bead near the field's edge or with a neighbour within
+about a micrometre is cut narrow, which the result's warnings say: fit
+another if there is one.  A neighbour outside the box still sends its
+out-of-focus light into it: on a simulated top-hat, one 2 µm away at 40 % of
+the brightness lowered the NA by 0.013 with a ±1 µm box and by 0.008 with
+±0.7 µm.  The most isolated bead gives the cleanest numbers.
+
+### scan.box_um
+Large enough to hold the pattern's light out of focus: ±1 µm holds a top-hat
+and a donut over ±1 µm in z.  Smaller boxes fit faster but cut the model's
+tails, which it reads as background.
+
+### excitation_nm
+On *auto* an `.msr`'s laser, else 640 nm, the PhaseFLUX's.
+
+### objective.na
+The NA learnt for the beam stays below this.  On *auto* an `.msr`'s
+objective's, read from its name, else 1.45.
+
 ### objective.bead_nm
 The bead blurs the beam, a donut's zero most; a wrong size is read as
 aberration or as a filled zero.
@@ -412,7 +490,18 @@ plane; off, it is held centred.
 ### detector.diameter_um
 A pinhole smaller than the detector's image is the one that counts: the
 PhaseFLUX's 200 µm pinhole at ×83.3 (2.4 µm in the sample) is smaller than
-its APD at ×25 (3.6 µm effective).
+its APD at ×25 (3.6 µm effective).  On *auto* an `.msr`'s pinhole, else
+90 µm, the PhaseFLUX's APD.
+
+### detector.magnification
+On *auto* an `.msr`'s objective's magnification times Imspector's system
+magnification (×100 × 1.5 = ×150 on the Abberior MINFLUX the first files came
+from), else ×25.  What matters is the pinhole's size in the sample, diameter
+over magnification: 0.4 µm for a 60 µm pinhole at ×150.
+
+### detector.emission_nm
+On *auto* the middle of an `.msr`'s detection band (650-685 nm: 667.5 nm),
+else 680 nm.
 
 ### report
 A report takes a few seconds beside a fit of minutes, so it is on by
@@ -458,7 +547,11 @@ silently: the bead runs off in z and the photons jump.
 
 The text gives the essentials; the result's numbers (`data`) hold all of
 them, and with *save the result* they are written as `<scan>_beam.json` beside
-the scan.  With *report* ticked, every fit -- from the window, a chain or a
+the scan -- for one of an `.msr`'s beads `<file>_<stack>_b<bead>_beam.json`,
+`Zstacks_Ch1-13_b2_beam.json` for bead 2 of stack *Ch1 {13}*, and the report
+and model file alike.  The result keeps which stack and bead it was, the box
+it was cut with, how many beads the field held, and the optics the fit took
+with where each came from (typed, the file or the PhaseFLUX's).  With *report* ticked, every fit -- from the window, a chain or a
 script -- also writes `<scan>_beam.pdf` beside it: a page with the scan's
 name, when it was fitted, the key numbers below, the warnings and the
 settings changed from the defaults (by their labels here; the rest are the

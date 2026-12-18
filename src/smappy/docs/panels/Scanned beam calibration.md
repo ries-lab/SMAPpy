@@ -40,12 +40,16 @@ alone; their numbers are then each scan's own.
 ## Controls
 
 ### bead scans
-The scans to fit, Micro-Manager TIFFs of one bead scanned plane by plane.  A
-tick marks a scan fitted in this window.  Selecting one shows it on *Scans*,
-and its fit, if it has one, on the other pages.
+The scans to fit: Micro-Manager TIFFs of one bead scanned plane by plane, or
+Abberior `.msr` files.  An `.msr` holds several z stacks, each usually a
+field of beads, and is listed as one line per bead of every stack a laser
+lit -- "Zstacks.msr  Ch1 {13}  bead 2" --, numbered brightest first.  A tick
+marks a scan fitted in this window.  Selecting one shows it on *Scans*, and
+its fit, if it has one, on the other pages.
 
 ### Add...
-Scans, or a folder of them.  Scans can also be dropped onto the window.
+Scans, or a folder of them (its TIFFs and `.msr` files).  Scans can also be
+dropped onto the window.
 
 ### Remove
 The selected scans out of the list; their fits stay in the table.
@@ -62,7 +66,8 @@ learnt; with a value typed in, the fit holds them at it.
 Fits the selected scans one after another (all of them when none is
 selected), each shown as soon as it is done, with the time left.  With *save
 the result* on, each fit is written as `<scan>_beam.json` beside its scan,
-and with *report* on its PDF report as `<scan>_beam.pdf`.
+and with *report* on its PDF report as `<scan>_beam.pdf`; a bead of an `.msr`
+as `<file>_<stack>_b<bead>_beam.json`, `Zstacks_Ch1-13_b2_beam.json`.
 
 ### Stop
 Stops after the current step.  The scans already fitted are kept.
@@ -70,7 +75,9 @@ Stops after the current step.  The scans already fitted are kept.
 ### Scans
 The scans as recorded, one plane at a time: a slider over the scans, one
 over the planes.  Before fitting, it shows whether the bead is alone, in the
-middle of the field, and in focus somewhere in the stack.
+middle of the field, and in focus somewhere in the stack.  An `.msr`'s bead
+is shown in its whole field, every bead of the field ringed with its number
+and the selected line's in blue: the ring is the box it is cut with.
 
 ### Numbers
 The selected fit's numbers in plain words, with the warnings.  A number

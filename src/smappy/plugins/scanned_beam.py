@@ -25,7 +25,7 @@ import numpy as np
 
 from . import Context, FormState, Notice, Plot, Plugin, Result, Stopped, param, register
 
-TIFF_FILTER = "Image stacks (*.tif *.tiff *.ome.tif);;All files (*)"
+TIFF_FILTER = "Bead scans (*.tif *.tiff *.ome.tif *.msr *.obf);;All files (*)"
 
 PATTERN_CHOICES = [("auto", "auto"), ("none", "none"), ("top-hat", "top-hat"), ("half-moon", "half-moon"),
                    ("vortex", "vortex")]
@@ -51,6 +51,15 @@ SHOWN_ONLY = ("units",)
 LEARNT = "learnt"
 HELD = "empty: learnt; a value: held at it"
 
+#: the optics a file does not say, the PhaseFLUX confocal's: the objective's NA, the laser, the beads' emission,
+#: the APD (90 µm behind ×25); the names `scan_beads.ScanOptions`'
+PHASEFLUX_OPTICS = {"na": 1.45, "excitation_nm": 640.0, "emission_nm": 680.0, "apd_um": 90.0, "pinhole_mag": 25.0}
+#: each optics value's field, and the key of what the file says (`calibrate.scanned.msr_optics`)
+OPTICS_FIELDS = {"na": ("objective.na", "na"), "excitation_nm": ("excitation_nm", "excitation_nm"),
+                 "emission_nm": ("detector.emission_nm", "emission_nm"),
+                 "apd_um": ("detector.diameter_um", "pinhole_um"),
+                 "pinhole_mag": ("detector.magnification", "magnification")}
+
 #: what `describe` read of a file, by (path, modification time): it is asked after every edit
 _SEEN: Dict[Tuple[str, float], dict] = {}
 
@@ -63,8 +72,8 @@ class ScanPart:
     nm_per_v_y: float = param(1907.0, label="scanner y", unit="nm/V", min=0.0,
                               help="the scanner's calibration in y")
     step_nm: Optional[float] = param(None, label="scan step", unit="nm", min=0.0,
-                                     help="auto: the file's Confocal-StepX/Y times the scanner's calibration; "
-                                          "typed for a file that does not record it")
+                                     help="auto: the file's (a TIFF's Confocal-StepX/Y times the scanner's "
+                                          "calibration, an .msr's axes); typed for a file that does not record it")
     z_step_nm: Optional[float] = param(None, label="z step", unit="nm", min=0.0,
                                        help="auto: each plane's stage z_pos from the file; typed, the planes are "
                                             "centred on 0")
@@ -72,11 +81,16 @@ class ScanPart:
                        help="the stage moved the sample, not the objective: z is the other way")
     z_range_um: float = param(0.0, label="z range", unit="± µm", min=0.0,
                               help="only the planes within this of the stage's zero; 0 all")
+    box_um: float = param(1.0, label="bead box", unit="± µm", min=0.2,
+                          help="a bead cut from a field of several: this far round its peak, less where a "
+                               "neighbour is near")
 
 
 @dataclass
 class ObjectivePart:
-    na: float = param(1.45, label="NA", min=0.1, max=1.7, help="the objective's: the learnt NA's upper bound")
+    na: Optional[float] = param(None, label="NA", min=0.1, max=1.7,
+                                help="the objective's: the learnt NA's upper bound; auto: the file's objective, "
+                                     "else 1.45 (PhaseFLUX)")
     focal_mm: float = param(1.8, label="focal length", unit="mm", min=0.1,
                             help="the objective's: with the NA, the back aperture's radius")
     n_imm: float = param(1.518, label="immersion index", min=1.0, max=2.0, advanced=True,
@@ -161,14 +175,17 @@ class RetarderPart:
 
 @dataclass
 class DetectorPart:
-    diameter_um: float = param(90.0, label="detector", unit="µm", min=0.0,
-                               help="the detector's (or pinhole's) diameter where it is; 0 an open detector "
-                                    "(PhaseFLUX: the APD acts as 90 µm behind ×25)")
-    magnification: float = param(25.0, label="sample to detector", unit="×", min=0.01,
-                                 help="the magnification from the sample to that plane (PhaseFLUX: ×25 to the "
-                                      "APD, ×83.3 to the pinhole)")
-    emission_nm: float = param(680.0, label="emission", unit="nm", min=300.0, max=1200.0,
-                               help="the beads' emission, for the detection's PSF")
+    diameter_um: Optional[float] = param(None, label="detector", unit="µm", min=0.0,
+                                         help="the detector's (or pinhole's) diameter where it is; 0 an open "
+                                              "detector; auto: an .msr's pinhole, else 90 (PhaseFLUX: the APD "
+                                              "acts as 90 µm behind ×25)")
+    magnification: Optional[float] = param(None, label="sample to detector", unit="×", min=0.01,
+                                           help="the magnification from the sample to that plane; auto: an .msr's "
+                                                "objective times Imspector's system magnification, else ×25 "
+                                                "(PhaseFLUX: ×25 to the APD, ×83.3 to the pinhole)")
+    emission_nm: Optional[float] = param(None, label="emission", unit="nm", min=300.0, max=1200.0,
+                                         help="the beads' emission, for the detection's PSF; auto: the middle of "
+                                              "an .msr's detection band, else 680")
     offset: bool = param(True, label="learn its offset",
                          help="the detector's offset from the beam, learnt; off: held centred")
 
@@ -196,12 +213,18 @@ class FitPart:
 @dataclass
 class ScannedBeamSettings:
     path: str = param("", label="bead scan", kind="open_file", file_filter=TIFF_FILTER,
-                      help="one bead's z stack from a scanning microscope (a Micro-Manager TIFF)")
+                      help="a bead z stack from a scanning microscope: a Micro-Manager TIFF, or an Abberior .msr")
+    stack: str = param("", label="stack", choices=lambda: [("", "the first")],
+                       help="an .msr's z stack, by name (Ch1 {13}) or number (13); empty: the first a laser lit")
+    bead: int = param(0, label="bead", min=0, beside=True,
+                      help="which bead of the field, brightest first; 0: the whole field when it holds one bead, "
+                           "the brightest when it holds more")
     pattern: str = param("auto", label="SLM pattern", choices=PATTERN_CHOICES,
                          help="auto: from the SLM's label, and none for a file named 'bypass' or 'gauss'; top-hat a z "
                               "donut, half-moon an x or y donut, vortex a 2-D donut")
-    excitation_nm: float = param(640.0, label="excitation", unit="nm", min=300.0, max=1200.0,
-                                 help="the laser's wavelength")
+    excitation_nm: Optional[float] = param(None, label="excitation", unit="nm", min=300.0, max=1200.0,
+                                           help="the laser's wavelength; auto: an .msr's laser lit for the "
+                                                "channel, else 640")
     scan: ScanPart = param(default_factory=ScanPart, label="scan", collapsed=True)
     objective: ObjectivePart = param(default_factory=ObjectivePart, label="objective", collapsed=True)
     beam: BeamPart = param(default_factory=BeamPart, label="beam", collapsed=True)
@@ -265,11 +288,14 @@ class ScannedBeamCalibration(Plugin):
         if settings.path:
             s = settings.scan
             try:
-                seen = _seen(settings.path, (s.nm_per_v_x, s.nm_per_v_y))
+                seen = _seen(settings.path, (s.nm_per_v_x, s.nm_per_v_y), settings.stack)
             except Exception as error:  # noqa: BLE001 -- any unreadable file: the form says why
                 problem = f"{Path(settings.path).name}: {error}"
         pattern = settings.pattern if settings.pattern != "auto" else seen.get("pattern", "none")
-        state = _form_state(settings, pattern, seen.get("slm", ""))
+        state = _form_state(settings, pattern, seen.get("slm", ""), seen.get("optics", {}))
+        state.shown["stack"] = "stacks" in seen
+        if "stacks" in seen:
+            state.choices["stack"] = [("", f"the first, {seen['stacks'][0]}")] + [(n, n) for n in seen["stacks"]]
         if problem:
             state.notice = Notice(problem, kind="warning")
             return state
@@ -287,7 +313,10 @@ class ScannedBeamCalibration(Plugin):
         if "z_nm" in seen and s.z_step_nm is None:
             parts.append(f"z {seen['z_nm'][0] / 1000:+.1f} to {seen['z_nm'][1] / 1000:+.1f} µm")
         if seen.get("slm"):
-            parts.append(f"SLM {seen['slm']}")
+            parts.append(f"SLM {seen['slm']}" if not seen["slm"].startswith("SLM") else seen["slm"])
+        if "stack" in seen:
+            parts.insert(0, seen["stack"])
+            parts.append("the beads are found and cut at the run")
         parts.append(f"pattern: {pattern}")
         missing = [what for what, key, typed in (("scan step", "step_nm", s.step_nm),
                                                  ("z positions", "z_nm", s.z_step_nm))
@@ -301,7 +330,25 @@ class ScannedBeamCalibration(Plugin):
         return state
 
 
-def _form_state(settings: ScannedBeamSettings, pattern: str, slm: str) -> FormState:
+def optics(settings: ScannedBeamSettings, said: Optional[dict] = None) -> Tuple[dict, dict]:
+    """The optics the fit takes, by `ScanOptions`' names, and where each came from: typed, the file's
+    (``said``, `calibrate.scanned.msr_optics`), else the PhaseFLUX confocal's (`PHASEFLUX_OPTICS`)."""
+    said = said or {}
+    values, origin = {}, {}
+    for name, (where, key) in OPTICS_FIELDS.items():
+        typed = settings
+        for part in where.split("."):
+            typed = getattr(typed, part)
+        if typed is not None:
+            values[name], origin[name] = float(typed), "typed"
+        elif said.get(key) is not None:
+            values[name], origin[name] = float(said[key]), "the file"
+        else:
+            values[name], origin[name] = PHASEFLUX_OPTICS[name], "PhaseFLUX"
+    return values, origin
+
+
+def _form_state(settings: ScannedBeamSettings, pattern: str, slm: str, said: Optional[dict] = None) -> FormState:
     """What is shown, read and hinted for ``pattern``: a pattern's own fields only, the fill's for its kind, the
     beam's greyed and showing the result's values when they come from another fit (*beam from*)."""
     b, m = settings.beam, settings.mask
@@ -320,8 +367,12 @@ def _form_state(settings: ScannedBeamSettings, pattern: str, slm: str) -> FormSt
     active = {"beam.iris_mm": b.iris == "shadow", "fit.edge_columns": settings.fit.background == "line ends",
               "beam.fill": not over, "beam.na": not over, "beam.na_start": not over and b.na is None,
               "beam.iris_x": not over, "beam.iris_y": not over, "mask.radius_start": m.radius is None,
-              "detector.offset": settings.detector.diameter_um > 0}
+              "detector.offset": optics(settings, said)[0]["apd_um"] > 0}
     hints = {}
+    values, origin = optics(settings, said)
+    for name, (where, _) in OPTICS_FIELDS.items():
+        if origin[name] != "typed":
+            hints[where] = f"{values[name]:g}" + (" (the file)" if origin[name] == "the file" else "")
     for key, value in (("beam.na", f"from {_na_start(pattern, b):g}"), ("beam.iris_x", "from 0"),
                        ("beam.iris_y", "from 0"), ("beam.fill_width", "from 1"), ("beam.fall_off", "from 0.1"),
                        ("beam.angle_deg", "from 0"), ("mask.centre_x", "from 0"), ("mask.centre_y", "from 0"),
@@ -332,7 +383,7 @@ def _form_state(settings: ScannedBeamSettings, pattern: str, slm: str) -> FormSt
                        ("retarder.centre_y", "from 0")):
         hints[key] = f"{LEARNT}, {value}"
     if over:
-        hints["beam.na"] = f"the objective's, {settings.objective.na * OVERFILLED_NA:.3f}"
+        hints["beam.na"] = f"the objective's, {values['na'] * OVERFILLED_NA:.3f}"
         hints["beam.iris_x"] = hints["beam.iris_y"] = "0"
     titles = {}
     row = _beam_row(b.beam_from) if b.beam_from else None
@@ -375,6 +426,13 @@ class Fitted:
     warnings: List[str]
     saved: Optional[Path]
     settings: "ScannedBeamSettings"
+    tag: str = ""                       # which of a file's scans: an .msr's stack, a bead (`Scan.tag`)
+
+    @property
+    def entry(self) -> str:
+        """The scan as the window lists it (`scan_entry`): the file, and which of its scans."""
+        row = self.fit.row
+        return scan_entry(self.path, row.get("stack", self.settings.stack), row.get("bead", self.settings.bead))
 
 
 def fit_one(settings: ScannedBeamSettings, progress=None, cancel=None, report=None) -> Fitted:
@@ -385,32 +443,35 @@ def fit_one(settings: ScannedBeamSettings, progress=None, cancel=None, report=No
 
     from ..calibrate.scanned import read_scan
     s = settings.scan
-    scan = read_scan(settings.path, (s.nm_per_v_x, s.nm_per_v_y), s.step_nm, s.z_step_nm)
-    options = scan_options(settings, scan.slm, scan.name)
+    scan = read_scan(settings.path, (s.nm_per_v_x, s.nm_per_v_y), s.step_nm, s.z_step_nm, settings.stack,
+                     settings.bead, s.box_um)
+    options = scan_options(settings, scan.slm, scan.name, scan.optics)
     if report is not None:
         report(f"{scan.name}: {scan.stack.shape[0]} planes of {scan.stack.shape[1]} x {scan.stack.shape[2]}, "
                f"{options.mask if options.mask != 'none' else 'Gaussian'} beam")
     fit = fit_best(ScanData(scan.stack, scan.step_nm, scan.z_nm, scan.slm, scan.name), options, progress, cancel)
     row = fit.row
     row["step_from"], row["z_from"] = scan.step_from, scan.z_from
+    row.update(_scan_record(scan, settings))
     row["fitted"] = datetime.now().isoformat(timespec="seconds")
     if settings.beam.beam_from:
         row["beam_from"] = Path(settings.beam.beam_from).name
     lines = [f"{what}: {value}" for what, value in key_numbers(row, settings.units)]
     saved = None
     if settings.save:
-        saved = save_result(settings.path, row, settings, fit.p)
+        saved = save_result(settings.path, row, settings, fit.p, scan.tag)
         lines.append(f"saved as {saved.name}")
-    done = Fitted(scan.name, str(settings.path), fit, "\n".join(lines), judge(row), saved, settings)
+    done = Fitted(scan.name, str(settings.path), fit, "\n".join(lines), scan.notes + judge(row), saved, settings,
+                  scan.tag)
     try:
         log_fit(done)
     except OSError as error:                            # a shared folder away: said, the fit kept
         done.warnings.append(f"not logged: {error}")
     if settings.report:
-        written = write_report([done], report_path(settings.path))
+        written = write_report([done], report_path(settings.path, scan.tag))
         done.text += f"\nreport: {written.name}"
     if settings.model_file:
-        written = export_model(done, model_path(settings.path))
+        written = export_model(done, model_path(settings.path, scan.tag))
         done.text += f"\nmodel file: {written.name}"
     return done
 
@@ -436,15 +497,18 @@ def open_saved(path, scan_path=None) -> Fitted:
         raise FileNotFoundError(f"the scan of {Path(path).name} is not where it was fitted ({settings.path})")
     settings = dataclasses.replace(settings, path=str(found))
     s = settings.scan
-    scan = read_scan(found, (s.nm_per_v_x, s.nm_per_v_y), s.step_nm, s.z_step_nm)
-    options = scan_options(settings, scan.slm, scan.name)
+    scan = read_scan(found, (s.nm_per_v_x, s.nm_per_v_y), s.step_nm, s.z_step_nm,
+                     entry["result"].get("stack", settings.stack), entry["result"].get("bead", settings.bead),
+                     s.box_um)
+    options = scan_options(settings, scan.slm, scan.name, scan.optics)
     p = {k: torch.tensor(v, dtype=DT) for k, v in entry["parameters"].items()}
     fit = model_for(ScanData(scan.stack, scan.step_nm, scan.z_nm, scan.slm, scan.name), options, p)
     row = dict(entry["result"])
     fit.row = row
     lines = [f"{what}: {value}" for what, value in key_numbers(row, settings.units)] + \
         [f"opened from {Path(path).name}"]
-    return Fitted(scan.name, str(found), fit, "\n".join(lines), judge(row), Path(path), settings)
+    return Fitted(scan.name, str(found), fit, "\n".join(lines), scan.notes + judge(row), Path(path), settings,
+                  scan.tag)
 
 
 #: the result's figures, by name, the first the main one
@@ -499,9 +563,10 @@ def _rotation_start(mask: PatternPart, slm: str) -> float:
     return float(mask.rotation_deg) if mask.rotation_deg is not None else pattern_rotation(slm)
 
 
-def scan_options(settings: ScannedBeamSettings, slm: str = "", name: str = ""):
-    """The settings as `uipsf.workflows.scan_beads.ScanOptions`: the pattern resolved from the file, every value
-    field typed held (`ScanOptions.fixed`), an overfilled objective as the skill fits it (the iris held open and
+def scan_options(settings: ScannedBeamSettings, slm: str = "", name: str = "", said: Optional[dict] = None):
+    """The settings as `uipsf.workflows.scan_beads.ScanOptions`: the pattern resolved from the file, the optics
+    on *auto* from what the file says (``said``) else the PhaseFLUX confocal's (`optics`), every value field
+    typed held (`ScanOptions.fixed`), an overfilled objective as the skill fits it (the iris held open and
     centred, a flat fill), and the beam held at another fit's with *beam from*."""
     import dataclasses
 
@@ -511,6 +576,7 @@ def scan_options(settings: ScannedBeamSettings, slm: str = "", name: str = ""):
     pattern = settings.pattern if settings.pattern != "auto" else pattern_of(slm, name)
     b, m, o, d, f, s = settings.beam, settings.mask, settings.objective, settings.detector, settings.fit, settings.scan
     overfilled = b.iris == "overfilled"
+    seen, _ = optics(settings, said)
     fixed: Dict[str, object] = {}
     same: Dict[str, object] = {}
     if b.beam_from:
@@ -519,7 +585,7 @@ def scan_options(settings: ScannedBeamSettings, slm: str = "", name: str = ""):
             raise ValueError(f"cannot read a scanned beam result from {b.beam_from}")
         same, fixed = beam_of(row)
     elif overfilled:                             # the objective's aperture cuts: an iris held open and centred
-        fixed.update(na=o.na * OVERFILLED_NA, iris_centre=[0.0, 0.0])
+        fixed.update(na=seen["na"] * OVERFILLED_NA, iris_centre=[0.0, 0.0])
     else:
         if b.na is not None:
             fixed["na"] = b.na
@@ -547,7 +613,7 @@ def scan_options(settings: ScannedBeamSettings, slm: str = "", name: str = ""):
             fixed[name_] = value
     if pattern in ("top-hat", "vortex") and (m.centre_x is not None or m.centre_y is not None):
         fixed["mask_centre"] = [m.centre_x, m.centre_y]
-    if d.diameter_um and not d.offset:
+    if seen["apd_um"] and not d.offset:
         fixed["detector_offset_nm"] = [0.0, 0.0]
     r = settings.retarder
     order = {"none": 0, "m = 1": 1, "m = 2": 2}[r.plate]
@@ -559,15 +625,16 @@ def scan_options(settings: ScannedBeamSettings, slm: str = "", name: str = ""):
         if r.centre_x is not None or r.centre_y is not None:
             fixed["retarder_centre"] = [r.centre_x, r.centre_y]
     options = ScanOptions(
-        na=o.na, n_imm=o.n_imm, n_med=o.n_med, excitation_nm=settings.excitation_nm, emission_nm=d.emission_nm,
+        na=seen["na"], n_imm=o.n_imm, n_med=o.n_med, excitation_nm=seen["excitation_nm"],
+        emission_nm=seen["emission_nm"],
         bead_radius_nm=o.bead_nm / 2, flip=s.flip, z_max_um=s.z_range_um, modes=parse_modes(b.modes),
         na_start=_na_start(pattern, b), fill=fill, iris=True, iris_z_mm=b.iris_mm if b.iris == "shadow" else 0.0,
         f_obj_mm=o.focal_mm, slm_to_bfp=b.slm_to_bfp, polarisation="linear" if chi == 0.0 else "elliptical",
         mask=pattern, mask_radius=m.radius_start, mask_rotation_deg=_rotation_start(m, slm), mask_charge=m.charge,
         balance=m.balance and pattern in ("top-hat", "half-moon"), retarder=order,
         retarder_rotation_deg=r.rotation_deg or 0.0, retarder_hwp=bool(order) and r.setup == "circular + HWP",
-        apd_um=d.diameter_um,
-        pinhole_mag=d.magnification, per_plane=f.photons == "per plane",
+        apd_um=seen["apd_um"],
+        pinhole_mag=seen["pinhole_mag"], per_plane=f.photons == "per plane",
         bleach_order=BLEACH_ORDER if f.photons == "bleaching" else 0, background=f.background,
         edge_columns=f.edge_columns, fixed=fixed, grid=f.grid, iters=f.iterations, starts=f.starts,
         correlations=f.errors)
@@ -591,26 +658,90 @@ def _beam_row(path: str) -> Optional[dict]:
         return None
 
 
-def _seen(path: str, nm_per_v) -> dict:
+def _seen(path: str, nm_per_v, stack: str = "") -> dict:
     from ..calibrate.scanned import describe_scan
     p = Path(path)
-    key = (f"{p}|{nm_per_v}", p.stat().st_mtime)
+    key = (f"{p}|{nm_per_v}|{stack}", p.stat().st_mtime)
     if key not in _SEEN:
         _SEEN.clear()
-        _SEEN[key] = describe_scan(p, nm_per_v)
+        _SEEN[key] = describe_scan(p, nm_per_v, stack)
     return _SEEN[key]
 
 
-def result_path(path) -> Path:
-    """Where a scan's result is saved: ``<scan>_beam.json`` beside it."""
-    return Path(path).with_name(Path(path).stem + "_beam.json")
+def _scan_record(scan, settings: ScannedBeamSettings) -> dict:
+    """What the result line keeps of where the scan came from: an .msr's stack, the bead cut out of the field
+    and its box, how many beads the field held, and the optics as the fit took them and from where."""
+    values, origin = optics(settings, scan.optics)
+    out = {"optics": values, "optics_from": origin}
+    if scan.stack_name:
+        out["stack"] = scan.stack_name
+    if scan.bead:
+        out.update(bead=scan.bead, box_px=list(scan.box))
+    if scan.beads:
+        out["beads_in_field"] = scan.beads
+    if scan.optics:
+        out["file_optics"] = {k: v for k, v in scan.optics.items() if k != "lasers"}
+    return out
 
 
-def save_result(path, row: dict, settings, parameters: Optional[dict] = None) -> Path:
+#: an entry of the window's list: a file, and which of its scans -- "<path>::<stack>::<bead>"
+ENTRY_SEP = "::"
+
+
+def scan_entry(path, stack: str = "", bead: int = 0) -> str:
+    """One scan of a file as a string the window lists and keeps its results by: the path alone for a file's
+    one stack, whole; else the path, the stack and the bead (`split_entry`)."""
+    if not stack and not bead:
+        return str(path)
+    return ENTRY_SEP.join((str(path), stack, str(int(bead or 0))))
+
+
+def split_entry(entry: str) -> Tuple[str, str, int]:
+    """(path, stack, bead) of a `scan_entry`."""
+    parts = str(entry).split(ENTRY_SEP)
+    if len(parts) != 3:
+        return str(entry), "", 0
+    return parts[0], parts[1], int(parts[2] or 0)
+
+
+def entries_of(path, box_um: float = 1.0) -> List[str]:
+    """The scans a file holds, as the window lists them: a TIFF's one; an .msr's lit z stacks
+    (`calibrate.scanned.msr_stacks`), a bead each of every one, found as a fit will find them."""
+    from ..calibrate import scanned
+    if not scanned.is_msr(path):
+        return [str(path)]
+    from ..io import obf
+    out = []
+    infos = obf.stacks(path)
+    for s in scanned.msr_stacks(path):
+        data = obf.read_stack(path, infos[s.index]).astype(float)
+        found = scanned.find_beads(data, s.step_nm, box_um)
+        out += [scan_entry(path, s.name, k) for k in range(1, len(found) + 1)] or [scan_entry(path, s.name, 0)]
+    return out
+
+
+def entry_label(entry: str) -> str:
+    """An entry as the list shows it: "Zstacks.msr  Ch1 {13}  bead 2"."""
+    path, stack, bead = split_entry(entry)
+    return "  ".join([Path(path).name] + ([stack] if stack else []) + ([f"bead {bead}"] if bead else []))
+
+
+def _named(path, tag: str, suffix: str) -> Path:
+    stem = Path(path).stem + (f"_{tag}" if tag else "")
+    return Path(path).with_name(stem + suffix)
+
+
+def result_path(path, tag: str = "") -> Path:
+    """Where a scan's result is saved: ``<scan>_beam.json`` beside it; ``<scan>_<tag>_beam.json`` for one of a
+    file's several (`calibrate.scanned.Scan.tag`: an .msr's stack, a bead)."""
+    return _named(path, tag, "_beam.json")
+
+
+def save_result(path, row: dict, settings, parameters: Optional[dict] = None, tag: str = "") -> Path:
     """The result line, the settings and the model's parameters as ``<scan>_beam.json`` beside the scan: what a
     log of the microscope's days reads (§8a step 5), what *beam from* takes, and what `open_saved` draws again
     without fitting."""
-    where = result_path(path)
+    where = result_path(path, tag)
     entry = {"plugin": "Localize/Scanned beam calibration", "version": ScannedBeamCalibration.version,
              "settings": asdict(settings), "result": row}
     if parameters is not None:
@@ -619,14 +750,14 @@ def save_result(path, row: dict, settings, parameters: Optional[dict] = None) ->
     return where
 
 
-def report_path(path) -> Path:
-    """Where a scan's report is written: ``<scan>_beam.pdf`` beside it."""
-    return Path(path).with_name(Path(path).stem + "_beam.pdf")
+def report_path(path, tag: str = "") -> Path:
+    """Where a scan's report is written: ``<scan>[_<tag>]_beam.pdf`` beside it."""
+    return _named(path, tag, "_beam.pdf")
 
 
-def model_path(path) -> Path:
-    """Where a scan's model file is written: ``<scan>_beam.h5`` beside it."""
-    return Path(path).with_name(Path(path).stem + "_beam.h5")
+def model_path(path, tag: str = "") -> Path:
+    """Where a scan's model file is written: ``<scan>[_<tag>]_beam.h5`` beside it."""
+    return _named(path, tag, "_beam.h5")
 
 
 def export_model(fitted, path) -> Path:
@@ -864,11 +995,11 @@ def log_path(settings: "ScannedBeamSettings") -> Path:
 
 
 def settings_hash(settings: "ScannedBeamSettings") -> str:
-    """A short hash of what the fit ran with -- every setting but the scan, where it is written and what is
-    written -- so that a log's lines fitted alike group together."""
+    """A short hash of what the fit ran with -- every setting but the scan (its file, stack and bead), where it
+    is written and what is written -- so that a log's lines fitted alike group together."""
     import hashlib
     values = asdict(settings)
-    for name in ("path", "save", "report", "model_file", "log", *SHOWN_ONLY):
+    for name in ("path", "stack", "bead", "save", "report", "model_file", "log", *SHOWN_ONLY):
         values.pop(name, None)
     text = json.dumps(values, sort_keys=True, default=str)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
@@ -915,7 +1046,7 @@ def log_fit(fitted: "Fitted") -> Path:
     later."""
     row = fitted.fit.row
     entry = {"date": row.get("fitted") or datetime.now().isoformat(timespec="seconds"),
-             "scan": str(fitted.path), "stack": row.get("stack"),
+             "scan": str(fitted.path), "stack": row.get("stack"), "bead": row.get("bead"),
              "result": str(fitted.saved) if fitted.saved is not None else None,
              "numbers": log_numbers(row), "settings": settings_hash(fitted.settings),
              "plugin_version": ScannedBeamCalibration.version, "microscope": None, "microscope_version": None}

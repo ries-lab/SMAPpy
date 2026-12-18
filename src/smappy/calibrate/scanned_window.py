@@ -11,6 +11,11 @@ scans, and the comparison is the point (decided with Jonas, 2026-12-08).
 starts one.  *Fit* fits the scans selected in the list, all of them when none is.  The settings are the same for
 every scan; the pattern on *auto* is each scan's own, from its SLM label.
 
+**A file of several scans.**  An Abberior `.msr` holds several z stacks, each a field of beads, where a fit
+takes one bead: it is listed as an entry per bead of every lit stack (`scanned_beam.entries_of`), kept and
+fitted by its entry (`scan_entry`: the path, the stack, the bead), and *Scans* shows the whole field with its
+beads ringed and numbered, the entry's own in blue.
+
 **The beam shared between patterns.**  The beam before the SLM does not change with the pattern the SLM shows,
 so a Gaussian scan's fit -- NA, iris, fill, aberrations -- can be held in the pattern scans' fits, which then
 learn only their pattern, bead and detector (*beam from*, `scan_beads.beam_of`).  *Hold this beam in the
@@ -27,6 +32,7 @@ import time
 from pathlib import Path
 from typing import Dict, List, Optional
 
+import numpy as np
 from PySide6.QtCore import QObject, Qt, QThread, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
@@ -62,6 +68,10 @@ from ..plugins.scanned_beam import (
     TIFF_FILTER,
     ScannedBeamSettings,
     key_numbers,
+    entries_of,
+    entry_label,
+    scan_entry,
+    split_entry,
     table_row,
 )
 
@@ -121,6 +131,9 @@ class ScannedBeamWindow(QMainWindow):
         self.tabs = QTabWidget()
         self.tabs.setElideMode(Qt.ElideNone)
         self.stack_browser = StackBrowser()
+        self.stack_browser.reader = self._browse
+        self.stack_browser.label = entry_label
+        self._fields: Dict[tuple, tuple] = {}     # (path, stack) -> (BeadStack, beads): *Scans*' fields
         self.tabs.addTab(self.stack_browser, "Scans")
         self.numbers = QPlainTextEdit(readOnly=True)
         self.tabs.addTab(self.numbers, "Numbers")
@@ -266,15 +279,17 @@ class ScannedBeamWindow(QMainWindow):
         return panel
 
     def settings(self, path: str = "") -> ScannedBeamSettings:
-        """The form's settings for the scan at ``path``."""
-        return dataclasses.replace(self.form.value(), path=str(path))
+        """The form's settings for the scan at ``path``, an entry of the list (`scan_entry`)."""
+        file, stack, bead = split_entry(path)
+        return dataclasses.replace(self.form.value(), path=str(file), stack=stack, bead=bead)
 
     def take_settings(self, settings: ScannedBeamSettings) -> None:
         """The plugin's settings into the form, its scan added to the list (the plugin's button)."""
         self.form.set(settings)
-        self.form.set_shown({"path": False})
+        self.form.set_shown({"path": False, "stack": False, "bead": False})
         if settings.path:
-            self.add_paths([settings.path])
+            self.add_paths([scan_entry(settings.path, settings.stack, settings.bead)
+                            if settings.stack or settings.bead else settings.path])
         self._describe()
 
     def _describe(self) -> None:
@@ -289,7 +304,7 @@ class ScannedBeamWindow(QMainWindow):
         self.form.set_hints(state.hints)
         self.form.set_active(state.active)
         self.form.set_titles(state.titles)
-        shown = dict(state.shown, path=False)
+        shown = dict(state.shown, path=False, stack=False, bead=False)
         self.form.set_shown(shown)
         self.notice.setText(state.notice.text if state.notice is not None else "")
 
@@ -300,13 +315,14 @@ class ScannedBeamWindow(QMainWindow):
         self.file_list.clear()
         for path in self.paths:
             done = path in self.results
-            self.file_list.addItem(("✓ " if done else "") + Path(path).name)
+            self.file_list.addItem(("✓ " if done else "") + entry_label(path))
             item = self.file_list.item(self.file_list.count() - 1)
             item.setToolTip(path)
             item.setData(Qt.UserRole, path)
             item.setSelected(path in chosen)
         self.file_list.blockSignals(False)
         self.stack_browser.set_paths(self.paths)
+        self._ring_beads()
         self._describe()
 
     def chosen_paths(self, selected_only: bool = False) -> List[str]:
@@ -315,10 +331,59 @@ class ScannedBeamWindow(QMainWindow):
         return chosen or ([] if selected_only else list(self.paths))
 
     def add_paths(self, paths) -> None:
+        """Add files or entries; an .msr as an entry per bead of each lit stack (`entries_of`)."""
         for path in (str(p) for p in paths):
-            if path not in self.paths:
-                self.paths.append(path)
+            try:
+                found = [path] if split_entry(path)[1] or split_entry(path)[2] else entries_of(path)
+            except Exception as error:                   # a file that cannot be read: said, the others added
+                self.error(error)
+                continue
+            for entry in found:
+                if entry not in self.paths:
+                    self.paths.append(entry)
         self._refresh_files()
+
+    def _field(self, path: str, stack: str):
+        """An .msr stack's whole field and its beads (`find_beads`), read once."""
+        key = (path, stack)
+        if key not in self._fields:
+            from . import scanned
+            from .input import BeadStack
+            box = self.form.value().scan.box_um
+            if scanned.is_msr(path):
+                scan = scanned._read_msr(path, None, None, stack)
+            else:                                        # a TIFF that does not say its step is still shown
+                try:
+                    scan = scanned._read_tiff(path, scanned.PHASEFLUX_NM_PER_V, None, None)
+                except ValueError:
+                    scan = scanned._read_tiff(path, scanned.PHASEFLUX_NM_PER_V, 1.0, 1.0)
+            beads = scanned.find_beads(scan.stack, scan.step_nm, box)
+            self._fields[key] = (BeadStack(scan.stack, np.asarray(scan.z_nm, float)), beads)
+        return self._fields[key]
+
+    def _browse(self, entry: str) -> list:
+        """*Scans*' reading of an entry: the whole field it is cut from."""
+        path, stack, _ = split_entry(entry)
+        return [self._field(path, stack)[0]]
+
+    def _ring_beads(self) -> None:
+        """*Scans*' rings: each entry's field's beads, numbered as `find_beads` numbers them, its own in blue."""
+        positions, states = [], {}
+        for a, entry in enumerate(self.paths):
+            path, stack, bead = split_entry(entry)
+            if not bead:
+                continue
+            try:
+                _, beads = self._field(path, stack)
+            except Exception:                            # unreadable: *Scans* says so when it is shown
+                continue
+            for k, b in enumerate(beads, start=1):
+                key = f"{a}:{k}"
+                positions.append((a, b.x, b.y, key))
+                states[key] = "used" if k == bead else "found"
+        self.stack_browser.box_px = 2 * max((b.half_px for _, beads in self._fields.values() for b in beads),
+                                            default=7) + 1
+        self.stack_browser.set_marks(positions, (), states)
 
     def add_dropped(self, paths) -> None:
         """Files chosen by *Add...* or dropped on the window; a folder adds the TIFFs in it."""
@@ -329,7 +394,8 @@ class ScannedBeamWindow(QMainWindow):
         found = []
         for p in paths:
             if p.is_dir():
-                found += sorted(str(q) for q in p.glob("*.tif*") if not q.name.startswith("."))
+                found += sorted(str(q) for q in p.iterdir() if not q.name.startswith(".")
+                                and q.suffix.lower() in (".tif", ".tiff", ".msr", ".obf"))
             else:
                 found.append(str(p))
         self.add_paths(found)
@@ -428,7 +494,7 @@ class ScannedBeamWindow(QMainWindow):
             from ..plugins.scanned_beam import fit_one
             done = []
             for i, s in enumerate(settings):
-                name = Path(s.path).name
+                name = entry_label(scan_entry(s.path, s.stack, s.bead))
 
                 def progress(fraction, text, i=i, name=name):
                     emit({"fraction": (i + fraction) / len(settings), "text": f"{name}: {text}"})
@@ -493,13 +559,14 @@ class ScannedBeamWindow(QMainWindow):
 
     def _take(self, fitted) -> None:
         """A fit done or opened: kept, listed in the table, and shown."""
-        self.results.pop(fitted.path, None)
-        self.results[fitted.path] = fitted
-        if fitted.path not in self.paths:
-            self.paths.append(fitted.path)
+        entry = fitted.entry
+        self.results.pop(entry, None)
+        self.results[entry] = fitted
+        if entry not in self.paths:
+            self.paths.append(entry)
         self._refresh_files()
         self.refresh_table()
-        self.show_result(fitted.path)
+        self.show_result(entry)
 
     # -------------------------------------------------------------- results
     def refresh_table(self) -> None:
@@ -547,7 +614,7 @@ class ScannedBeamWindow(QMainWindow):
             return None
         if path is None:
             from ..plugins.scanned_beam import report_path
-            start = report_path(chosen[0].path) if len(chosen) == 1 else \
+            start = report_path(chosen[0].path, chosen[0].tag) if len(chosen) == 1 else \
                 Path(chosen[0].path).with_name("scanned_beam_report.pdf")
             path, _ = QFileDialog.getSaveFileName(self, "Save a scanned beam report", str(start),
                                                   "PDF (*.pdf)")
@@ -570,7 +637,7 @@ class ScannedBeamWindow(QMainWindow):
         from ..plugins.scanned_beam import export_model, model_path
         fitted = self.results[self.shown]
         if path is None:
-            path, _ = QFileDialog.getSaveFileName(self, "Export a scanned beam model", str(model_path(fitted.path)),
+            path, _ = QFileDialog.getSaveFileName(self, "Export a scanned beam model", str(model_path(fitted.path, fitted.tag)),
                                                   "Model file (*.h5)")
             if not path:
                 return None
@@ -677,7 +744,7 @@ class ScannedBeamWindow(QMainWindow):
         saved = fitted.saved
         if saved is None:
             from ..plugins.scanned_beam import save_result
-            saved = save_result(fitted.path, fitted.fit.row, fitted.settings, fitted.fit.p)
+            saved = save_result(fitted.path, fitted.fit.row, fitted.settings, fitted.fit.p, fitted.tag)
             fitted.saved = saved
         self.form.set_values({"beam.beam_from": str(saved)})
         self._describe()

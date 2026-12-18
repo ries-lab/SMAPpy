@@ -75,6 +75,8 @@ class StackBrowser(QWidget):
         self.sweeps = False                  # movie mode on z sweeps: each frame's stage z and sweep shown
         self._z: dict = {}                   # z sweeps: path -> (stage z µm, sweep) per frame, or None
         self.on_pick = None                  # called with a bead when its ring is clicked
+        self.reader = None                   # a window's own reading: path -> [BeadStack], the paths taken as given
+        self.label = None                    # a window's own naming of a path in the title
         self.figure = Figure(figsize=(8, 6), constrained_layout=True)
         self.canvas = canvas_class()(self.figure)
         self.canvas.mpl_connect("pick_event", self._picked)
@@ -139,7 +141,10 @@ class StackBrowser(QWidget):
             self.dz_nm, self._cache = dz_nm, {}
         from .input import discover_acquisitions
         try:
-            found = [str(p) for p in discover_acquisitions(paths)] if paths else []
+            if self.reader is not None:
+                found = [str(p) for p in paths]
+            else:
+                found = [str(p) for p in discover_acquisitions(paths)] if paths else []
         except Exception as error:                        # a path gone since: said, not fatal
             found = []
             self.title.setText(f"{type(error).__name__}: {error}")
@@ -184,6 +189,8 @@ class StackBrowser(QWidget):
         """The stacks of acquisition ``index``, read once and kept for a while."""
         from .input import acquisition_kind, read_bead_stacks
         path = self.acquisitions[index]
+        if self.reader is not None:
+            return self.reader(path)
         if path not in self._cache:
             # never read a whole movie as one stack: every page of it in memory, then a long refusal
             kind, n = acquisition_kind(path)
@@ -299,7 +306,8 @@ class StackBrowser(QWidget):
         self.plane_label.setText(f"plane {z + 1}/{len(images)}{dz}")
         self.file_label.setText(f"file {a + 1}/{len(self.acquisitions)}")
         found = len({p[3] for p in here})
-        self.title.setText(f"{self.acquisitions[a]}" + (f" - stack {k + 1}/{len(stacks)}" if len(stacks) > 1 else "")
+        name = self.label(self.acquisitions[a]) if self.label is not None else self.acquisitions[a]
+        self.title.setText(f"{name}" + (f" - stack {k + 1}/{len(stacks)}" if len(stacks) > 1 else "")
                            + (f" - {found} beads ringed" if self.positions else ""))
         self._draw_region()
         self.canvas.draw_idle()

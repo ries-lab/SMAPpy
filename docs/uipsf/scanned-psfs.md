@@ -585,7 +585,15 @@ localisation from raster scans.
    the PSF calibration window but with a scan list and a table of fits, since a day is several scans to
    compare; the reading in `calibrate/scanned.py`, the scanner's volts-to-nm still typed (the database
    entry is step 1's).  A saved result (`<scan>_beam.json`) holds the parameters and is drawn again without
-   fitting: the start of steps 4 and 5.
+   fitting: the start of steps 4 and 5.  *Abberior `.msr` read (2026-12-18)*, on a MINFLUX file of Jonas's
+   (Imspector m2410: five xyz stacks of 100 planes at 20 nm, two detector channels each): the lit z stacks
+   (a channel whose laser is on; the second detector, PMT1 with no laser, is no scan), their step and planes
+   from the stacks' axes, the laser, band, pinhole and objective from Imspector's tree (`msr_optics`), which
+   fill the optics on *auto*.  Each stack is a field of 1-5 beads: found brightest first (`find_beads`: a
+   peak is a bead of its own only where the light between it and a brighter one dips below 0.8 -- real beads
+   0.9-2 µm apart dip to ≤ 0.5, a half-moon's two lobes to 0.98) and cut out, a box kept clear of a
+   neighbour's core.  The SLM pattern is not readable (Imspector stores mode numbers, "SLM640 modes 0 1"),
+   so it is typed.
 4. **The report**: the PDF's pages as the window's results (fit quality; the pupil map in µm at the back
    aperture and at the SLM, ÷4, and after the f250-f500 relay ÷2; planes and side views; the tilt; the
    pupil and its Zernikes), exported as a PDF.  *Built (2026-12-09)*: `scanned_beam.write_report`, Qt-free
@@ -642,7 +650,7 @@ comes before S4, and the output is a report of the beam, not a spline for SMAPpy
   into phase at each wavelength; path terms only if the data ask.  Checked in its limits (pinhole → 0:
   I_exc·I_em; pinhole → ∞: S3's open detector) and against SimuFLUX's confocal model with its E_z and its
   wavelength corrected.
-- **C2, reading scans:** Abberior `.msr` images with their scan step from the metadata, and a custom microscope
+- **C2, reading scans** (the `.msr` built 2026-12-18, §8a step 3): Abberior `.msr` images with their scan step from the metadata, and a custom microscope
   with **no metadata**, whose scan step (and wavelengths, NA, pinhole) are typed: every acquisition setting
   must be enterable by hand.  Beads found by SMAPpy's bead detection and cut out; one plane or an xyz stack;
   the bidirectional line shift as a parameter.  The detectors are APDs with dead times under 100 ns, run
