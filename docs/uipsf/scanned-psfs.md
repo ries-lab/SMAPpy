@@ -609,8 +609,16 @@ localisation from raster scans.
    phase), a half-wave plate before the spatial filter that balances the two
    polarisations for the SLM (Jonas, 2026-12-18): the SLM, a Kopin SXGA 0.88″ M249, is a binary ferroelectric
    LCoS (FLCoS) that modulates the polarisation -- an on pixel acts as a half-wave plate whose axis stands at
-   the wrong angle (a switching angle short of the ideal 45°), so it turns the polarisation by less than 90°,
-   and the PBS (H) after it turns that into the pattern.  Kopin's page: 1280 × 1024 pixels of 13.62 µm (17.4 ×
+   the wrong angle, so it turns the polarisation by less than 90°, and the PBS (H) after it turns that into the
+   pattern.  The manufacturer's note (Forth Dimension Displays, AN0009 rev. BB, "Introduction to Microdisplay
+   Optics", 2018, §2.2-2.3.5; in the lab's `MINFLUXexcitation/hardware/4D_M249_Dec 2018/Documents`): the FLC
+   layer, ~0.8 µm, is a quarter-wave plate at 555 nm in one pass, so a half-wave plate through the pixel
+   mirror; the off state's axis lies along the display's short edge, the on state's turned by the dynamic
+   switching angle -- ideally 45°, in fact ≈ 33.5° at the 40 °C the display is made for -- so the on state turns
+   the polarisation by ≈ 67°, not 90° (85 % through a crossed polariser).  The angle falls with temperature,
+   ≈ 34.9° at 15 °C to ≈ 32.3° at 50 °C, so the SLM's temperature moves the balance; and away from 555 nm the
+   retardance is not a quarter wave, so at 640 nm the on state's output is slightly elliptical (roughly
+   555/640 of a quarter wave per pass without the LC's dispersion -- an estimate, not the note's).  Kopin's page: 1280 × 1024 pixels of 13.62 µm (17.4 ×
    13.9 mm), fill factor > 96 %, 430-700 nm, binary amplitude or phase, switching ~40 µs, up to 3.2 kHz binary
    frames; it gives no switching angle and no design wavelength of the retardance (the detailed look at the
    device is in no notes here).  At 0.45 mm per NA unit an NA unit is ~33 pixels, the 1.1 mm iris ~81 pixels

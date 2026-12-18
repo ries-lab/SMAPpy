@@ -66,7 +66,8 @@ spatial filter (the mode cleaner) f75, 30 µm pinhole, f150 (×2; ~80 % passed a
 ~38 µm spot and flattens the beam over the iris) - motorised iris Ø ~1.1-1.2 mm
 (approximate; the motor's reading, not yet in the files) **65 mm before the SLM (measured; 45 mm was an estimate)**
 in the collimated beam - SLM (Kopin SXGA 0.88″ M249, a binary ferroelectric LCoS: it modulates the polarisation,
-its on pixels a half-wave plate with the axis at the wrong angle, so they turn it by less than 90°; 1280 × 1024 pixels
+its on pixels a half-wave plate (a quarter wave at 555 nm per pass) with the axis at ≈ 33.5° instead of 45°, so
+they turn it by ≈ 67°, the angle falling with the display's temperature -- Forth Dimension's AN0009 §2.3; 1280 × 1024 pixels
 of 13.62 µm, 430-700 nm) - PBS (H, the SLM branch's) - f250 - f500 - EOM 2 (45°; its sweep gives x, y and circular at the sample) - half-wave
 plate (θ) - quarter-wave plate (45°) (the two the compensator of the later optics' s/p retardance; the old bias
 quarter-wave plate before EOM 2 is gone) - NPBS 90:10 (the 10 % reflected to a low-NA camera) - dichroic
