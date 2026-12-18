@@ -1338,7 +1338,8 @@ class _FitPlugin(Plugin):
         from .overlay_channels import with_fitter
         # the overlay's beads are read with this fit's camera, in its arrangement
         wanted = replace(wanted, overlay_channels=with_fitter(wanted.overlay_channels, settings))
-        return finish_localizations(locs, with_session_merge(wanted, ctx.session), ctx.report)
+        return finish_localizations(locs, with_session_merge(wanted, ctx.session), ctx.report,
+                                    warn=ctx.warn)
 
     def preview(self, ctx: Context, settings, frame: int = 0) -> Result:
         """Detect and fit one frame, and draw what came out.
@@ -1748,7 +1749,7 @@ class _FitPlugin(Plugin):
                       data={"stats": stats},
                       written=None if out is None else str(out), saved=out is not None,
                       stopped=stopped, images=[raw] if raw is not None else [],
-                      settings=settings)
+                      settings=settings, again=finished.again)
 
 
 # how often a live fit looks for new frames.  Each block read is fitted at once

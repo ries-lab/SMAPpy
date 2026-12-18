@@ -224,6 +224,7 @@ the result is made, where a misspelt key of `data` used to do nothing:
 | `transformations` | `{name: Transformation}` (`smappy.transformation`) added to the session's named transformations (`Session.transformations`), saved with the localization file (not the workspace) |
 | `recipe` | the table change as a `ColumnRecipe`, which follows a table a fit is still appending to |
 | `stopped` | the run was stopped and this is what it had: the panel says "stopped" |
+| `again` | a `RunAgain`: asked once the run is done, where someone can answer -- the same work again with the settings a choice carries, this run undone first, or (`plugin`, a path) another plugin run on the table as it now is; COMET and RCC offer a larger max drift when the curve ran into it.  A script, a chain or a batch never see it, so say the same with `ctx.warn` |
 
 The figures of one result share a window, a tab each beyond the first, and a
 tab is drawn when it is looked at and not before -- so a plugin with six

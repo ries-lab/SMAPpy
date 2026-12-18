@@ -422,7 +422,8 @@ class FitTracks(_FitPlugin):
             locs = Localizations({**locs.columns, "channel": channel}, dict(locs.metadata))
             notes.append("no registration (beads: none): each half where the chip has it")
         wanted = replace(settings.finish, overlay=False)
-        done = finish_localizations(locs, with_session_merge(wanted, ctx.session), ctx.report)
+        done = finish_localizations(locs, with_session_merge(wanted, ctx.session), ctx.report,
+                                    warn=ctx.warn)
         locs = done.locs
         own = (engine.own_index(locs["frame"], locs["camera_channel"] if "camera_channel" in locs
                                 else None)

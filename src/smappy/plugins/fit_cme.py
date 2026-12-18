@@ -335,7 +335,7 @@ class CMEEvents(_FitPlugin):
         """*after the fit*'s steps, then the fit's record into the table's metadata."""
         from .after_fit import finish_localizations, with_session_merge
         done = finish_localizations(locs, with_session_merge(settings.finish, ctx.session),
-                                    ctx.report)
+                                    ctx.report, warn=ctx.warn)
         from .after_fit import Finished
         locs = done.locs
         engine = getattr(self, "_engine", None)

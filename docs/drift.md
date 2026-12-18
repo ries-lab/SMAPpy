@@ -574,3 +574,60 @@ smaller drifts.  With 305 nm of drift range and *max drift* 300 nm the bias
 was 3-4 nm (the last two rows of the first table).  *max drift* wants
 margin over the largest drift, not equality.
 
+## When the drift is larger than max drift
+
+The section above is drift near *max drift*; this is drift beyond it, and
+what is said about it (2026-12-18, after a 4Pi Nup96 movie whose z drifted
+about 400 nm).  Simulated: 45 000 localizations of sites 10 um x 10 um x
+600 nm over 10 000 frames, *max drift* 100 nm, knots every 1000 frames, a
+straight drift along one axis.
+
+| drift range | COMET (spline), rms error | the curve's box hit |
+| --- | --- | --- |
+| 1x | 1.1-1.7 nm | no |
+| 2x | 4.3-6.4 nm | no |
+| 3x | 7.5-11 nm | no |
+| 5x | 54 nm | yes, at 200 nm |
+| 5x, box 20x | 14 nm | -- |
+| 10x, box 20x | 31 nm | -- |
+
+The pairs are searched within *max drift*, but a time pairs with the times
+near it, so a slow drift is followed far beyond it: what stops it is the
+box L-BFGS-B holds the curve in, twice *max drift* (upstream COMET's
+`drift_max_bound_factor`), in both fits.  A jump larger than *max drift*
+is not seen at all (a step of 2x: 8 nm found of 200), and a rise of 2x
+within 300 frames, under one knot, came back at 128 nm of 200.  Neither
+leaves a mark on the curve.
+
+So the warning is the box: a fit whose coefficients (spline) or windows'
+drifts (time windows) reach 98 % of it has stopped there
+(`drift.limits_reached`), and the run warns and offers to run again with
+that limit doubled.  z has a box of its own, *max axial drift*, which
+widens z's limit without widening the pair search (the 5x ramp in z with
+*max axial drift* 3x: 14 nm rms, no limit).  The box was kept rather than
+widened: past it the error grows with the drift, and the warning says
+when it is reached.
+
+RCC looks for each pair's peak within *max drift* (*max axial drift* in z):
+
+| drift range | RCC, rms error x | z |
+| --- | --- | --- |
+| 1-2x | 0.8-1.8 nm | 0.3-1.6 nm |
+| 2.5x | 11 nm | 35 nm |
+| 3x | 47 nm | 94 nm |
+| 5x | 244 nm | 213 nm |
+
+Beyond about twice the range, pairs whose peak sits at the edge outvote the
+rest and the curve shrinks (5x: 89 nm found of 500).  The share at the edge
+alone does not tell it -- a third of all pairs at 2x, found to the
+nanometre -- but the edge pairs the solved drift puts well inside the search
+(90 % of it) do: none in any right estimate, 15 % at 3x
+(`rcc._unexplained`, x and y judged as one, since a pair beyond the search
+in x lands its peak anywhere in y).  On the Vienna Nup96 (lateral drift
+115 nm, searched within 500) three pairs of 190 were such, of either sign:
+stray peaks.  The threshold is 5 %, which lets 2.5x pass unsaid.
+
+On that movie COMET found 409 nm of z drift with the defaults, inside its
+600 nm box: no warning, and none needed.  The median z of the
+localizations had suggested about 250 nm; a median moves with what is
+seen as well as with the drift.

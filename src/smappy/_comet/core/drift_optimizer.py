@@ -105,7 +105,8 @@ def comet_run_kd(dataset, segmentation_mode, segmentation_var, max_locs_per_segm
                  save_corrected_locs=False, save_filepath=None, save_intermediate_results=False,
                  save_correction_details=False, pixelsize_nm=160.0, pixelsize_z_nm=None,
                  interpolation_method='cubic', mode=None, min_max_frames=None,
-                 pair_indices_safety_check=False, interactive=False, z_factor=1.0):
+                 pair_indices_safety_check=False, interactive=False, z_factor=1.0,
+                 axial_max_drift_nm=None):
     """
         Run COMET drift correction end-to-end.
 
@@ -155,6 +156,9 @@ def comet_run_kd(dataset, segmentation_mode, segmentation_var, max_locs_per_segm
         z_factor : float, default=1.0
             smappy: the overlap Gaussian's width in z as a multiple of its
             lateral width (`csrc/drift.hpp`); 1 is upstream's one sigma.
+        axial_max_drift_nm : float or None, default=None
+            smappy: the bound scale in z, which may differ from the lateral
+            one; None is upstream's one ``max_drift_nm`` for all three.
 
         Returns
         -------
@@ -196,7 +200,7 @@ def comet_run_kd(dataset, segmentation_mode, segmentation_var, max_locs_per_segm
         boxcar_width=boxcar_width,
         segmentation_result=result,
         save_intermdiate_results=save_intermediate_results,
-        mode=mode, z_factor=z_factor
+        mode=mode, z_factor=z_factor, axial_max_drift_nm=axial_max_drift_nm
     )
     elapsed = time.time() - t0
 
@@ -298,7 +302,7 @@ def optimize_3d_chunked_better_moving_avg_kd(n_segments, locs_nm, idx_i, idx_j, 
                                              boxcar_width=3, drift_max_bound_factor=2,
                                              segmentation_result=None,
                                              mode=None, return_calc_time=False,
-                                             z_factor=1.0):
+                                             z_factor=1.0, axial_max_drift_nm=None):
     """
     Estimate per-segment drift (mu) by minimizing the negative Gaussian-overlap cost
     with an L-BFGS-B optimizer and a coarse-to-fine schedule on sigma.
@@ -390,7 +394,10 @@ def optimize_3d_chunked_better_moving_avg_kd(n_segments, locs_nm, idx_i, idx_j, 
 
     # Initial drift estimate + bounds
     drift_est = np.zeros(n_segments * 3)
-    bounds = [(-drift_max_nm * drift_max_bound_factor, drift_max_nm * drift_max_bound_factor)] * (3 * n_segments)
+    # smappy: z's bound may be its own (`axial_max_drift_nm`); upstream's is one for all
+    axial = drift_max_nm if axial_max_drift_nm is None else axial_max_drift_nm
+    per_axis = [drift_max_nm * drift_max_bound_factor] * 2 + [axial * drift_max_bound_factor]
+    bounds = [(-b, b) for b in per_axis] * n_segments
 
     drift_est_gradient = np.inf
     fails = 0

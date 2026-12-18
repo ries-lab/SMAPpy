@@ -49,4 +49,4 @@ class RCCDrift(KeepsDrift, Plugin):
         # the selection gets a curve of its own (`per_file`)
         corrected, drifts = per_file(ctx, lambda select: estimate_drift_rcc(
             ctx.locs, settings, select=select, stop=ctx.stop))
-        return drift_result(corrected, drifts, settings, lambda d: d.plot)
+        return drift_result(corrected, drifts, settings, lambda d: d.plot, warn=ctx.warn)

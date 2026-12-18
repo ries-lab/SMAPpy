@@ -103,6 +103,7 @@ class CometDrift(KeepsDrift, Plugin):
         return FormState(
             hints={"group_dx_nm": dx, "group_dt": dt,
                    "transformation_knot_frames": settings.spline_knot_frames,
+                   "axial_max_drift_nm": settings.max_drift_nm,
                    "z_knot_frames": z_knot_frames(settings, locs)},
             active={"transformation": settings.spline,
                     "z_knot_frames": settings.spline and shift,
@@ -118,4 +119,4 @@ class CometDrift(KeepsDrift, Plugin):
         # each file of the selection gets a curve of its own (`per_file`)
         corrected, drifts = per_file(ctx, lambda select: estimate_drift(
             ctx.locs, settings, select=select, progress=ctx.report, stop=ctx.stop))
-        return drift_result(corrected, drifts, settings, lambda d: d.figure())
+        return drift_result(corrected, drifts, settings, lambda d: d.figure(), warn=ctx.warn)

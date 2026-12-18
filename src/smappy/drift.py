@@ -143,6 +143,20 @@ class DriftSettings:
                                 help="the largest drift expected; also the "
                                      "radius within which localizations are "
                                      "paired")
+    # The curve is held within twice the max drift (L-BFGS-B's box, upstream
+    # COMET's `drift_max_bound_factor`), and that box is what stops a slow drift
+    # larger than it: simulated, a smooth drift of 2-3x the max drift came back
+    # within a few nm, chained from one time to the next through pairs that are
+    # close, while a ramp of 5x stopped at the box (docs/drift.md, "When the drift
+    # is larger than max drift").  z often drifts further than x and y -- a 4Pi's
+    # stage -- so its box may be larger without widening the pair search, whose
+    # cost grows with the cube of max drift.
+    axial_max_drift_nm: Optional[float] = param(None, label="max axial drift",
+                                                unit="nm", min=1,
+                                                help="the largest z drift expected: "
+                                                     "how far the curve may go in z; "
+                                                     "auto: max drift",
+                                                advanced=True)
     target_sigma_nm: float = param(30.0, label="target sigma", unit="nm",
                                    min=0.1,
                                    help="the finest width of the overlap "
@@ -479,11 +493,17 @@ class Drift:
                 raise ValueError(f"halves of {halves.shape[1]} frames for a "
                                  f"drift of {len(drift)}")
         self.halves = halves
+        # the axes whose curve ran into the limit the estimate holds it within,
+        # {"z": 600.0}: the drift there is probably larger than was found
+        # (`limit_warning`).  Set by the estimators, kept through a reference.
+        self.limited: Dict[str, float] = {}
 
     def _like(self, drift, matrix, centre, reference=None, halves=None) -> "Drift":
-        return Drift(drift, self.settings, self.n_used, self.flagged_windows,
+        like = Drift(drift, self.settings, self.n_used, self.flagged_windows,
                      self.method, reference or self.reference, matrix, centre,
                      self.transformation, self.times_s, halves)
+        like.limited = dict(self.limited)
+        return like
 
     def referenced(self, reference: str) -> "Drift":
         """The curve shifted to be zero at the first or the last frame.
@@ -533,8 +553,11 @@ class Drift:
                              "or both at the same times")
         if self.times_s is not None:
             kwargs.setdefault("times_s", self.times_s)
+        limited = {**self.limited, **other.limited}
         if self.matrix is None and other.matrix is None:
-            return Drift(self.drift + other.drift, **kwargs)
+            joined = Drift(self.drift + other.drift, **kwargs)
+            joined.limited = limited
+            return joined
         a1, b1 = self.affine()
         a2, b2 = other.affine()
         matrix = a2 @ a1
@@ -543,7 +566,9 @@ class Drift:
         drift = c - matrix @ c - b
         kwargs.setdefault("transformation", other.transformation
                           if other.matrix is not None else self.transformation)
-        return Drift(drift, matrix=matrix, centre_nm=c, **kwargs)
+        joined = Drift(drift, matrix=matrix, centre_nm=c, **kwargs)
+        joined.limited = limited
+        return joined
 
     def parameters(self) -> Dict[str, np.ndarray]:
         """The transformation the sample underwent, per frame, by name
@@ -1252,10 +1277,15 @@ def _estimate_drift(locs: Localizations, settings: Optional[DriftSettings] = Non
             # the table it will be applied to
             min_max_frames=(0, n_frames - 1),
             z_factor=float(settings.sigma_z_factor),
+            axial_max_drift_nm=settings.axial_max_drift_nm,
         )
     quality = drift_optimizer.LAST_QUALITY_CONTROL
-    return Drift(drift[:, :3], settings, n_used=len(dataset),
-                 flagged_windows=None if quality is None else quality["flagged"])
+    found = Drift(drift[:, :3], settings, n_used=len(dataset),
+                  flagged_windows=None if quality is None else quality["flagged"])
+    # the windows' drifts are what the box holds; the curve through them is
+    # close enough to them to say whether one met it
+    found.limited = limits_reached(drift[:, :3].T, curve_limits(settings))
+    return found
 
 
 def _spline_basis(x, n_coefficients: int, lo: float, hi: float, degree: int = 3):
@@ -1399,11 +1429,19 @@ def _estimate_spline(locs: Localizations, settings: DriftSettings, select,
     sigma = (settings.initial_sigma_nm if settings.initial_sigma_nm is not None
              else settings.max_drift_nm / 3.0)
     target = settings.target_sigma_nm
-    bound = settings.max_drift_nm * 2.0
+    limit = curve_limits(settings)
+    if split_z:
+        per_axis = np.concatenate([np.tile(limit[:2], n_coefficients), np.full(n_z, limit[2])])
+    else:
+        per_axis = np.tile(limit, n_coefficients)
+    # a transformation's own variables keep the lateral box they always had
+    per_axis = np.concatenate([per_axis, np.full(model.n_variables if transformed else 0,
+                                                 limit[0])])
+    bounds = [(-b, b) for b in per_axis]
     coefficients = np.zeros(n_curve + (model.n_variables if transformed else 0))
     while True:
         result = minimize(objective, coefficients, args=(sigma, 1.0), jac=True,
-                          method="L-BFGS-B", bounds=[(-bound, bound)] * coefficients.size,
+                          method="L-BFGS-B", bounds=bounds,
                           options={"ftol": settings.optimizer_ftol, "gtol": 1e-5,
                                    "maxls": 40})
         coefficients = result.x
@@ -1414,12 +1452,88 @@ def _estimate_spline(locs: Localizations, settings: DriftSettings, select,
             break
         sigma = max(sigma / 1.5, target)
 
-    drift = np.asarray(curve(coefficients)[0])
+    drift, c = curve(coefficients)
+    drift = np.asarray(drift)
+    # a B-spline lies within its coefficients, so it is they that meet the box
+    if split_z:
+        reached = limits_reached([c[0][:, 0], c[0][:, 1], c[1]], limit)
+    else:
+        reached = limits_reached(c.T, limit)
     if not transformed:
-        return Drift(drift, settings, n_used=len(coords))
-    return Drift(drift, settings, n_used=len(coords),
-                 matrix=model.matrices(coefficients[n_curve:]),
-                 centre_nm=model.centre, transformation=settings.transformation)
+        found = Drift(drift, settings, n_used=len(coords))
+    else:
+        found = Drift(drift, settings, n_used=len(coords),
+                      matrix=model.matrices(coefficients[n_curve:]),
+                      centre_nm=model.centre, transformation=settings.transformation)
+    found.limited = reached
+    return found
+
+
+#: the box L-BFGS-B holds COMET's curve in, as a multiple of the max drift --
+#: upstream's `drift_max_bound_factor`, the same in both fits
+BOUND_FACTOR = 2.0
+#: how near its box a curve must come to have run into it.  An estimate that
+#: stopped there sits on it, to the rounding of the optimizer; one that only
+#: came close is left alone.
+LIMIT_SHARE = 0.98
+AXES = ("x", "y", "z")
+
+
+def curve_limits(settings: DriftSettings) -> np.ndarray:
+    """How far COMET's curve may go per axis, nm: twice *max drift* in x and
+    y, twice *max axial drift* (else *max drift*) in z."""
+    axial = settings.axial_max_drift_nm or settings.max_drift_nm
+    return BOUND_FACTOR * np.array([settings.max_drift_nm, settings.max_drift_nm, axial],
+                                   dtype=float)
+
+
+def limits_reached(values, limits) -> Dict[str, float]:
+    """The axes whose values reach their limit: ``values`` one array per axis
+    (x, y, z), ``limits`` one number per axis; ``{"z": 600.0}``."""
+    reached = {}
+    for axis, v, limit in zip(AXES, values, limits):
+        v = np.asarray(v, dtype=float)
+        if v.size and limit > 0 and np.nanmax(np.abs(v)) >= LIMIT_SHARE * limit:
+            reached[axis] = float(limit)
+    return reached
+
+
+#: the setting that widens each limit an axis can run into: COMET's own, and
+#: the RCC first pass's (`_rcc_prepass`, "RCC x")
+LIMIT_FIELDS = {"x": "max_drift_nm", "y": "max_drift_nm", "xy": "max_drift_nm",
+                "z": "axial_max_drift_nm", "RCC xy": "rcc_prepass_max_drift_nm",
+                "RCC z": "axial_max_drift_nm"}
+LIMIT_LABELS = {"max_drift_nm": "max drift", "axial_max_drift_nm": "max axial drift",
+                "rcc_prepass_max_drift_nm": "RCC max drift"}
+
+
+def limit_warning(drift: "Drift") -> str:
+    """What to say about a curve that ran into its limit, "" when none did."""
+    if not drift.limited:
+        return ""
+    axes = ", ".join(f"{axis} at {limit:g} nm" for axis, limit in drift.limited.items())
+    names = dict.fromkeys(LIMIT_LABELS[LIMIT_FIELDS[axis]] for axis in drift.limited)
+    return (f"the drift ran into the limit of what the estimate can find ({axes}): "
+            "it is probably larger than was found -- run it again with a larger "
+            + " and ".join(names))
+
+
+def widened(settings, limited: Dict[str, float]):
+    """``settings`` with every limit ``limited`` names doubled, and what
+    changed, ``{field: new value}``: the settings to run again with."""
+    from .rcc import RCCSettings
+
+    changes = {}
+    for axis in limited:
+        name = LIMIT_FIELDS[axis]
+        if not hasattr(settings, name) or name in changes:
+            continue
+        now = getattr(settings, name)
+        if now is None:              # auto: what it stands for
+            now = (RCCSettings().max_drift_nm if name == "rcc_prepass_max_drift_nm"
+                   else settings.max_drift_nm)
+        changes[name] = 2.0 * float(now)
+    return replace(settings, **changes), changes
 
 
 def precision_variances(locs: Localizations, use_z: bool) -> Optional[np.ndarray]:
@@ -1676,8 +1790,12 @@ def _two_stage(locs: Localizations, settings: DriftSettings, select,
         select, pixelsize_nm, display, progress, stop)
     # the two are drift of the same sample measured in sequence, so they add
     # -- or, with a transformation, compose
-    return coarse.then(fine, settings=settings, n_used=fine.n_used,
-                       flagged_windows=fine.flagged_windows)
+    joined = coarse.then(fine, settings=settings, n_used=fine.n_used,
+                         flagged_windows=fine.flagged_windows)
+    # the fine pass's box is the two-stage radius's, not max drift's: only the
+    # coarse pass says whether max drift was too small
+    joined.limited = dict(coarse.limited)
+    return joined
 
 
 def _rcc_prepass(locs: Localizations, settings: DriftSettings, select,
@@ -1698,10 +1816,14 @@ def _rcc_prepass(locs: Localizations, settings: DriftSettings, select,
                       group_dx_nm=settings.group_dx_nm, group_dt=settings.group_dt)
     if settings.rcc_prepass_max_drift_nm:
         rcc = replace(rcc, max_drift_nm=float(settings.rcc_prepass_max_drift_nm))
+    if settings.axial_max_drift_nm:
+        rcc = replace(rcc, axial_max_drift_nm=float(settings.axial_max_drift_nm))
     _log(display, f"pass 1 of 2: RCC over {rcc.n_timepoints} time windows, "
                   f"within {rcc.max_drift_nm:g} nm", progress)
     coarse = estimate_drift_rcc(locs, rcc, select, pixelsize_nm, display,
                                 stop=stop)
+    # a limit RCC ran into is widened by its own field (`LIMIT_FIELDS`)
+    coarse.limited = {f"RCC {axis}": limit for axis, limit in coarse.limited.items()}
     _log(display, f"pass 2 of 2: COMET within {settings.max_drift_nm:g} nm of "
                   "what RCC left", progress)
     fine = estimate_drift(coarse.apply(locs, pixelsize_nm),

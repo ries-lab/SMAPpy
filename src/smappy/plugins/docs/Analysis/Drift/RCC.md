@@ -1,6 +1,6 @@
 ---
 version: "4"
-covers: [smappy.rcc.estimate_drift_rcc, smappy.drift.merge_from_session, smappy.rcc._pair_shifts, smappy.rcc._axial_shifts, smappy.rcc._solve, smappy.drift.split_halves, smappy.drift.Drift.noise_nm, smappy.drift.sure_fringes]
+covers: [smappy.rcc.estimate_drift_rcc, smappy.drift.merge_from_session, smappy.rcc._pair_shifts, smappy.rcc._axial_shifts, smappy.rcc._solve, smappy.drift.split_halves, smappy.drift.Drift.noise_nm, smappy.drift.sure_fringes, smappy.rcc._unexplained, smappy.drift.limit_warning, smappy.drift.widened, smappy.plugins.drift_result.run_again]
 ---
 
 ## What it does
@@ -266,7 +266,10 @@ blurs the structure the correlation locks onto.
 
 ### max_drift_nm
 Set it above the total drift over the whole acquisition.  A larger range
-costs little, but gives a spurious peak more room.
+costs little, but gives a spurious peak more room.  A drift beyond it is
+still found while the windows closer in time carry it -- up to about twice
+*max drift* in simulations -- and beyond that the curve comes out too small,
+which the run says (*Output*).
 
 ### group
 It removes the correlation of a molecule with itself in consecutive frames,
@@ -305,7 +308,23 @@ as in a batch of many files.
   the error bar, and the axes with no drift above the noise.
 
 A curve that is smooth and plausible (a few hundred nanometres at most, slow
-changes) is a good sign.  A curve that jumps between windows means the
+changes) is a good sign.
+
+**When the drift is larger than the search.**  A pair of windows whose drift
+lies beyond *max drift* has its correlation peak at the edge of the search,
+where the correlation was still rising.  While such pairs are few the others
+outvote them, and the drift solved puts them beyond the search too, where
+they belong.  When they are many they outvote the rest, and the curve comes
+out smaller than the drift.  So the run counts the pairs whose peak lies at
+the edge while the drift solved puts their shift well inside it (within
+90 % of the search): when they are 5 % of all pairs or more, it warns that
+the drift is probably larger than was found, naming x and y, or z, and the
+panel asks whether to run again with *max drift* or *max axial drift*
+doubled, this correction undone first.  In simulations every right
+estimate had none of these pairs and a wrong one by three times the search
+had 15 %; a real movie has a few that are only noise (3 of 190 on a Nup96
+movie whose drift was a fifth of the search).  A drift of about 2.5 times the
+search can pass unsaid, found 10-35 nm off.  A curve that jumps between windows means the
 correlations had too little to work with: fewer windows, more
 localizations, or a larger *pixel size*.
 

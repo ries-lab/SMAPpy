@@ -189,6 +189,11 @@ def estimate_drift_rcc(locs: Localizations, settings: Optional[RCCSettings] = No
                            settings, display, "x-y", stop=stop)
     dx = _solve(lateral[0], occupied.size)
     dy = _solve(lateral[1], occupied.size)
+    # x and y are one peak in one square: a pair beyond it in x has its peak
+    # anywhere in y, so the two are judged together
+    reach = _reach(settings.max_drift_nm, settings.pixelsize_nm)
+    limited = ({"xy": settings.max_drift_nm}
+               if _unexplained(lateral, (dx, dy), reach) >= UNEXPLAINED_SHARE else {})
 
     if z is not None and np.any(z):
         # The axial pass slices the field of view, so it has to see the same
@@ -198,17 +203,20 @@ def estimate_drift_rcc(locs: Localizations, settings: Optional[RCCSettings] = No
         lateral_per_frame = _to_frames(centres[occupied],
                                        np.column_stack([dx, dy, np.zeros_like(dx)]),
                                        n_frames)
-        dz = _solve(_axial_shifts(x - lateral_per_frame[frames, 0],
-                                  y - lateral_per_frame[frames, 1],
-                                  z, window, occupied, settings, display,
-                                  stop=stop),
-                    occupied.size)
+        axial = _axial_shifts(x - lateral_per_frame[frames, 0],
+                              y - lateral_per_frame[frames, 1],
+                              z, window, occupied, settings, display, stop=stop)
+        dz = _solve(axial, occupied.size)
+        if _unexplained([axial], [dz], _reach(settings.axial_max_drift_nm,
+                                              settings.z_pixelsize_nm)) >= UNEXPLAINED_SHARE:
+            limited["z"] = settings.axial_max_drift_nm
     else:
         dz = np.zeros(occupied.size)
 
     per_window = np.column_stack([dx, dy, dz])
     drift = _to_frames(centres[occupied], per_window, n_frames)
     result = Drift(drift, None, n_used=len(x), method="rcc")
+    result.limited = limited
     if settings.split_half:
         whole = replace(settings, split_half=False, reference="as estimated")
         result.halves = split_halves(
@@ -216,6 +224,48 @@ def estimate_drift_rcc(locs: Localizations, settings: Optional[RCCSettings] = No
             lambda half: estimate_drift_rcc(locs, whole, half, pixelsize_nm,
                                             display, stop))
     return result.referenced(settings.reference)
+
+
+# --------------------------------------------------------------- beyond the range
+#: the share of all pairs of windows whose peak lay at the edge of the search
+#: while the solved drift puts their shift well inside it (`INSIDE`), from which
+#: RCC is taken to have failed for want of range.  Simulated (ramps of 1-3x the
+#: max drift, x and z), every right estimate -- up to about twice the max
+#: drift, which the other pairs carry -- had none at all, and a wrong one by
+#: 3x had 15 %: the edge pairs then outvote the rest and the curve comes out
+#: too small.  A real movie has a few stray peaks that land at the edge by
+#: chance (the Vienna Nup96: 3 of 190 pairs, of either sign, its drift a
+#: fifth of the range), so the share asked for is well above that; it lets
+#: a drift of 2.5x pass, found 11-34 nm off.  The share of pairs at the edge
+#: alone does not say it: a third of them were there in a drift of twice the
+#: range found to the nanometre.
+UNEXPLAINED_SHARE = 0.05
+#: how far inside the search the solved shift must lie for a peak at its edge
+#: to be one the drift does not explain: a pair whose drift lies just inside
+#: is measured at the edge by its own right (2-6 % of the pairs at 0.9-1x)
+INSIDE = 0.9
+
+
+def _reach(max_drift_nm: float, pixel_nm: float) -> float:
+    """How far a peak can be found, nm, less the pixel and a half where one at
+    the edge lands: what `_peak` and `_peak_1d` search within."""
+    return max(2, int(round(max_drift_nm / pixel_nm))) * pixel_nm - 1.5 * pixel_nm
+
+
+def _unexplained(shifts, solved, reach: float) -> float:
+    """The share of pairs of windows whose measured shift is at the edge of
+    the search while the solved drift says it lies inside: the peak there was
+    not the drift's.  ``shifts`` a (T, T) array per axis searched together,
+    ``solved`` a (T,) one per axis."""
+    k, l = np.triu_indices(len(solved[0]), 1)
+    if not k.size:
+        return 0.0
+    at_edge = np.zeros(k.size, bool)
+    inside = np.ones(k.size, bool)
+    for measured, drift in zip(shifts, solved):
+        at_edge |= np.abs(measured[k, l]) >= reach
+        inside &= np.abs(drift[k] - drift[l]) < INSIDE * reach
+    return float(np.mean(at_edge & inside))
 
 
 # ------------------------------------------------------------------- correlating

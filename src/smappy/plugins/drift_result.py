@@ -11,9 +11,9 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 
-from ..drift import Drift
+from ..drift import Drift, limit_warning, widened
 from ..locs import Localizations
-from . import Context, Plot, Result, Stopped
+from . import Context, Plot, PreflightChoice, Result, RunAgain, Stopped
 
 
 def per_file(ctx: Context, estimate: Callable[[np.ndarray], Drift]
@@ -55,17 +55,54 @@ def per_file(ctx: Context, estimate: Callable[[np.ndarray], Drift]
 
 
 def drift_result(corrected: Localizations, drifts: List[Tuple[str, Drift]],
-                 settings, figure: Callable[[Drift], Any], **extra) -> Result:
+                 settings, figure: Callable[[Drift], Any], warn=None, **extra) -> Result:
     """The result of `per_file`: one file's as it always was, several side
-    by side -- a curve each, under its file's name."""
+    by side -- a curve each, under its file's name.
+
+    A curve that ran into its limit (`Drift.limited`) is warned about through
+    ``warn`` (`Context.warn`: the log of a script, a chain, a batch), and the
+    result offers to run again with that limit doubled (`run_again`)."""
     if len(drifts) == 1:
         drift = drifts[0][1]
-        return Result(locs=corrected, text=str(drift), plot=figure(drift),
-                      data={"drift": drift, **extra}, settings=settings)
-    return Result(locs=corrected,
-                  text="\n".join(f"{name}: {drift}" for name, drift in drifts),
-                  plot=_side_by_side(drifts), settings=settings,
-                  data={"drifts": dict(drifts), **extra})
+        result = Result(locs=corrected, text=str(drift), plot=figure(drift),
+                        data={"drift": drift, **extra}, settings=settings)
+    else:
+        result = Result(locs=corrected,
+                        text="\n".join(f"{name}: {drift}" for name, drift in drifts),
+                        plot=_side_by_side(drifts), settings=settings,
+                        data={"drifts": dict(drifts), **extra})
+    if corrected is not None:          # a restored curve is not run again
+        for name, drift in drifts:
+            said = limit_warning(drift)
+            if said and warn is not None:
+                warn(f"{name}: {said}" if name else said)
+        result.again = run_again(drifts, settings)
+    return result
+
+
+def run_again(drifts: List[Tuple[str, Drift]], settings, plugin: str = "") -> Optional[RunAgain]:
+    """The offer to run again with the limits the curves ran into doubled;
+    None when none did.  ``plugin`` as `RunAgain` has it: empty, the plugin
+    that ran, undone first; a path, that plugin run on what is there now --
+    the drift step of a fitter's *after the fit*, whose fit stays."""
+    limited: Dict[str, float] = {}
+    for _, drift in drifts:
+        limited.update(drift.limited)
+    if not limited or settings is None:
+        return None
+    wider, changes = widened(settings, limited)
+    if not changes:
+        return None
+    from ..drift import LIMIT_LABELS
+    what = ", ".join(f"{LIMIT_LABELS[name]} {value:g} nm" for name, value in changes.items())
+    said = "\n".join(limit_warning(d) for _, d in drifts if d.limited)
+    after = ("It runs on the table as it is now, and finds the drift this "
+             "correction left." if plugin else
+             "This correction is undone first.")
+    return RunAgain(text=f"{said[:1].upper()}{said[1:]}.\n\nRun again with {what}?  {after}  "
+                         "Cancel keeps this correction.",
+                    choices=[PreflightChoice(label=f"Run again with {what}", settings=wider)],
+                    plugin=plugin, changes=changes)
 
 
 def _side_by_side(drifts: List[Tuple[str, Drift]]) -> Plot:

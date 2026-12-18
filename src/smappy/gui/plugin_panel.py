@@ -838,12 +838,17 @@ class PluginPanel(QWidget):
 
     def _start(self, job: str, message: str, context=None, ask: bool = True,
                runner: Optional[Plugin] = None, part: Optional[str] = None,
-               **kwargs) -> bool:
-        try:
-            settings = self.form.value()
-        except ValueError as e:
-            self.status.setText(f"bad value: {e}")
-            return False
+               given=None, **kwargs) -> bool:
+        if given is not None:
+            # another plugin's settings, which this form does not hold: a
+            # finished fit's drift step run again (`ask_again`)
+            settings = given
+        else:
+            try:
+                settings = self.form.value()
+            except ValueError as e:
+                self.status.setText(f"bad value: {e}")
+                return False
         if part is not None:
             settings = getattr(settings, part)
         self._runner = runner = runner or self.plugin
@@ -873,7 +878,9 @@ class PluginPanel(QWidget):
                 # form's; showing them is what keeps the run from being a
                 # surprise afterwards
                 settings = chosen
-                if part is not None:
+                if given is not None:
+                    pass                      # not this form's to show
+                elif part is not None:
                     self.form.fields[part].set(settings)
                 else:
                     self.form.set(settings)
@@ -1106,6 +1113,54 @@ class PluginPanel(QWidget):
             return True, chosen.settings, question
         return True, settings, question
 
+    def ask_again(self, again) -> bool:
+        """Put a run's offer to run again (`Result.again`) and start the run
+        chosen; whether one started.  The run that offered it is undone first
+        when it is this panel's own plugin again, so the second starts from
+        the table the first one did."""
+        from .. import plugins
+        from ..plugins import PreflightQuestion
+
+        name = self._runner.name or self._runner.path
+        chosen = self.ask_choice(f"{name}: run again?",
+                                 PreflightQuestion(text=again.text, choices=again.choices,
+                                                   run_label=""))
+        if chosen is None or chosen.settings is None:
+            self.output.appendPlainText("kept as it is")
+            return False
+        self.output.appendPlainText(f"chose: {chosen.label}")
+        # asked from the end of the run that offered it, whose thread's quit
+        # is queued behind this: replaced while still running, Qt aborts
+        if self._thread is not None:
+            self._thread.quit()
+            self._thread.wait()
+        if again.plugin:
+            try:
+                runner = plugins.get(again.plugin)()
+            except KeyError:
+                self.status.setText(f"no plugin {again.plugin} in this program")
+                return False
+            return self._start("run", "running...", runner=runner, given=chosen.settings)
+        runner = self._runner
+        if runner is not self.plugin:
+            # a part's run (`run_part`): its settings are not this form's
+            return self._start("run", "running...", runner=runner, given=chosen.settings)
+        # the step `Session.apply` pushed for it is named by the path's last part
+        entries = self.session.undo_entries()
+        if entries and entries[0].label == runner.path.rsplit("/", 1)[-1]:
+            self.session.undo(1)
+        else:
+            self.output.appendPlainText("(could not undo the last run: running on "
+                                        "the table as it is)")
+        # only what the offer widens: the form's *auto* stays auto
+        try:
+            settings = dataclasses.replace(self.form.value(), **again.changes)
+        except ValueError as e:
+            self.status.setText(f"bad value: {e}")
+            return False
+        self.form.set(settings)
+        return self._start("run", "running...", runner=runner)
+
     def _not_run(self):
         self.output.appendPlainText("not run")
         self.status.setText("cancelled")
@@ -1316,6 +1371,11 @@ class PluginPanel(QWidget):
         elif result.figures() and self._live_figures:
             self.plot(raise_window=False)
         self.ended.emit("done", result)
+        # asked last, with the result in place and its figures open to judge
+        # it by; only of a run someone started here and can answer
+        if (result.again is not None and self._job == "run" and not following
+                and not stopped and refused is None and self._show_figures):
+            self.ask_again(result.again)
 
     def _on_failed(self, message: str, text: str) -> None:
         """``message`` what the error says, ``text`` its traceback: the one

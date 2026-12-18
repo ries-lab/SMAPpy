@@ -1,6 +1,6 @@
 ---
 version: "7"
-covers: [smappy.drift.estimate_drift, smappy.drift._estimate_spline, smappy.drift._spline_basis, smappy.drift._two_stage, smappy.drift._rcc_prepass, smappy.drift._grouped, smappy.drift.merge_from_session, smappy.drift.estimate_cost, smappy.drift._sigma_levels, smappy.drift.Drift.apply, smappy.drift.Drift.referenced, smappy.drift.Drift.then, smappy.drift.Drift.parameters, smappy.drift.Drift.noise_nm, smappy.drift.Drift.insignificant_axes, smappy.drift.split_halves, smappy.drift.precision_variances, smappy.drift.sure_fringes, smappy.drift.z_knot_frames, smappy.drift.is_fourpi, smappy.drift._TransformationFit, smappy._comet.core.drift_optimizer.comet_run_kd, smappy._comet.core.drift_optimizer.optimize_3d_chunked_better_moving_avg_kd, smappy._comet.core.cpu_wrapper.cpu_wrapper_chunked_approx, smappy._comet.core.segmenter.segmentation_wrapper, smappy._comet.core.interpolation.interpolate_drift, smappy._comet.core.qc_utils.flag_flawed_segments_by_lift]
+covers: [smappy.drift.estimate_drift, smappy.drift._estimate_spline, smappy.drift._spline_basis, smappy.drift._two_stage, smappy.drift._rcc_prepass, smappy.drift._grouped, smappy.drift.merge_from_session, smappy.drift.estimate_cost, smappy.drift._sigma_levels, smappy.drift.Drift.apply, smappy.drift.Drift.referenced, smappy.drift.Drift.then, smappy.drift.Drift.parameters, smappy.drift.Drift.noise_nm, smappy.drift.Drift.insignificant_axes, smappy.drift.split_halves, smappy.drift.precision_variances, smappy.drift.sure_fringes, smappy.drift.z_knot_frames, smappy.drift.is_fourpi, smappy.drift._TransformationFit, smappy.drift.curve_limits, smappy.drift.limits_reached, smappy.drift.limit_warning, smappy.drift.widened, smappy.plugins.drift_result.run_again, smappy._comet.core.drift_optimizer.comet_run_kd, smappy._comet.core.drift_optimizer.optimize_3d_chunked_better_moving_avg_kd, smappy._comet.core.cpu_wrapper.cpu_wrapper_chunked_approx, smappy._comet.core.segmenter.segmentation_wrapper, smappy._comet.core.interpolation.interpolate_drift, smappy._comet.core.qc_utils.flag_flawed_segments_by_lift]
 ---
 
 ## What it does
@@ -511,9 +511,24 @@ while *fit spline* is on; their tooltips say so.
 ### max_drift_nm
 The setting that decides the running time.  Set it to what the stage
 actually drifts over the whole acquisition, not a safe-looking round number:
-the pair count, and with it the time and memory, grows steeply with it.  Too
-small, and the drift beyond it cannot be found at all.  RCC, or a first run
-with blinks merged, is a quick way to find out how large the drift is.
+the pair count, and with it the time and memory, grows steeply with it.  RCC,
+or a first run with blinks merged, is a quick way to find out how large the
+drift is.
+
+It limits the drift twice.  The curve is held within twice *max drift* of
+zero, and a drift beyond that is not found at all: the curve stops at the
+limit, and the run says so (*Output*).  Within that, a drift slow enough is
+followed even where it is larger than *max drift* itself, since each time
+pairs with the times near it: in simulations a smooth drift of twice *max
+drift* came back within 4-6 nm, three times within about 10 nm.  A jump
+larger than *max drift* from one moment to the next is not found, and
+nothing says so.
+
+### axial_max_drift_nm
+How far z may go, when it drifts further than x and y -- the stage of a
+4Pi, say.  It widens only the limit on z's curve, not the pairs' search,
+so it costs nothing in time; on *auto* it is *max drift*.  The RCC first
+pass (*RCC first*) searches z within it too.
 
 ### target_sigma_nm
 Smaller sharpens the last step, but the overlap then has more small maxima
@@ -683,8 +698,14 @@ at most, well above its noise, with halves that follow it, and an image
 that is visibly sharper after correction.  A noise of a nanometre or two is
 typical; a curve that wanders by a few nanometres with a noise of the same
 size is noise, and *no drift above the noise* says so.  A curve
-that sits flat at twice *max drift* has run into the optimiser's bound, and
-*max drift* was too small.  Sharp excursions that come straight back usually
+that has run into the optimiser's bound -- twice *max drift*, or twice *max
+axial drift* in z -- was stopped there: the drift was larger than was found.
+The run then warns, naming the axis, and the panel asks whether to run again
+with that limit doubled, this correction undone first; *Cancel* keeps it.
+A chain, a batch or a script only warn, in their log.  When COMET runs as a
+fitter's *after the fit* step, the question is asked after the fit, and
+running again corrects the fitted table further, the fit and its first
+correction kept.  Sharp excursions that come straight back usually
 mean the data at that time had too little to go on: merge blinks, filter
 more cleanly, or compare with RCC.
 

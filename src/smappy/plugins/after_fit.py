@@ -269,6 +269,9 @@ class Finished:
     notes: List[str] = field(default_factory=list)
     plots: Dict[str, Any] = field(default_factory=dict)
     history: List[Dict[str, Any]] = field(default_factory=list)
+    # a step's offer to run again (`Result.again`), as the plugin at its path
+    # run on the finished table: the drift that ran into its max drift
+    again: Optional[Any] = None
 
 
 def with_session_merge(settings: AfterFitSettings, session) -> AfterFitSettings:
@@ -280,7 +283,7 @@ def with_session_merge(settings: AfterFitSettings, session) -> AfterFitSettings:
 
 
 def finish_localizations(locs: Localizations, settings: AfterFitSettings,
-                         report=None) -> Finished:
+                         report=None, warn=None) -> Finished:
     """Run the steps over a finished table.
 
     A plain function over a table, so a script can finish a file the same way
@@ -299,7 +302,10 @@ def finish_localizations(locs: Localizations, settings: AfterFitSettings,
         if report:
             report(f"{label}: starting")
         try:
-            result = plugin.run(Context(locs=finished.locs, progress=report), sub)
+            step = Context(locs=finished.locs, progress=report)
+            if warn is not None:
+                step.warn = lambda text, label=label: warn(f"{label}: {text}")
+            result = plugin.run(step, sub)
         except Exception as error:
             finished.notes.append(f"{label} failed -- "
                                   f"{type(error).__name__}: {error}")
@@ -319,7 +325,27 @@ def finish_localizations(locs: Localizations, settings: AfterFitSettings,
             finished.plots[name] = figure
         finished.notes.append(f"{label}: {result.text.splitlines()[0]}"
                               if result.text else label)
+        if result.again is not None and finished.again is None:
+            finished.again = again_on_session(plugin, sub, result)
     return finished
+
+
+def again_on_session(plugin, settings, result):
+    """A step's offer to run again, made an offer to run its plugin on the
+    session's table -- the finished fit, which stays -- with the plugin's own
+    settings class (a step's settings are the base it shares: `DriftSettings`
+    for COMET's `CometLayerSettings`)."""
+    from dataclasses import fields as dataclass_fields
+    from .drift_result import run_again
+
+    own = getattr(plugin, "Settings", None)
+    if own is not None and type(settings) is not own and is_dataclass(settings):
+        settings = own(**{f.name: getattr(settings, f.name)
+                          for f in dataclass_fields(settings) if f.init})
+    data = result.data or {}
+    drifts = (list(data["drifts"].items()) if data.get("drifts")
+              else [("", data["drift"])] if data.get("drift") is not None else [])
+    return run_again(drifts, settings, plugin=plugin.path) if drifts else result.again
 
 
 @register("Analysis/After fit/After the fit")
@@ -346,13 +372,14 @@ class AfterFit(Plugin):
         for part in ("rcc", "comet"):
             state.hints[f"{part}.group_dx_nm"] = dx
             state.hints[f"{part}.group_dt"] = dt
+        state.hints["comet.axial_max_drift_nm"] = settings.comet.max_drift_nm
         return state
 
     def run(self, ctx: Context, settings: AfterFitSettings) -> Result:
         locs, _ = ctx.ungrouped()
         used = with_session_merge(settings, ctx.session)
-        finished = finish_localizations(locs, used, ctx.report)
+        finished = finish_localizations(locs, used, ctx.report, warn=ctx.warn)
         text = "\n".join(finished.notes) or "nothing to run on this table"
         return Result(locs=finished.locs if finished.changed else None, text=text,
-                      plots=finished.plots, settings=used,
+                      plots=finished.plots, settings=used, again=finished.again,
                       log={"steps": finished.history} if finished.history else {})

@@ -858,6 +858,24 @@ class PreflightQuestion:
 
 
 @dataclass
+class RunAgain:
+    """What a run offers to do again, asked once it is done (`Result.again`).
+
+    The choices carry the settings of the plugin at ``plugin`` -- its path,
+    run on the session as its own panel would run it -- or, with ``plugin``
+    empty, of the plugin that ran, whose run is then undone first, so the
+    second run starts from the table the first one did.  The plain answer,
+    keeping what was found, is always there.
+    """
+    text: str
+    choices: Sequence[PreflightChoice] = ()
+    plugin: str = ""
+    # the fields the choice widens, {name: value}: what the panel puts into
+    # its form for a run of its own plugin, leaving the rest as the form has it
+    changes: Dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
 class Notice:
     """Something about the settings as they stand that the user should see
     before running: a line under the form, and a button that does something
@@ -1115,6 +1133,11 @@ class Result:
     # The run was asked to stop (`Context.stop`) and this is what it had:
     # the panel says "stopped" rather than "done".
     stopped: bool = False
+    # A question put after the run, where a person is there to answer it: the
+    # same work again with other settings (`RunAgain`) -- a drift that ran into
+    # the max drift.  A script, a chain and a batch never see it; the plugin
+    # says the same with `Context.warn`, which they log.
+    again: Optional["RunAgain"] = None
 
     def figures(self) -> List[Plot]:
         """Everything there is to draw, as `Plot`s, the main one first."""
