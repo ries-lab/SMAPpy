@@ -3,10 +3,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ..drift import merge_from_session, merge_values
+from ..drift import merge_from_session
 from ..rcc import RCCSettings, estimate_drift_rcc
 from . import layer_param, Context, FormState, ParamInfo, Plugin, Result, register
-from .drift_result import KeepsDrift, drift_result, per_file
+from .drift_result import KeepsDrift, drift_result, estimate_per_file
 
 
 @dataclass
@@ -31,14 +31,10 @@ class RCCDrift(KeepsDrift, Plugin):
     name = "RCC drift correction"
     # 2: each file of the selection corrected by a curve of its own.  3: a
     # 4Pi table estimated from its sure fringes, its envelope z moved with z
-    version = "4"
-    # 4: from all visible layers together, or the one *layer* names, where it read layer 1
-
-    def describe(self, ctx, settings) -> FormState:
-        """What *within* and *dark frames* on auto take: the session's merge
-        settings."""
-        dx, dt = merge_values(ctx.session if ctx is not None else None)
-        return FormState(hints={"group_dx_nm": dx, "group_dt": dt})
+    version = "5"
+    # 4: from all visible layers together, or the one *layer* names, where it read layer 1.
+    # 5: from the Render tab's merged blinks (a merge by precision is now
+    # that, not its largest distance)
 
     def run(self, ctx: Context, settings: RCCSettings) -> Result:
         settings = merge_from_session(settings, ctx.session)
@@ -46,7 +42,9 @@ class RCCDrift(KeepsDrift, Plugin):
         ctx.report(f"correlating {ctx.selection}")
         # Stop ends it between time windows with `Stopped`: half the pairs
         # make no drift curve, so the table is left as it was.  Each file of
-        # the selection gets a curve of its own (`per_file`)
-        corrected, drifts = per_file(ctx, lambda select: estimate_drift_rcc(
-            ctx.locs, settings, select=select, stop=ctx.stop))
+        # the selection gets a curve of its own, from the blinks the layers
+        # show (`estimate_per_file`)
+        corrected, drifts = estimate_per_file(
+            ctx, settings, lambda table, used, select: estimate_drift_rcc(
+                table, used, select=select, stop=ctx.stop))
         return drift_result(corrected, drifts, settings, lambda d: d.plot, warn=ctx.warn)

@@ -391,6 +391,9 @@ noisiest.  Worth understanding rather than explaining away.
 
 ## Two passes: grouped, then a small radius
 
+*"Two stage" was removed in 2026-12*: RCC first does the same job with a
+first pass of seconds.  What follows is its record.
+
 *Both passes, and the RCC prepass, used to run only with the time-window fit.*
 `estimate_drift` took the spline branch before looking at `two_stage` or
 `rcc_prepass`, so with the spline on -- the default since it was added -- both
@@ -553,15 +556,8 @@ reported as "no drift above the noise" (`Drift.insignificant_axes`,
 is tens of times its noise.  The simulation's default scene with no drift
 now says so on all three axes, and with its drift on none.
 
-Not done, and the next step if wanted: **choosing the knot spacing from the
-data.**  The halves give an out-of-sample criterion for free -- fit the
-curve on one half, score the overlap of the other half's pairs under it,
-and take the spacing where that is largest -- which is the out-of-sample
-sharpness this file used to pick 2000 frames by hand.  It costs a fit of
-each half per candidate spacing (four candidates: about four times a run),
-and on the clathrin data that sharpness was flat from 1000 to 4000 frames,
-so it would mostly confirm the default.  A penalty chosen the same way is
-the alternative; the knot spacing is the more readable knob.
+The next step, choosing the knot spacing from the data, was taken in
+2026-12: "Choosing the knot spacing" below.
 
 ## Drift close to max drift is underestimated
 
@@ -631,3 +627,94 @@ On that movie COMET found 409 nm of z drift with the defaults, inside its
 600 nm box: no warning, and none needed.  The median z of the
 localizations had suggested about 250 nm; a median moves with what is
 seen as well as with the drift.
+
+## Choosing the knot spacing
+
+2000-frame knots were a fixed default chosen on one 46 000-frame movie.
+Finer knots are noisier by about $\sqrt{2}$ per halving and the noise falls
+with the density ("Wavy drift where there is none"), so a fixed spacing is
+three coefficients on a 5000-frame movie and too coarse for any drift that
+moves within 2000 frames.  On *auto* (`spline_knot_frames=None`, the
+default since 2026-12) `choose_knot_frames` chooses per estimate, by
+cross-validation between DME's halves of the field.  Each half's curve at
+spacing k is the drift plus a bias b(k) both halves share plus noise of its
+own; against the *other* half at the finest spacing f,
+$|A_k - B_f|^2 = b(k)^2 + n_h(k)^2 + n_h(f)^2$, whose last term is the same
+for every k.  Less a quarter of $|A_k - B_k|^2$ (half a half's noise
+variance, to score the whole field's curve), the score is the whole curve's
+mean square error less a constant.  A finer spacing wins only where the
+drift it follows is more than the noise it adds: the false wobble of a fine
+spacing stays below the real drift.
+
+Spacings: the movie over 4, halving down to 100 frames, at most six.
+Each half is fitted at the coarsest with the whole sigma ladder and at each
+finer one from the coarser curve (projected onto the new basis) at the
+target sigma alone, and the halves at the chosen spacing are the error
+bar's.  A run costs about 2.3 times one at a typed spacing with the error
+bar (1.6 s against 0.7 s on the simulations below).
+
+On drift_weights' filaments (`benchmarks/studies/drift_knots`, `knots`;
+20 000 frames, three seeds, rms error x / y / z against the drift put in,
+chosen spacings per seed):
+
+| drift | density | 250 | 1000 | 2000 | 4000 | chosen |
+|---|---|---|---|---|---|---|
+| slow | 0.01 | 2.65 / 2.67 / 3.62 | 1.33 / 1.35 / 1.62 | 0.84 / 0.99 / 1.21 | **0.64 / 0.99 / 0.99** | 4000 x3 |
+| + 5 nm per 3000 fr | 0.01 | 2.65 / 2.67 / 3.62 | **1.35 / 1.37 / 1.62** | 3.19 / 3.40 / 1.96 | 3.50 / 3.57 / 1.99 | 1000 x3 |
+| + 15 nm per 1500 fr | 0.01 | 2.65 / 2.66 / 3.62 | 10.0 / 10.4 / 5.2 | 10.5 / 10.5 / 5.4 | 10.6 / 10.6 / 5.4 | 500 x3 (2.0 / 2.0 / 2.5) |
+| slow | 0.03 | 1.48 / 1.70 / 1.72 | 0.76 / 0.85 / 0.87 | 0.61 / 0.55 / 0.60 | **0.54 / 0.54 / 0.51** | 4000, 4000, 2000 |
+| + 5 nm per 3000 fr | 0.03 | 1.48 / 1.70 / 1.72 | **0.79 / 0.87 / 0.88** | 3.12 / 3.30 / 1.65 | 3.47 / 3.48 / 1.82 | 1000 x3 |
+| + 15 nm per 1500 fr | 0.03 | 1.48 / 1.71 / 1.73 | 9.9 / 10.2 / 5.0 | 10.5 / 10.4 / 5.3 | 10.6 / 10.5 / 5.3 | 500 x3 (1.24 / 1.41 / 1.26) |
+| slow | 0.08 | 0.85 / 1.01 / 1.26 | 0.42 / 0.43 / 0.70 | 0.31 / 0.32 / 0.47 | **0.24 / 0.49 / 0.33** | 4000 x3 |
+| + 5 nm per 3000 fr | 0.08 | 0.85 / 1.01 / 1.26 | **0.47 / 0.48 / 0.71** | 3.07 / 3.26 / 1.60 | 3.44 / 3.46 / 1.77 | 1000 x3 |
+| + 15 nm per 1500 fr | 0.08 | **0.86 / 1.01 / 1.26** | 9.9 / 10.2 / 5.0 | 10.5 / 10.4 / 5.3 | 10.5 / 10.5 / 5.3 | 500, 250, 250 (500: 0.86 / 0.91 / 0.98) |
+
+In 27 of 27 the choice was the spacing of least error or one as good; it
+never took a spacing whose noise exceeded the drift gained.  On 20 000
+frames of a real clathrin movie (2_cell_135mWoof, already drift-corrected)
+with the slow curve and a 5 nm wobble every 1667 frames added, it chose 625
+frames in all 18 runs.
+
+## Target sigma on a filtered table
+
+With the precision weights each pair's Gaussian is widened by its two
+localizations' precisions, so *target sigma* is a floor on top of them,
+and a filter on precision should not move its best value.  It did not
+(`benchmarks/studies/drift_knots`, `sigma`; rms error x / y / z, one seed
+of three shown, the others alike):
+
+| table | median xy_err | target 8 | 15 | 30 |
+|---|---|---|---|---|
+| sim 0.02, all | 13.6 nm | 0.43 / 0.31 / 0.82 | 0.44 / 0.41 / 0.59 | 0.63 / 0.60 / 0.66 |
+| sim 0.02, xy_err < 10 | 7.3 nm | 0.48 / 0.42 / 1.48 | 0.61 / 0.61 / 1.29 | 0.98 / 1.13 / 0.99 |
+| sim 0.02, xy_err < 6 | 5.2 nm | 1.42 / 1.09 / 2.88 | 1.61 / 1.54 / 2.58 | 2.38 / 3.69 / 2.16 |
+| sim 0.06, all | 13.8 nm | 0.30 / 0.18 / 0.50 | 0.32 / 0.22 / 0.50 | 0.56 / 0.31 / 0.59 |
+| clathrin, photons > 1000 | 11 nm | 1.98 / 0.99 / 3.62 | 1.88 / 1.00 / 3.52 | 1.95 / 1.26 / 3.26 |
+| clathrin, xy_err < 10 | 7 nm | 1.86 / 1.10 / 3.53 | 1.77 / 1.00 / 3.36 | 1.91 / 1.40 / 2.84 |
+
+Laterally smaller is better whatever the filter; in z 30 nm is as good or
+better (the clathrin rows' floor of ~1.9 / 1.0 / 2.8 nm is the movie's own
+residual drift, common to all).  The split-half noise on the clathrin movie
+was 0.8 / 0.9 / 1.2 nm at 15 nm against 1.2 / 1.2 / 1.5 at 30.
+
+What z loses at 15 nm it gets back from a wider blob in z, *z width*
+(`sigma_z_factor`), the extra width scaled in z alone -- the
+localizations' own z precision is in V already, so this is not about the
+precisions (`zwidth`; three seeds, the clathrin movie one run):
+
+| table | 30, z 1 | 15, z 1 | 15, z 2 | 15, z 3 | 15, z ratio |
+|---|---|---|---|---|---|
+| sim 0.02, all | 0.62 / 0.81 / 0.91 | 0.47 / 0.52 / 0.91 | 0.48 / 0.54 / 0.85 | 0.48 / 0.55 / 0.89 | as z 3 |
+| sim 0.02, xy_err < 10 | 0.88 / 1.12 / 1.00 | 0.59 / 0.63 / 1.18 | 0.60 / 0.64 / 1.12 | 0.60 / 0.65 / 1.14 | as z 3 |
+| sim 0.06, all | 0.53 / 0.42 / 0.50 | 0.37 / 0.31 / 0.50 | 0.38 / 0.32 / 0.51 | 0.38 / 0.32 / 0.53 | as z 3 |
+| sim 0.06, xy_err < 10 | 0.58 / 0.50 / 0.62 | 0.46 / 0.31 / 0.61 | 0.45 / 0.31 / 0.62 | 0.45 / 0.32 / 0.67 | as z 3 |
+| sim 0.02, 20 % pinned in z | 0.67 / 0.87 / 1.02 | 0.54 / 0.56 / 1.07 | 0.54 / 0.59 / 0.99 | 0.54 / 0.60 / 1.03 | as z 3 |
+| clathrin, photons > 1000 | 1.95 / 1.26 / 3.26 | 1.88 / 1.00 / 3.52 | 1.87 / 1.00 / 3.45 | 1.88 / 1.01 / 3.35 | 1.87 / 1.00 / 3.46 (1.8) |
+| clathrin, xy_err < 10 | 1.91 / 1.40 / 2.84 | 1.77 / 1.00 / 3.36 | 1.77 / 1.01 / 3.13 | 1.76 / 1.03 / 2.91 | 1.77 / 1.01 / 3.10 (2.2) |
+
+Since 2026-12 the defaults are 15 nm and a z width of 2: the blob in z
+is the 30 nm it was, so z behaves as before on any microscope (4Pi not
+tested), and x and y are 20-40 % better.  The ladder gains two widths
+(30 and 20 nm), which the cost estimate counts.  A
+tighter filter only removes data here: these simulations have no junk to
+remove.

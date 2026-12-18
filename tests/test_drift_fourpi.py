@@ -66,7 +66,9 @@ def test_ghosts_a_fringe_away_do_not_move_the_drift_estimate():
     wrong = np.abs(z - truth.xyz_nm[:, 2]) > 147
     assert 0.1 < wrong.mean() < 0.3
     seen = apparent_drift(truth, locs)
-    for estimate, settings in ((estimate_drift, DriftSettings(split_half=False, sure_fringe=0)),
+    # one knot spacing for all three, so that only what they read differs
+    for estimate, settings in ((estimate_drift, DriftSettings(split_half=False, sure_fringe=0,
+                                                              spline_knot_frames=2000)),
                                (estimate_drift_rcc, RCCSettings(split_half=False, sure_fringe=0))):
         every = estimate(locs, settings)
         right = estimate(locs, settings, select=~wrong)
@@ -102,9 +104,11 @@ def test_a_drift_correction_moves_the_envelope_z_with_z_so_4pi_z_run_again_keeps
 def test_only_a_4pi_table_gets_z_knots_of_its_own_on_auto(tubulin):
     from smappy.drift import z_knot_frames
     locs, _ = tubulin
-    settings = DriftSettings()
+    settings = DriftSettings(spline_knot_frames=2000)
     assert z_knot_frames(settings, locs) == 250
     from smappy.locs import Localizations
     plain = Localizations({c: locs[c] for c in ("frame", "x_nm", "y_nm", "z_nm")}, {})
     assert z_knot_frames(settings, plain) == 2000
     assert z_knot_frames(DriftSettings(z_knot_frames=700), locs) == 700
+    # the knot spacing on auto: z's follows once it is chosen
+    assert z_knot_frames(DriftSettings(), locs) is None

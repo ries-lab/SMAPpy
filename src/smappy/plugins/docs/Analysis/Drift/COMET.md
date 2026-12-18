@@ -1,6 +1,6 @@
 ---
-version: "7"
-covers: [smappy.drift.estimate_drift, smappy.drift._estimate_spline, smappy.drift._spline_basis, smappy.drift._two_stage, smappy.drift._rcc_prepass, smappy.drift._grouped, smappy.drift.merge_from_session, smappy.drift.estimate_cost, smappy.drift._sigma_levels, smappy.drift.Drift.apply, smappy.drift.Drift.referenced, smappy.drift.Drift.then, smappy.drift.Drift.parameters, smappy.drift.Drift.noise_nm, smappy.drift.Drift.insignificant_axes, smappy.drift.split_halves, smappy.drift.precision_variances, smappy.drift.sure_fringes, smappy.drift.z_knot_frames, smappy.drift.is_fourpi, smappy.drift._TransformationFit, smappy.drift.curve_limits, smappy.drift.limits_reached, smappy.drift.limit_warning, smappy.drift.widened, smappy.plugins.drift_result.run_again, smappy._comet.core.drift_optimizer.comet_run_kd, smappy._comet.core.drift_optimizer.optimize_3d_chunked_better_moving_avg_kd, smappy._comet.core.cpu_wrapper.cpu_wrapper_chunked_approx, smappy._comet.core.segmenter.segmentation_wrapper, smappy._comet.core.interpolation.interpolate_drift, smappy._comet.core.qc_utils.flag_flawed_segments_by_lift]
+version: "8"
+covers: [smappy.drift.estimate_drift, smappy.drift._estimate_spline, smappy.drift._spline_basis, smappy.drift.choose_knot_frames, smappy.drift.knot_candidates, smappy.drift.Drift.covering, smappy.plugins.drift_result.merged_blinks, smappy.plugins.drift_result.estimate_per_file, smappy.drift._rcc_prepass, smappy.drift._grouped, smappy.drift.merge_from_session, smappy.drift.estimate_cost, smappy.drift._sigma_levels, smappy.drift.Drift.apply, smappy.drift.Drift.referenced, smappy.drift.Drift.then, smappy.drift.Drift.parameters, smappy.drift.Drift.noise_nm, smappy.drift.Drift.insignificant_axes, smappy.drift.split_halves, smappy.drift.precision_variances, smappy.drift.sure_fringes, smappy.drift.z_knot_frames, smappy.drift.is_fourpi, smappy.drift._TransformationFit, smappy._comet.core.drift_optimizer.comet_run_kd, smappy._comet.core.drift_optimizer.optimize_3d_chunked_better_moving_avg_kd, smappy._comet.core.cpu_wrapper.cpu_wrapper_chunked_approx, smappy._comet.core.segmenter.segmentation_wrapper, smappy._comet.core.interpolation.interpolate_drift, smappy._comet.core.qc_utils.flag_flawed_segments_by_lift, smappy.drift.curve_limits, smappy.drift.limits_reached, smappy.drift.limit_warning, smappy.drift.widened, smappy.plugins.drift_result.run_again]
 ---
 
 ## What it does
@@ -82,14 +82,15 @@ frame = np.asarray(grouped["frame"])
 ```
 
 **1. Blinks become molecules.**  A fluorophore that is on for five frames
-gives five localizations of the same molecule.  They are first merged into
-one, at their precision-weighted mean position (*merge blinks*): [merge
-blinks](plugin:Panels/Glossary), also called grouping or linking, combines
-the localizations in consecutive frames that come from one blinking event
-into one localization.  This
-removes the densest, shortest-range pairs of localizations, which makes the
-estimate much faster, and stops one bright molecule from counting as five
-independent measurements.
+gives five localizations of the same molecule.  The estimate reads them
+merged into one, at their precision-weighted mean position (*merge
+blinks*): [merge blinks](plugin:Panels/Glossary), also called grouping or
+linking, combines the localizations in consecutive frames that come from
+one blinking event into one localization.  They are the Render tab's merged
+blinks, linked with its *merge settings...*, so there is nothing to set
+here.  This removes the densest, shortest-range pairs of localizations,
+which makes the estimate much faster, and stops one bright molecule from
+counting as five independent measurements.
 
 **2. Neighbours.**  Every pair of localizations closer than *max drift* is
 found once, at the start.  Only these pairs are ever compared: two
@@ -156,7 +157,7 @@ shifts = np.linspace(-300, 300, 121)
 fig.set_size_inches(6.5, 2.8)
 ax = fig.subplots()
 sigma = settings.max_drift_nm / 3
-colors = iter(("#9ecae1", "#6baed6", "#3182bd", "#08519c"))
+colors = iter(("#c6dbef", "#9ecae1", "#6baed6", "#3182bd", "#08519c", "#08306b"))
 while True:
     cost = []
     for dx in shifts:
@@ -176,21 +177,35 @@ ax.tick_params(labelsize=7)
 ax.legend(fontsize=7, frameon=False)
 ```
 
-**5. A smooth curve in time.**  By default (*fit spline*) the drift is a
-smooth curve with one adjustable point every *knot spacing* frames (2000),
-and the overlap is maximised over those points directly.  Every localization
-is moved by the drift of its own frame; there are no time windows.  Drift is
-slow creep, so a few tens of numbers describe an acquisition of tens of
-thousands of frames, and each is constrained by all the localizations near
-it in time.
+**5. A smooth curve in time.**  By default (*method* spline) the drift is a
+smooth curve with one adjustable point every *knot spacing* frames, and the
+overlap is maximised over those points directly.  Every localization is
+moved by the drift of its own frame; there are no time windows.  Drift is
+mostly slow creep, so a few tens of numbers describe an acquisition of tens
+of thousands of frames, and each is constrained by all the localizations
+near it in time.
 
-With *fit spline* off, the method is COMET as published: the acquisition is
-cut into **time windows** (*window size*, 500 frames by default), one drift
-is fitted per window, and a curve through the windows' values gives the drift
-of every frame.  This follows faster changes and can check each window
-(*quality control*), at the price of a noisier curve.
+With *method* time windows, the method is COMET as published, for
+comparison: the acquisition is cut into **time windows** (*window size*
+frames, 500 by default), one drift is fitted per window, and a cubic
+spline through the windows' values gives the drift of every frame.  Its
+*window size* takes the place of the *knot spacing*; it can check each
+window (*quality control*), at the price of a noisier curve.
 
-```figure The drift estimated from the simulation, against the drift that was put in (grey, with the frame-to-frame jitter of the simulation).  The spline at its default 2000-frame knots (blue) follows the slow course of the drift and smooths over wiggles shorter than its knot spacing; the time-window fit (orange, dashed) follows more of them and is noisier.  Only differences between frames are measured, so the curves are compared after removing their mean.
+**6. How fine in time.**  Finer knots follow faster drift, and every one
+of them is decided by fewer localizations, so the curve gets noisier: the
+noise grows by about $\sqrt{2}$ each time the spacing is halved.  Which
+spacing is best depends on how fast the sample drifts and how many
+localizations there are, so on *auto* (the default) the plugin chooses it
+for each run.  It cuts the field in two halves, as the *error bar* does,
+fits each half at a range of spacings, and compares each half's curve with
+the other half's finest one.  A spacing too coarse misses drift both halves
+see; one too fine adds noise neither shares.  The spacing where the two
+agree best is used, so a finer one is chosen only where the drift it
+follows is larger than the noise it adds.  The text says which spacing was
+chosen.
+
+```figure The drift estimated from the simulation, against the drift that was put in (grey, with the frame-to-frame jitter of the simulation).  The spline at the knot spacing auto chose (blue) follows the drift's wiggles of a few hundred frames; the time-window fit at its 500-frame windows (orange, dashed) smooths over them and strays at the two ends, where an interpolating spline has windows on one side only.  Only differences between frames are measured, so the curves are compared after removing their mean.
 windows = estimate_drift(locs, DriftSettings(spline=False, split_half=False))
 fig.set_size_inches(7.5, 2.6)
 axes = fig.subplots(1, 3)
@@ -207,6 +222,44 @@ for axis, ax in enumerate(axes):
     ax.tick_params(labelsize=7)
 axes[0].set_ylabel("drift (nm)", fontsize=8)
 axes[0].legend(fontsize=7, frameon=False)
+```
+
+```figure Choosing the knot spacing on the simulation, whose drift has wiggles of a few hundred frames on top of its slow course.  Left: the score from the two halves of the field at each spacing tried, less its least (only its differences count).  Middle: the true error of the curve against the drift put in, at the same spacings; it falls where the score falls, so the spacing chosen (dashed) is the one of least error.  Right: the curve at that spacing follows the wiggles, which the coarsest spacing tried smooths away.
+from smappy.drift import choose_knot_frames
+n = len(truth)
+choice = choose_knot_frames(locs, DriftSettings())
+spacings = sorted(choice.scores)
+errors = []
+for k in spacings:
+    d = estimate_drift(locs, DriftSettings(spline_knot_frames=k, split_half=False))
+    e = (d.drift[:n, 0] - d.drift[:n, 0].mean()) - (truth[:, 0] - truth[:, 0].mean())
+    errors.append(np.sqrt(np.mean(e ** 2)))
+fig.set_size_inches(7.5, 2.6)
+left, middle, right = fig.subplots(1, 3)
+score = np.array([choice.scores[k] for k in spacings])
+left.plot(spacings, score - score.min(), "o-", color="#1f77b4")
+middle.plot(spacings, errors, "s-", color="0.4")
+for ax, label in ((left, "score (nm$^2$)"), (middle, "rms error in x (nm)")):
+    ax.axvline(choice.frames, color="0.3", ls=":", lw=1)
+    ax.set_xscale("log")
+    ax.set_xticks(spacings)
+    ax.set_xticklabels([str(k) for k in spacings], rotation=45)
+    ax.minorticks_off()
+    ax.set_xlabel("knot spacing (frames)", fontsize=8)
+    ax.set_ylabel(label, fontsize=8)
+    ax.tick_params(labelsize=7)
+chosen = estimate_drift(locs, DriftSettings(spline_knot_frames=choice.frames, split_half=False))
+coarse = estimate_drift(locs, DriftSettings(spline_knot_frames=spacings[-1], split_half=False))
+frames = np.arange(n)
+right.plot(frames, truth[:, 0] - truth[:, 0].mean(), color="0.75", lw=2.5, label="simulated")
+for d, color, label in ((coarse, "#ff7f0e", f"{spacings[-1]} frames"),
+                        (chosen, "#1f77b4", f"{choice.frames} (auto)")):
+    found = d.drift[:n, 0]
+    right.plot(frames, found - found.mean(), color=color, lw=1.2, label=label)
+right.set_xlabel("frame", fontsize=8)
+right.set_ylabel("drift in x (nm)", fontsize=8)
+right.tick_params(labelsize=7)
+right.legend(fontsize=7, frameon=False)
 ```
 
 **A 4Pi table.**  A [4Pi](plugin:Panels/Glossary) fit's z, from the
@@ -293,9 +346,11 @@ drift in seconds, then COMET within 50 nm of what is left.
 
 ## In detail
 
-**Which table.**  The localizations, whatever the layer shows.  The
-estimate is made from those the layer's filter and the ROI select -- the
-bounds applied to each localization, also on a layer that merges blinks -- and the
+**Which table.**  The estimate is made from the session's merged blinks
+(*merge blinks* on): those the layers it reads show -- each layer's filter
+over the merged table, its ROI and slab -- that hold a localization the
+selection holds.  With *merge blinks* off it is made from the
+localizations the layer's filter and the ROI select.  Either way the
 correction is applied to every localization of the file, selected or not.
 
 **Several files.**  Files opened together keep their own frame numbers, so
@@ -307,12 +362,16 @@ others) is left as it was.  The result then draws a curve per file, under
 its name.  To correct pieces of one acquisition with one curve, make them
 one file first with [Combine files](plugin:Analysis/Process/Combine files).
 
-The blinks the estimate merges for itself (*merge blinks*) are merged with
-the session's merge settings -- the distance and dark frames of the Render
-tab's *merge settings...* -- unless *within* and *dark frames* are set here;
-a session that merges by precision lends its largest distance, *at most*.
-Without a session (a script) they are 50 nm and 1 frame, the session's own
-defaults.  The merged blinks are thrown away afterwards.
+The merged blinks are the Render tab's: one table, linked once with its
+*merge settings...* -- by a fixed distance or by precision -- and shared
+with the renderer, so a layer that already shows merged blinks costs
+nothing more.  A curve from them ends at the last blink's frame and is
+held at its last value to the last localization's.  Where the session has
+none to hand out -- a fit still adding localizations, a run in one region
+of many, a script -- the estimate merges for itself, with the session's
+distance (the largest a merge by precision allows) and dark frames, or 50
+nm and 1 frame without a session; a script may set its own
+(`group_dx_nm`, `group_dt`), and is then merged with those.
 
 **The cost.**  With $\mathbf{r}_i$ the position of localization $i$ (x, y
 and z, with z zero for a 2D table), $t_i$ its frame, $\mathbf{d}(t)$ the
@@ -324,7 +383,7 @@ $$C = \sum_{(i,j)} \frac{1}{\sigma} \sqrt{\prod_k \frac{2 s_k^2}{V_{ij,k}}}\, \e
 
 summed over the pairs with $|\mathbf{r}_i - \mathbf{r}_j| \leq R$ in the
 uncorrected positions, $R$ the *max drift*.  The blob widths are
-$s_x = s_y = \sigma$ and $s_z = f\sigma$, $f$ the *z width* (1 by
+$s_x = s_y = \sigma$ and $s_z = f\sigma$, $f$ the *z width* (2 by
 default), and $p_{i,k}$ is localization $i$'s precision in axis $k$:
 `xy_err_nm` for x and y, `z_err_nm` for z.  Each term is the overlap of two
 Gaussians, whose separation has the variance $V_{ij,k}$ in each axis, as a
@@ -348,7 +407,7 @@ frame, so only differences are determined.
 $-C$ and its gradient are computed by a compiled, multithreaded kernel and
 minimised with L-BFGS-B, stopping when the relative change of the cost falls
 below *ftol* ($10^{-7}$; the gradient tolerance is $10^{-5}$), with every
-parameter bounded to $\pm 2R$.  With *approximate kernel* on, pairs whose
+parameter bounded to $\pm 2R$.  Pairs whose
 exponent $\sum_k \Delta_k^2 / 2V_{ij,k}$ is above 9 are skipped -- further
 apart than $6\sigma$, for one width and no precisions: each contributes
 less than $e^{-9}$ of a coincident pair, and once $\sigma$ is small they
@@ -375,7 +434,7 @@ knots.
 The widths are $\sigma_0 = \sigma_\mathrm{init}$ (default $R/3$), then
 $\sigma_{n+1} = \max(\sigma_n / 1.5,\ \sigma_\mathrm{target})$, one full
 L-BFGS-B at each, ending with the one at $\sigma_\mathrm{target}$: with the
-defaults 100, 67, 44 and 30 nm.  The spline fit always runs on the CPU and
+defaults 100, 67, 44, 30, 20 and 15 nm.  The spline fit always runs on the CPU and
 always uses the $6\sigma$ cutoff.
 
 **The error bar** (*error bar*).  The selected localizations are cut at the
@@ -394,22 +453,20 @@ halves have different centres.  The error bar measures noise only.  A bias
 common to both halves -- drift beyond *max drift*, or junk that does not
 follow the drift -- does not show in it.
 
-**Time windows** (*fit spline* off).  The windows are, by *window unit*:
-*window size* consecutive frames that contain localizations; or frames
-accumulated until a window holds at least *window size* localizations; or
-*window size* windows, each with about the same share of the localizations.  Each
-window $s$ has one drift vector $\mathbf{d}_s$, and a localization's
-$\mathbf{d}(t_i)$ is that of its window.  *max locs / window* keeps a random
-subset of each window.  The width schedule is COMET's own: after each
+**Time windows** (*method* time windows).  The windows are *window size*
+consecutive frames that contain localizations.  Each window $s$ has one
+drift vector $\mathbf{d}_s$, and a localization's $\mathbf{d}(t_i)$ is
+that of its window.  The width schedule is COMET's own: after each
 successful L-BFGS-B at width $\sigma$, the run stops if
 $\sigma \leq \sigma_\mathrm{target}$ and the median squared change of the
 parameters over that step was larger than over the step before (or
 $\sigma \leq 1$ nm); otherwise $\sigma$ is divided by 1.5.  So it can end
-below *target sigma*.  Before each step the window drifts are smoothed with a
-running mean over *smoothing* windows.  Finally a curve through the windows'
-values, placed at the mean frame of each window's localizations, gives every
-frame: a cubic spline (*cubic*) or a Catmull-Rom spline, which is held at the
-second and second-to-last window's value beyond them.
+below *target sigma*.  Finally an interpolating cubic spline through the
+windows' values, placed at the mean frame of each window's localizations,
+gives every frame.  Everything else is COMET's default (no running mean
+between steps, every localization of a window), but for the looser *ftol*
+and the 6 sigma cutoff above, which move the curve by a fraction of a
+nanometre.
 
 **Quality control** (time windows only).  After the fit, each window's
 overlap with its neighbours in other windows is computed with the fitted
@@ -417,24 +474,22 @@ drift, $Q_\mathrm{obs}$, and with none, $Q_\mathrm{null}$, both per pair.  A
 window whose lift $Q_\mathrm{obs}/Q_\mathrm{null} - 1$ is at most *min lift*
 is discarded, and the curve through the remaining windows bridges it.
 
-**Two passes.**  *Two stage* runs the estimate on merged blinks,
-subtracts it, and then runs it again on every localization with *max drift* set to
-*fine radius* $r$, starting at $\sigma = r/3$ and ending at $r/5$; the two
-drifts add.  *RCC first* runs [RCC](plugin:Analysis/Drift/RCC) over *RCC
-windows* windows (merging blinks as set here), subtracts it, and runs COMET on
-what is left; again the two add.  In both, the second pass searches a small
-radius, which is what makes it fast.  The fit in each pass is the one
-asked for, the spline or the time windows.
+**Two passes.**  *RCC first* runs [RCC](plugin:Analysis/Drift/RCC) over
+*RCC windows* windows, subtracts it, and runs COMET on what is left; the two
+add.  The second pass searches a small radius, which is what makes it
+fast.  The fit in the second pass is the one asked for, the spline or the
+time windows; on *auto* the knot spacing is chosen on what RCC left.
 
 **Compared with the paper.**
 [Reinkensmeier et al. 2026](https://doi.org/10.64898/2026.03.27.714864)
 present COMET as working directly on 2D or 3D localizations and following
 drift with a finer time resolution than image cross-correlation.  The
-default here gives some of that time resolution up on purpose: the drift is
-a smooth B-spline with a coefficient every 2000 frames, not one value per
-time window, which was less noisy on a real dataset.  *fit spline* off is
-the time-window fit of the paper's software; *Differences from COMET and
-SMAP* lists the other changes.
+default here trades that time resolution against noise on purpose: the
+drift is a smooth B-spline, not one value per time window, which was less
+noisy on a real dataset, and its knot spacing is chosen per run as fine as
+the halves of the field say it pays.  *method* time windows is the
+time-window fit of the paper's software; *Differences from COMET and SMAP*
+lists the other changes.
 
 **A transformation over time** (*transformation*).  Each frame has a
 matrix $A(t)$ besides the drift, and a localization at $\mathbf{r}$ in
@@ -487,7 +542,7 @@ infinite).  The time-window fit has no transformation.
 
 *Reference* first or last frame makes $A$ the identity and the drift zero
 there: the correction becomes $A(t_r)^{-1}$ applied after the estimated
-one.  Two passes (*two stage*, *RCC first*) compose: the second
+one.  Two passes (*RCC first*) compose: the second
 correction is applied after the first, which for shifts alone is the sum.
 
 **The cost estimate.**  The pairs within $R$ are counted with a KD-tree on a
@@ -497,16 +552,23 @@ the acquisition is merged first, and the fraction it keeps is the fraction
 the whole table is expected to keep.  From the pair count $P$, the time is
 $P\,(16\ \mathrm{ns} + E \times 2.1\ \mathrm{ns})$, plus 0.3 µs per
 localization of the table, with $E = 23$ cost evaluations per width in the
-schedule above, and twice that with the *error bar*; the memory is 24 bytes
-per pair.  The constants were measured
+schedule above.  With the *error bar* and a typed knot spacing the halves
+cost as much again; on *auto* the halves are fitted at each of the $n$
+spacings tried, the first through the whole schedule and the others at the
+target width alone, which adds $P\,(n \times 16\ \mathrm{ns} + (L + n - 1)
+\times 23 \times 2.1\ \mathrm{ns})$ for $L$ widths in the schedule, and
+the error bar is theirs.  The memory is 24 bytes per pair.  The constants were measured
 on one computer, so the answer is an order of magnitude, and it is only used
 to decide whether to ask.
 
 ## Parameters
 
-The ones shown without *more* are the ones worth looking at.  Several
-settings under *more* apply only to the time-window fit and are ignored
-while *fit spline* is on; their tooltips say so.
+The ones shown without *more* are the ones worth looking at.  A setting
+the chosen *method* or the table does not read is not shown: *window size*
+and the quality control only with *method* time windows, the
+transformation's knots and penalty only with a transformation, *sure
+fringe* and *z knot spacing* only for a 4Pi table.  How blinks are merged
+is the Render tab's *merge settings...*.
 
 ### max_drift_nm
 The setting that decides the running time.  Set it to what the stage
@@ -531,8 +593,14 @@ so it costs nothing in time; on *auto* it is *max drift*.  The RCC first
 pass (*RCC first*) searches z within it too.
 
 ### target_sigma_nm
-Smaller sharpens the last step, but the overlap then has more small maxima
-for the optimiser to stop in.  The time-window fit can end below it (see *In
+With the *precision weights* each pair's width is already widened by its
+two localizations' precisions, so this is a floor on top of them, and the
+best value does not move with a filter on the precision.  On simulations
+and on a clathrin movie with a known drift added, 15 nm gave 20-40 % less
+lateral error than 30 nm whatever the filter (median precision 5-15 nm);
+with the *z width* at 2 the width in z stays 30 nm and the axial error as
+it was.  The default was 30 nm until 2026-12.  Below about 8 nm the overlap has more small maxima for
+the optimiser to stop in.  The time-window fit can end below it (see *In
 detail*).
 
 ### initial_sigma_nm
@@ -540,12 +608,14 @@ It must be wide enough that the overlap has a single maximum within reach
 of zero drift, which is why it scales with *max drift*.
 
 ### spline_knot_frames
-2000 frames was the best choice on a real 46 000-frame dataset: finer knots
-were noisier without being sharper, and there was no sign of
-over-smoothing up to 4000.  Drift that changes faster wants a smaller
-spacing.  The noise grows by about $\sqrt{2}$ for every halving of the
-spacing; the *error bar* shows whether a finer spacing still leaves the
-drift well above it.
+Leave it on auto.  It tries the movie's length over 4, then half that, and
+so on down to about 100 frames (at most six spacings), and the run takes
+about twice as long as one at a typed spacing.  On simulations it chose the
+spacing of least error, or one as good, in all 27 cases tried -- 4000
+frames for slow drift, 1000 for a 5 nm wobble every 3000 frames, 250-500
+for 15 nm every 1500 -- and never one whose noise was larger than the drift
+it followed.  Type a spacing to repeat an earlier run exactly, or for a
+movie too sparse to cut in halves; 2000 frames was the default before.
 
 ### z_knot_frames
 Only a table whose z is much more precise than x and y, and moves faster,
@@ -567,12 +637,16 @@ what a hand-set filter on z gave.  Off is COMET as
 published, for a table whose precisions cannot be trusted.
 
 ### sigma_z_factor
-One width for x, y and z is right at the default *target sigma*: 30 nm is
-already wider than most z precisions, and making z three times wider made
-the axial error worse on simulations (1.1 to 1.8 nm, and 4.6 to 15 nm with
-pinned out-of-focus fits).  It helps only with a *target sigma* near the
-lateral precision (8 nm: 1.8 to 1.2 nm), where the *precision weights* do
-as well.
+The localizations' own z precision is already in each pair's width
+(*precision weights*), so this is not where astigmatism's poorer z or a
+4Pi's better z is accounted for: it scales only the extra width the
+*target sigma* adds.  z wants more of that than x and y: at a 15 nm
+*target sigma*, 2 (a 30 nm width in z) kept the axial error where 30 nm
+for all axes had it, while 1 cost 10-20 % in z on the clathrin movie; 3
+was a little better there and a little worse on simulations, and the
+ratio of the table's z to lateral precision (1.8-3) no better than a fixed
+2.  At 30 nm, 3 made the axial error worse (1.1 to 1.8 nm on simulations,
+4.6 to 15 nm with pinned out-of-focus fits).
 
 ### split_half
 It doubles the run.  Turn it off for a large ungrouped estimate where the
@@ -618,22 +692,16 @@ the same data.
 ### segmentation_var
 A window must hold enough localizations to show the structure -- a few
 thousand is a good target -- and the acquisition must give at least a few
-tens of windows.  With *window unit* set to localizations, windows get longer
-as the sample bleaches.
+tens of windows.
+
+### spline
+Spline is the one to use.  Time windows is COMET as published, to compare
+with it, and the only fit with *quality control*.
 
 ### group
 Merging blinks made a real estimate 20 to 35 times faster.  On real data it also
 gave a less noisy drift curve, because the repeated localizations of one
 molecule are not independent measurements.
-
-### two_stage
-It suits a large dataset where a
-single pass over every localization is slow: the pass over merged blinks
-gets within a few nanometres, and the pass over every localization refines
-that over a small radius.
-
-### two_stage_radius_nm
-Well above what the first pass leaves, which is a few nanometres.
 
 ### rcc_prepass
 It is the lever when the
@@ -644,22 +712,10 @@ looks, COMET's does.
 When the plugin offers *RCC first* before a long run, it puts the *max
 drift* that was asked for here and uses 50 nm for COMET.
 
-### max_locs_per_segment
-Fewer per window is roughly quadratically faster and less precise; on real
-data 2000 per window was ten times faster and moved the drift by 2.5 nm rms.
-The subset is drawn with a fixed seed per window, so a run repeats exactly.
-
-### boxcar_width
-A running mean over windows also flattens real, fast drift.
-
 ### optimizer_ftol
 COMET's own tolerance is about $2 \times 10^{-13}$; $10^{-7}$ changed the
 drift by about a tenth of a nanometre on real data for less than half the
 cost evaluations.
-
-### optimizer_ftol_coarse
-Loosening it is measured to be a bad trade: faster, but the early steps can
-land in the wrong maximum, and the fine steps cannot undo that.
 
 ### quality_control
 Useful for spotting a window that failed.  The spline fit has no windows,
@@ -690,6 +746,7 @@ and the run refuses the combination.
 * **The text** gives the range of the drift in x, y and z, with the *error
   bar* its noise in each axis and the axes with no drift above the noise,
   with a transformation its centre and the range of each parameter in ppm,
+  on *auto* the knot spacing chosen and the spacings it was chosen from,
   and with *quality control* the time windows that were discarded.  The
   noise is kept in the table's metadata with the correction.
 
@@ -732,7 +789,14 @@ COMET in these ways:
   the two localizations' precisions on COMET's cost; COMET counts every
   pair alike, with one width for all three axes.
 * **The error bar** is an addition, DME's split-half precision.
-* **Two passes** and **RCC first** are additions.
+* **The knot spacing is chosen per run** by cross-validation between the
+  halves of the field, an addition.
+* **RCC first** is an addition.
+* **Fewer knobs on the time-window fit**: windows are counted in frames,
+  joined by COMET's interpolating cubic spline, with no running mean and
+  every localization; COMET's other ways to count windows, its
+  Catmull-Rom joins, the running mean and the cap per window are not
+  offered.
 * **A transformation over time** is an addition.  SMAP's
   *driftcorrectionM* ([Ries 2020](https://doi.org/10.1038/s41592-020-0938-1)) fitted a magnification alone: it rendered
   time blocks, found each pair of blocks' relative magnification from the

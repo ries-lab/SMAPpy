@@ -1003,11 +1003,6 @@ class _FitPlugin(Plugin):
             # the field correction's calibration is this fit's
             state.shown["finish.correction.calibration"] = False
             state.titles["finish"] = finish.summary(**can)
-            from ..drift import merge_values
-            dx, dt = merge_values(ctx.session if ctx is not None else None)
-            for part in ("rcc", "comet"):
-                state.hints[f"finish.{part}.group_dx_nm"] = dx
-                state.hints[f"finish.{part}.group_dt"] = dt
         return state
 
     #: the camera fields a chain asks at the top while the camera is unknown, by what is missing

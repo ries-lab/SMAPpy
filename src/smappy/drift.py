@@ -19,16 +19,17 @@ reference structure.  Its result is a per-frame drift table
 whose row index *is* the frame number, so applying it is one fancy-index per
 coordinate.
 
-**To simplify (2026-10 review, kept for now on purpose).**  Only the spline
-fit is the default and the one users run; the time-window fit (`spline=False`)
-is kept as legacy, for quality control and for comparison.  Its CUDA and torch
-backends are gone (2026-10: nobody ran them, the torch one could not work, and
-they were the only reason for the `cuda` extra).  What is left to decide is
-whether to keep the time-window fit at all: without it the spline fit's two
-kernels (`cpu_wrapper_chunked_approx`, `pair_indices_kdtree`) move into this
-module and the rest of `smappy._comet` goes with the ~12 settings only the
-time-window fit reads.  `two_stage` goes either way: the RCC prepass does that
-job more cheaply.
+**The time-window fit is kept for comparison (2026-12).**  The spline fit
+is the default and the one users run; the time-window fit (`spline=False`,
+*method* "time windows") is COMET as published, kept to compare against
+and for its quality control.  It reads one setting of its own, the window
+size in frames; its other knobs (windows counted in localizations or as a
+number, a running mean, Catmull-Rom joins, a cap per window, a looser
+tolerance for the coarse steps, the exact kernel) went in 2026-12 at
+COMET's defaults, but for the 6-sigma cutoff and the looser tolerance,
+which move the curve by a fraction of a nanometre (`optimizer_ftol`).  Its
+CUDA and torch backends went in 2026-10.  The two-stage fit went too: the
+RCC prepass does that job more cheaply.
 
 Not wrapped: COMET's own file I/O, plotting and molecule-set output.  We hand it
 an array and get an array back; reading and writing stays with `io.hdf5`, so the
@@ -47,7 +48,7 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
 from dataclasses import fields as dataclass_fields
 from pathlib import Path
-from typing import Callable, Dict, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -119,26 +120,14 @@ REFERENCES = ("as estimated", "first frame", "last frame")
 class DriftSettings:
     """COMET parameters.  The defaults suit a typical SMLM movie.
 
-    ``segmentation_mode`` sets what ``segmentation_var`` counts:
-    0 = number of time windows, 1 = localizations per window,
-    2 = frames per window (the default).
-
-    A time window must hold enough localizations to define the structure --
-    a few thousand is a good target -- and the movie must give at least a few
-    tens of windows for the drift curve to have any time resolution.
+    The form's top rows are what a user sets: how far the sample drifts,
+    how finely in time the curve follows it, z, and the error bar.  The rest
+    is under *more*, and a setting the chosen method or this table never
+    reads is not shown at all (`plugins.drift_comet.shown`): the time
+    windows' settings only for the time-window fit, the transformation's
+    only with one, a 4Pi table's only for a 4Pi table.
     """
 
-    segmentation_mode: int = param(2, label="window unit",
-                                   choices=((2, "frames"),
-                                            (1, "localizations"),
-                                            (0, "windows")),
-                                   help="what window size counts; "
-                                        "time-window fit only",
-                                   advanced=True)
-    segmentation_var: int = param(500, label="window size", min=1,
-                                  help="frames or localizations per time "
-                                       "window, or the number of windows; "
-                                       "time-window fit only")
     max_drift_nm: float = param(300.0, label="max drift", unit="nm", min=1,
                                 help="the largest drift expected; also the "
                                      "radius within which localizations are "
@@ -157,10 +146,66 @@ class DriftSettings:
                                                      "how far the curve may go in z; "
                                                      "auto: max drift",
                                                 advanced=True)
-    target_sigma_nm: float = param(30.0, label="target sigma", unit="nm",
+    # Finer knots follow faster drift and are noisier: the noise grows by
+    # about sqrt(2) per halving and falls with the density, so no one spacing
+    # suits every movie -- 2000 frames, the default until 2026-12, was the
+    # knee on the clathrin dataset (46 005 frames) and three coefficients on a
+    # 5000-frame movie.  None (auto) chooses per estimate by cross-validation
+    # between the halves of the field (`choose_knot_frames`): on simulations
+    # it chose the spacing of least error, or one as good, in 27 of 27, and
+    # never a finer one whose noise was larger than the drift it gained
+    # (benchmarks/studies/drift_knots, docs/drift.md "Choosing the knot
+    # spacing").
+    spline_knot_frames: Optional[int] = param(
+        None, label="knot spacing", unit="frames", min=10,
+        help="frames between the spline's coefficients: the curve's time "
+             "resolution; auto: the spacing whose curves from the two halves "
+             "of the field agree best (`choose_knot_frames`)")
+    # The time-window fit's one setting left in view, in frames: what the
+    # knot spacing is to the spline fit.  COMET's other ways to count a
+    # window (localizations per window, a number of windows) went in 2026-12
+    # with the settings only the time-window fit read; it is kept to compare
+    # with COMET as published, which counts frames by default.
+    segmentation_var: int = param(500, label="window size", unit="frames", min=1,
+                                  help="frames per time window: the curve's "
+                                       "time resolution")
+    use_z: Optional[bool] = param(None, label="correct z",
+                                  help="auto: if the table has z")
+    # An error bar: the estimate made again from each half of the field (DME's
+    # split), so that how far the two halves' curves differ says how far the
+    # curve is from the drift by chance -- twice its noise, since each half
+    # has half the data.  Halves of the field are halves of the molecules,
+    # which is what an honest split needs (docs/drift.md, "Two ways to be
+    # wrong").  It costs as much again as the estimate.
+    split_half: bool = param(True, label="error bar",
+                             help="estimate again from each half of the "
+                                  "field and show both: how far they differ "
+                                  "is twice the curve's noise")
+
+    # -- under *more* --------------------------------------------------------
+
+    # Fit the drift as a cubic B-spline in time instead of one free vector per
+    # time window.  Drift is smooth -- slow creep, occasionally a small jump --
+    # so a curve with a coefficient every `spline_knot_frames` frames has far
+    # fewer parameters than a window per 500 frames, and each coefficient is
+    # constrained by every localization near it in time rather than by one
+    # window's worth.  There is no time window and no interpolation afterwards:
+    # every localization is placed at its own frame, and the fitted curve *is*
+    # the per-frame drift.  B-splines are variation-diminishing, so the curve
+    # cannot overshoot the way an interpolating cubic spline through noisy
+    # window estimates does.  The time windows stay for comparison with COMET
+    # as published (docs/drift.md).
+    spline: bool = param(True, label="method",
+                         choices=((True, "spline"), (False, "time windows")),
+                         help="a smooth curve in time, or COMET's own fit: "
+                              "one shift per time window, joined by a cubic "
+                              "spline",
+                         advanced=True)
+    target_sigma_nm: float = param(15.0, label="target sigma", unit="nm",
                                    min=0.1,
                                    help="the finest width of the overlap "
-                                        "Gaussian, where refinement stops")
+                                        "Gaussian, where refinement stops",
+                                   advanced=True)
     initial_sigma_nm: Optional[float] = param(None, label="initial sigma",
                                               unit="nm",
                                               help="the width the "
@@ -168,115 +213,100 @@ class DriftSettings:
                                                    "auto: a third of max "
                                                    "drift",
                                               advanced=True)
-    # The bound is for the panel as much as for sense: an unbounded spin box
-    # is sized for ten digits, which took COMET's panel past the control
-    # column (`tests/test_control_width.py`) once the fields were styled.
-    boxcar_width: int = param(1, label="smoothing", unit="windows", min=1,
-                              max=1000,
-                              help="running mean over this many windows "
-                                   "between refinement steps; 1 is none; "
-                                   "time-window fit only",
-                              advanced=True)
-    interpolation: str = param("cubic", choices=("cubic", "catmull-rom"),
-                               help="the curve from the window estimates to "
-                                    "every frame; time-window fit only",
-                               advanced=True)
-    max_locs_per_segment: Optional[int] = param(None,
-                                                label="max locs / window",
-                                                min=1,
-                                                help="a random subset of at "
-                                                     "most this many per "
-                                                     "window; auto: all; "
-                                                     "time-window fit only",
-                                                advanced=True)
-    # L-BFGS-B relative tolerance.  COMET's own is 1e3*eps (~2e-13), which buys
-    # nothing here: loosening it to 1e-7 costs 0.14 nm rms (0.9 nm worst case)
-    # on the drift curve -- far below any localization precision -- and cuts the
-    # cost evaluations from 423 to 154.  Raise it towards 1e-13 to reproduce
-    # upstream COMET exactly.
-    optimizer_ftol: float = param(1e-7, label="ftol",
-                                  help="relative change of the cost at "
-                                       "which the optimizer stops",
-                                  advanced=True)
-    # Skip pairs beyond 6 sigma, where each contributes less than e^-9 of a
-    # coincident pair: 1.3x faster.  The Gaussian itself is exact -- the table
-    # and polynomial this once used went with the numba kernel -- so the name
-    # is historical.  The spline fit always uses the cutoff.  See docs/drift.md.
-    approximate_kernel: bool = param(True, label="approximate kernel",
-                                     help="skip pairs more than 6 sigma "
-                                          "apart; the spline fit always "
-                                          "does",
-                                     advanced=True)
-    # A looser tolerance for the coarse sigma steps.  None (the default) means
-    # the same as `optimizer_ftol`: measured, loosening the coarse steps is a
-    # bad trade -- 2.3x faster for tens of nm on individual windows.  See
-    # docs/drift.md.
-    optimizer_ftol_coarse: Optional[float] = param(None, label="ftol coarse",
-                                                   help="ftol for the steps "
-                                                        "above the target "
-                                                        "sigma; auto: ftol; "
-                                                        "time-window fit only",
-                                                   advanced=True)
-    # Estimate from *grouped* localizations: one entry per emitter blink rather
+    # Estimate from *merged* localizations: one entry per emitter blink rather
     # than one per frame.  20-35x faster (it removes exactly the dense, very
-    # short-range pairs, which is where the pair count grows fastest) and, on
-    # the clathrin dataset, recovers 96% of the improvement the full estimate
-    # makes to the image.  Off by default: the full estimate is the accurate
-    # one, and is now fast enough to be the thing you run.
-    # Check each time window's estimate against the overlap it would have with
-    # no drift correction at all, and discard the ones that do not beat it --
-    # the spline then bridges them.  Costs one extra pass over the pairs.
-    quality_control: bool = param(False, label="quality control",
-                                  help="discard time windows whose fit does "
-                                       "not beat no correction; needs fit "
-                                       "spline off",
-                                  advanced=True)
-    # A window is discarded when its fitted drift improves its own overlap by
-    # less than this, relative to no correction at all.  0.0 keeps every window
-    # whose estimate is better than nothing, which is the honest bar.
-    min_lift: float = param(0.0, label="min lift",
-                            help="how much a window's fit must improve its "
-                                 "overlap over no correction to be kept",
-                            advanced=True)
+    # short-range pairs, which is where the pair count grows fastest) and less
+    # noisy (docs/drift.md: 0.9 nm against 1.6-5 nm).  The blinks are the
+    # Render tab's -- the session's merged table under each layer's filter,
+    # linked with its settings -- so the estimate sees the blinks one looks
+    # at (`plugins.drift_comet`).
     group: bool = param(True, label="merge blinks",
-                        help="merge the localizations of one blink into one "
-                             "before estimating")
-    # None: as the session merges blinks (`merge_from_session`), so that the
-    # estimate sees the blinks the Render tab shows; 50 nm and 1 frame, the
-    # session's own defaults, where there is no session
+                        help="estimate from merged blinks, as the Render tab "
+                             "merges them",
+                        advanced=True)
+    # How a table with no session's merged table is linked: a script's, or a
+    # fit's table before it is the session's (*after the fit*).  Never shown:
+    # None is the session's merge settings (`merge_from_session`), 50 nm and
+    # 1 frame where there is no session, and what was used is recorded.
     group_dx_nm: Optional[float] = param(None, label="within", unit="nm", min=0,
                                          help="how close localizations in "
                                               "consecutive frames must be to be "
                                               "merged; auto: the session's merge "
                                               "settings",
-                                         advanced=True)
+                                         hidden=True)
     group_dt: Optional[int] = param(None, label="dark frames", unit="frames", min=0,
                                     help="how many dark frames a blink may skip; "
                                          "auto: the session's merge settings",
+                                    hidden=True)
+    # Each pair's Gaussian widened, per axis, by the two localizations' own
+    # precisions and normalised as a density, so that a precise pair counts
+    # more than an imprecise one (DME's weighting on COMET's cost).  It is
+    # also what gives z a width of its own: a z precision three times the
+    # lateral one widens z three times as much.  Measured on simulations
+    # (docs/drift.md, "Precision weights and the width in z"): 10-20% less
+    # error on every axis, and half the axial error where two fifths of the
+    # localizations are out-of-focus fits pinned in z -- the case that
+    # needed a hand-set z cut.  Spline fit, shift only.
+    precision_weights: bool = param(True, label="precision weights",
+                                    help="widen each pair's Gaussian by the "
+                                         "two localizations' precisions, so "
+                                         "imprecise ones count less; needs "
+                                         "xy_err_nm, and z_err_nm for z",
                                     advanced=True)
-    # Estimate in two passes: a grouped one to get within a few nm, then an
-    # ungrouped one over a small radius to refine.  The pair count is what costs
-    # time, and once the coarse pass has taken the drift out, a 30 nm radius
-    # keeps a seventh of the pairs -- 18 s instead of 153 s for 99% of the
-    # improvement.  The small radius also bounds the fine pass, which is what
-    # keeps it from producing the runaway window the single pass has here.
-    two_stage: bool = param(False, label="two stage",
-                            help="a grouped pass, then an ungrouped one "
-                                 "within fine radius",
-                            advanced=True)
-    two_stage_radius_nm: float = param(30.0, label="fine radius", unit="nm",
-                                       min=0,
-                                       help="the max drift of the second, "
-                                            "ungrouped pass",
-                                       advanced=True)
+    # The overlap Gaussian's width in z as a multiple of its lateral width,
+    # the same for every pair; 1 is COMET's one width.  The precisions are in
+    # each pair's width already (precision weights), so this scales only the
+    # extra width the target sigma adds.  At 15 nm, 2 keeps z's width at the
+    # 30 nm it had (z as good as before, x and y 20-40 % better); 1 cost z
+    # 10-20 % on clathrin, 3 and the table's z/xy precision ratio no better
+    # (docs/drift.md, "Target sigma on a filtered table").
+    sigma_z_factor: float = param(2.0, label="z width", unit="x lateral",
+                                  min=0.1, max=20,
+                                  help="the overlap Gaussian's width in z as "
+                                       "a multiple of its lateral width; 1 "
+                                       "is one width for all axes (COMET's)",
+                                  advanced=True)
+    spline_penalty: float = param(0.0, label="spline penalty", min=0,
+                                  help="extra penalty on the curve's "
+                                       "bending; 0 is none",
+                                  advanced=True)
+    # A linear transformation per frame besides the shift, each of its
+    # parameters a spline in time: for a sample that expands or creeps
+    # differently in different places, or optics whose magnification
+    # drifts (SMAP's driftcorrectionM fitted the scale alone).  The models,
+    # from the least to the most free, are `TRANSFORMATIONS`; which of them
+    # a dataset supports is for simulations and the data to say -- the more
+    # parameters, the more an uneven density can pull on them.
+    transformation: str = param("shift", label="transformation",
+                                choices=tuple(TRANSFORMATIONS),
+                                help="what changes over time besides the "
+                                     "position; spline fit only",
+                                advanced=True)
+    # None: the drift's own knots.  A transformation of the optics changes
+    # far more slowly than the stage drifts, and a coarser spline is fewer
+    # parameters for the same data.
+    transformation_knot_frames: Optional[int] = param(
+        None, label="transformation knots", unit="frames", min=10,
+        help="frames between the transformation's spline coefficients; "
+             "auto: the knot spacing",
+        advanced=True)
+    # A pull towards no change, for parameters the data say little about:
+    # the z entries over a few hundred nm of depth, or any of them in a
+    # sparse selection.  0 is none; see `_TransformationFit` for the units.
+    transformation_penalty: float = param(
+        0.0, label="transformation penalty", min=0,
+        help="pulls the transformation towards none where the data say "
+             "little; 0 is none",
+        advanced=True)
     # A coarse RCC pass first, and then COMET only has to find what RCC left
     # behind.  This is the lever when the estimate would take an afternoon:
     # COMET's cost is the pair count, which grows steeply with the search
     # radius, while RCC correlates rendered images and does not care how far it
     # looks.  So RCC takes out the hundreds of nanometres over
     # `rcc_prepass_max_drift_nm` and COMET refines the tens that are left over
-    # a `max_drift_nm` of a few tens -- the same trade as `two_stage`, with a
-    # first pass that is seconds instead of the expensive half.
+    # a `max_drift_nm` of a few tens.  (It replaced COMET's "two stage", a
+    # merged pass and then an unmerged one over a small radius, which did the
+    # same with an expensive first pass, in 2026-12.)
     rcc_prepass: bool = param(False, label="RCC first",
                               help="correlate rendered time windows to take "
                                    "out the bulk of the drift, then run "
@@ -295,28 +325,30 @@ class DriftSettings:
                                                       help="auto: RCC's own "
                                                            "default",
                                                       advanced=True)
-    # Fit the drift as a cubic B-spline in time instead of one free vector per
-    # time window.  Drift is smooth -- slow creep, occasionally a small jump --
-    # so a curve with a coefficient every `spline_knot_frames` frames has far
-    # fewer parameters than a window per 500 frames, and each coefficient is
-    # constrained by every localization near it in time rather than by one
-    # window's worth.  There is no time window and no interpolation afterwards:
-    # every localization is placed at its own frame, and the fitted curve *is*
-    # the per-frame drift.  B-splines are variation-diminishing, so the curve
-    # cannot overshoot the way an interpolating cubic spline through noisy
-    # window estimates does.
-    spline: bool = param(True, label="fit spline",
-                         help="fit the drift as a smooth curve in time "
-                              "rather than one value per time window")
-    # 2000 frames was the knee on the clathrin dataset (26 coefficients over
-    # 46 005 frames); finer knots are noisier without being sharper, and there
-    # was no sign of over-smoothing even at 4000.  A dataset with faster drift
-    # wants a smaller spacing, which shows up as out-of-sample sharpness getting
-    # worse.  Quality control does not apply here -- there are no time windows.
-    spline_knot_frames: int = param(2000, label="knot spacing", unit="frames",
-                                    min=10,
-                                    help="frames between the spline's "
-                                         "coefficients")
+    # Check each time window's estimate against the overlap it would have with
+    # no drift correction at all, and discard the ones that do not beat it --
+    # the spline then bridges them.  Costs one extra pass over the pairs.
+    # Time windows only: the spline fit has no windows to discard.
+    quality_control: bool = param(False, label="quality control",
+                                  help="discard time windows whose fit does "
+                                       "not beat no correction",
+                                  advanced=True)
+    # A window is discarded when its fitted drift improves its own overlap by
+    # less than this, relative to no correction at all.  0.0 keeps every window
+    # whose estimate is better than nothing, which is the honest bar.
+    min_lift: float = param(0.0, label="min lift",
+                            help="how much a window's fit must improve its "
+                                 "overlap over no correction to be kept",
+                            advanced=True)
+    # L-BFGS-B relative tolerance.  COMET's own is 1e3*eps (~2e-13), which buys
+    # nothing here: loosening it to 1e-7 costs 0.14 nm rms (0.9 nm worst case)
+    # on the drift curve -- far below any localization precision -- and cuts the
+    # cost evaluations from 423 to 154.  Raise it towards 1e-13 to reproduce
+    # upstream COMET exactly.
+    optimizer_ftol: float = param(1e-7, label="ftol",
+                                  help="relative change of the cost at "
+                                       "which the optimizer stops",
+                                  advanced=True)
     # A 4Pi table's ghosts -- a localization put a fringe away -- are a
     # period (~300 nm) off in z, beyond the overlap's reach at the target
     # sigma, so they pull little; on simulations with one in six on the
@@ -339,75 +371,6 @@ class DriftSettings:
                                               "coefficients; auto: the knot spacing, "
                                               "an eighth of it for a 4Pi z",
                                          advanced=True)
-    spline_penalty: float = param(0.0, label="spline penalty", min=0,
-                                  help="extra penalty on the curve's "
-                                       "bending; 0 is none",
-                                  advanced=True)
-    # A linear transformation per frame besides the shift, each of its
-    # parameters a spline in time: for a sample that expands or creeps
-    # differently in different places, or optics whose magnification
-    # drifts (SMAP's driftcorrectionM fitted the scale alone).  The models,
-    # from the least to the most free, are `TRANSFORMATIONS`; which of them
-    # a dataset supports is for simulations and the data to say -- the more
-    # parameters, the more an uneven density can pull on them.
-    transformation: str = param("shift", label="transformation",
-                                choices=tuple(TRANSFORMATIONS),
-                                help="what changes over time besides the "
-                                     "position; spline fit only")
-    # None: the drift's own knots.  A transformation of the optics changes
-    # far more slowly than the stage drifts, and a coarser spline is fewer
-    # parameters for the same data.
-    transformation_knot_frames: Optional[int] = param(
-        None, label="transformation knots", unit="frames", min=10,
-        help="frames between the transformation's spline coefficients; "
-             "auto: the knot spacing",
-        advanced=True)
-    # A pull towards no change, for parameters the data say little about:
-    # the z entries over a few hundred nm of depth, or any of them in a
-    # sparse selection.  0 is none; see `_TransformationFit` for the units.
-    transformation_penalty: float = param(
-        0.0, label="transformation penalty", min=0,
-        help="pulls the transformation towards none where the data say "
-             "little; 0 is none",
-        advanced=True)
-    use_z: Optional[bool] = param(None, label="correct z",
-                                  help="auto: if the table has z")
-    # Each pair's Gaussian widened, per axis, by the two localizations' own
-    # precisions and normalised as a density, so that a precise pair counts
-    # more than an imprecise one (DME's weighting on COMET's cost).  It is
-    # also what gives z a width of its own: a z precision three times the
-    # lateral one widens z three times as much.  Measured on simulations
-    # (docs/drift.md, "Precision weights and the width in z"): 10-20% less
-    # error on every axis, and half the axial error where two fifths of the
-    # localizations are out-of-focus fits pinned in z -- the case that
-    # needed a hand-set z cut.  Spline fit, shift only.
-    precision_weights: bool = param(True, label="precision weights",
-                                    help="widen each pair's Gaussian by the "
-                                         "two localizations' precisions, so "
-                                         "imprecise ones count less; needs "
-                                         "xy_err_nm, and z_err_nm for z")
-    # The overlap Gaussian's width in z as a multiple of its lateral width,
-    # the same for every pair.  1 is COMET's one width.  Measured, a larger
-    # one helps z only at a small *target sigma* (8 nm: 1.8 -> 1.2 nm) and
-    # hurts at the default 30 nm, which is already wider than z precisions
-    # (1.1 -> 1.8 nm, and 4.6 -> 15 nm with pinned out-of-focus fits); the
-    # precision weights do the job per pair and better.
-    sigma_z_factor: float = param(1.0, label="z width", unit="x lateral",
-                                  min=0.1, max=20,
-                                  help="the overlap Gaussian's width in z as "
-                                       "a multiple of its lateral width; 1 "
-                                       "is one width for all axes",
-                                  advanced=True)
-    # An error bar: the estimate made again from each half of the field (DME's
-    # split), so that how far the two halves' curves differ says how far the
-    # curve is from the drift by chance -- twice its noise, since each half
-    # has half the data.  Halves of the field are halves of the molecules,
-    # which is what an honest split needs (docs/drift.md, "Two ways to be
-    # wrong").  It costs as much again as the estimate.
-    split_half: bool = param(True, label="error bar",
-                             help="estimate again from each half of the "
-                                  "field and show both: how far they differ "
-                                  "is twice the curve's noise")
     # Which frame the curve is zero at (`Drift.referenced`).  "as estimated"
     # changes nothing: the overlap cost does not see a constant offset, so
     # its gradient never moves the mean of what the optimizer starts at zero
@@ -498,12 +461,34 @@ class Drift:
         # (`limit_warning`).  Set by the estimators, kept through a reference.
         self.limited: Dict[str, float] = {}
 
+        # the knot spacing chosen on auto (`KnotChoice`), for the text; not
+        # saved, as the settings it ran with say the spacing
+        self.knot_choice = None
+
     def _like(self, drift, matrix, centre, reference=None, halves=None) -> "Drift":
         like = Drift(drift, self.settings, self.n_used, self.flagged_windows,
                      self.method, reference or self.reference, matrix, centre,
                      self.transformation, self.times_s, halves)
         like.limited = dict(self.limited)
+        like.knot_choice = self.knot_choice
         return like
+
+    def covering(self, n_frames: int) -> "Drift":
+        """The curve held at its last value out to ``n_frames`` frames.
+
+        A curve estimated from merged blinks ends at the last blink's frame,
+        a few frames before the last localization of it; the spline is flat
+        beyond its last knot anyway, so holding it there is what it says.
+        """
+        extra = int(n_frames) - len(self)
+        if extra <= 0 or self.times_s is not None or not len(self):
+            return self
+
+        def held(a, axis=0):
+            return None if a is None else np.concatenate(
+                [a, np.repeat(np.take(a, [-1], axis=axis), extra, axis=axis)], axis=axis)
+        return self._like(held(self.drift), held(self.matrix), self.centre_nm,
+                          halves=held(self.halves, axis=1))
 
     def referenced(self, reference: str) -> "Drift":
         """The curve shifted to be zero at the first or the last frame.
@@ -650,6 +635,8 @@ class Drift:
                 text += (f"; no drift above the noise in {', '.join(flat)}: "
                          f"correcting {'it' if len(flat) == 1 else 'them'} "
                          "adds noise rather than removing drift")
+        if getattr(self, "knot_choice", None) is not None:
+            text += f"; {self.knot_choice}"
         if self.flagged_windows is not None and len(self.flagged_windows):
             text += (f"; {len(self.flagged_windows)} time window(s) flagged and "
                      f"interpolated over: {list(self.flagged_windows)}")
@@ -954,25 +941,26 @@ def estimate_cost(locs: Localizations, settings: Optional[DriftSettings] = None,
     n_estimate = max(2, int(round(n_selected * ratio)))
 
     pairs = _pairs_in_radius(sample, settings.max_drift_nm, n_estimate)
-    if settings.two_stage:
-        # a grouped pass at the full radius, then an ungrouped one at a small
-        # one; both run, so the time adds and the memory is whichever is larger
-        fine = _pairs_in_radius(coords, settings.two_stage_radius_nm, n_selected)
-    else:
-        fine = 0.0
 
     levels = _sigma_levels(settings)
     evaluations = levels * _EVALUATIONS_PER_SIGMA_LEVEL
-    seconds = ((pairs + fine) * (_SECONDS_PER_PAIR_SEARCH
-                                 + evaluations * _SECONDS_PER_PAIR_EVALUATION)
-               + len(locs) * _SECONDS_PER_LOCALIZATION)
-    if settings.split_half:
+    once = pairs * (_SECONDS_PER_PAIR_SEARCH + evaluations * _SECONDS_PER_PAIR_EVALUATION)
+    seconds = once + len(locs) * _SECONDS_PER_LOCALIZATION
+    if settings.spline and settings.spline_knot_frames is None:
+        # auto: both halves (about half the pairs each) at every spacing
+        # tried, the first with the whole ladder and the rest at the target
+        # alone, each with a search of its own; the error bar is theirs
+        n_tried = len(knot_candidates(int(frames.max()) + 1))
+        seconds += pairs * (n_tried * _SECONDS_PER_PAIR_SEARCH
+                            + (levels + n_tried - 1) * _EVALUATIONS_PER_SIGMA_LEVEL
+                            * _SECONDS_PER_PAIR_EVALUATION)
+    elif settings.split_half:
         # each half of the field has about half the pairs, so the error bar
         # costs as much again
-        seconds *= 2.0
+        seconds += once
     return DriftCost(n_localizations=n_estimate, n_pairs=pairs,
                      n_evaluations=evaluations, seconds=seconds,
-                     memory_bytes=max(pairs, fine) * _BYTES_PER_PAIR,
+                     memory_bytes=pairs * _BYTES_PER_PAIR,
                      max_drift_nm=settings.max_drift_nm, machine_bytes=machine)
 
 
@@ -1119,6 +1107,12 @@ def estimate_drift(locs: Localizations, settings: Optional[DriftSettings] = None
     `_estimate_drift`'s."""
     settings = settings or DriftSettings()
     select = sure_fringes(locs, select, settings.sure_fringe)
+    asked = settings
+    choice = None
+    if settings.spline and settings.spline_knot_frames is None:
+        choice = choose_knot_frames(locs, settings, select, pixelsize_nm,
+                                    display, progress, stop)
+        settings = replace(settings, spline_knot_frames=choice.frames)
     # the passes and the halves run this again, each without the error bar
     whole = replace(settings, split_half=False)
     drift = _estimate_drift(locs, whole, select, pixelsize_nm, display,
@@ -1127,14 +1121,146 @@ def estimate_drift(locs: Localizations, settings: Optional[DriftSettings] = None
         if drift.matrix is not None:
             _log(display, "no error bar with a transformation: the halves of "
                           "the field have different centres", progress)
+        elif choice is not None and choice.halves is not None:
+            # the choice fitted both halves at this spacing already
+            drift.halves = np.stack([h - h.mean(0) + drift.drift.mean(0)
+                                     for h in choice.halves])
         else:
             drift.halves = split_halves(
                 drift, locs, select, pixelsize_nm,
                 lambda half: _estimate_drift(locs, whole, half, pixelsize_nm,
                                              display, progress, stop),
                 display, progress)
-    drift.settings = settings
+    # the settings it ran with -- the spacing chosen -- so a saved curve
+    # says it; the caller's, with auto, are what a run again repeats
+    drift.settings = settings if choice is not None else asked
+    drift.knot_choice = choice
     return drift.referenced(settings.reference)
+
+
+@dataclass
+class KnotChoice:
+    """What `choose_knot_frames` chose, and from what: the spacing, the
+    score of every spacing tried (lower is better, in nm^2 less a constant),
+    and each half's curve at the chosen one -- (2, n, 3), the error bar's,
+    for free -- or None."""
+    frames: int
+    scores: Dict[int, float]
+    halves: Optional[np.ndarray] = None
+
+    def __str__(self) -> str:
+        tried = sorted(self.scores)
+        return (f"knots every {self.frames} frames (auto, of "
+                f"{tried[-1]}..{tried[0]}: where the halves of the field agree best)")
+
+
+#: auto knot spacing: the coarsest tried is the movie over this many, each
+#: next half the last, down to `KNOT_FINEST` frames and at most
+#: `KNOT_CANDIDATES` spacings
+KNOT_COARSEST = 4
+KNOT_FINEST = 100
+KNOT_CANDIDATES = 6
+#: the spacing when there is too little to choose from (a half too sparse)
+KNOT_FALLBACK = 2000
+
+
+def knot_candidates(n_frames: int) -> List[int]:
+    """The spacings auto tries, coarsest first."""
+    out = []
+    k = n_frames / KNOT_COARSEST
+    while len(out) < KNOT_CANDIDATES and k >= KNOT_FINEST:
+        out.append(int(round(k)))
+        k /= 2.0
+    return out or [max(10, n_frames)]
+
+
+def choose_knot_frames(locs: Localizations, settings: DriftSettings, select=None,
+                       pixelsize_nm: Optional[float] = None, display: bool = False,
+                       progress: Optional[Progress] = None, stop=None) -> KnotChoice:
+    """The knot spacing at which the curve is closest to the drift, chosen by
+    cross-validation between the two halves of the field.
+
+    Each half's curve at a spacing k is the drift, plus a bias b(k) both
+    halves share -- the drift k is too coarse to follow -- plus noise of its
+    own, n(k), which grows as k gets finer.  Against the *other* half at the
+    finest spacing f, the mean square |A_k - B_f|^2 is b(k)^2 + n(k)^2 +
+    n(f)^2 (less b(f)^2, small): the last terms are the same for every k, so
+    where it is least, bias and noise balance.  A curve from the whole field
+    has half a half's noise variance, n(k)^2 = |A_k - B_k|^2 / 2, so a
+    quarter of |A_k - B_k|^2 is taken off; the score is then the whole
+    curve's mean square error less a constant, and a finer spacing is
+    chosen only where the drift it follows is more than the noise it adds.
+
+    The halves are DME's, as the error bar's (`split_halves`).  Each half
+    is fitted at the coarsest spacing with the whole sigma ladder and at
+    every finer one from the last curve, at the target sigma alone, so a
+    spacing costs a fraction of a fit; the merging is done once.  The fits
+    are of the shift: a transformation, or the time-window fit, takes the
+    spacing the shift chose.
+    """
+    all_frames = np.asarray(locs["frame"], dtype=np.int64)
+    n_frames = int(all_frames.max()) + 1 if len(all_frames) else 0
+    candidates = knot_candidates(n_frames)
+    index = _selection(locs, select)
+    if settings.rcc_prepass:
+        # choose on what COMET is left to find: RCC is seconds, and runs
+        # again in the estimate itself
+        locs = _rcc_prepass(locs, replace(settings, spline_knot_frames=candidates[0]),
+                            index, pixelsize_nm, display, progress, stop,
+                            rcc_only=True).apply(locs, pixelsize_nm)
+    table = locs[index]
+    if settings.group:
+        table = _grouped(table, settings, pixelsize_nm, display, progress)
+    fit = replace(settings, group=False, split_half=False, rcc_prepass=False,
+                  transformation="shift", spline=True)
+    halves = _half_rows(table, np.arange(len(table)), pixelsize_nm)
+    if halves is None:
+        _log(display, f"knot spacing: too few to choose, {KNOT_FALLBACK} frames",
+             progress)
+        return KnotChoice(KNOT_FALLBACK, {})
+    _log(display, f"choosing the knot spacing from {', '.join(map(str, candidates))} "
+                  "frames, on the halves of the field", progress)
+    curves: Dict[int, List[np.ndarray]] = {k: [] for k in candidates}
+    try:
+        for rows in halves:
+            start = None
+            for k in candidates:
+                step = replace(fit, spline_knot_frames=k)
+                if start is not None:
+                    step = replace(step, initial_sigma_nm=settings.target_sigma_nm)
+                curve = _estimate_spline(table, step, rows, pixelsize_nm, False,
+                                         progress, stop, start=start,
+                                         n_frames=n_frames).drift
+                curves[k].append(curve - curve.mean(0))
+                start = curve
+    except (ValueError, MemoryError) as error:
+        _log(display, f"knot spacing: a half could not be estimated ({error}); "
+                      f"{KNOT_FALLBACK} frames", progress)
+        return KnotChoice(KNOT_FALLBACK, {})
+    finest = candidates[-1]
+    af, bf = curves[finest]
+    scores = {}
+    for k in candidates:
+        a, b = curves[k]
+        cross = 0.5 * (np.mean((a - bf) ** 2) + np.mean((b - af) ** 2))
+        scores[k] = float(cross - 0.25 * np.mean((a - b) ** 2))
+    chosen = min(scores, key=scores.get)
+    choice = KnotChoice(chosen, scores, np.stack(curves[chosen]))
+    _log(display, str(choice), progress)
+    return choice
+
+
+def _half_rows(locs: Localizations, index: np.ndarray,
+               pixelsize_nm: Optional[float]) -> Optional[List[np.ndarray]]:
+    """``index`` cut in two at the median of x or y, whichever it spreads
+    further along: DME's halves (`split_halves`), or None for too few."""
+    if len(index) < 4:
+        return None
+    x, y, _ = _positions_nm(locs, pixelsize_nm, False)
+    x, y = x[index], y[index]
+    along = x if np.var(x) >= np.var(y) else y
+    cut = float(np.median(along))
+    return [index[along < cut], index[along >= cut]]
 
 
 def split_halves(drift: Drift, locs: Localizations, select,
@@ -1153,18 +1279,13 @@ def split_halves(drift: Drift, locs: Localizations, select,
     (docs/drift.md, "Two ways to be wrong").  ``estimate(index)`` makes a
     curve from the rows ``index`` of ``locs``.
     """
-    index = _selection(locs, select)
-    if len(index) < 4:
+    rows_of = _half_rows(locs, _selection(locs, select), pixelsize_nm)
+    if rows_of is None:
         return None
-    x, y, _ = _positions_nm(locs, pixelsize_nm, False)
-    x, y = x[index], y[index]
-    along, name = (x, "x") if np.var(x) >= np.var(y) else (y, "y")
-    cut = float(np.median(along))
     halves = []
-    for k, rows in enumerate((index[along < cut], index[along >= cut])):
-        side = "<" if k == 0 else ">="
-        _log(display, f"error bar: half {k + 1} of 2, {name} {side} {cut:.0f} nm, "
-                      f"{len(rows):,} localizations", progress)
+    for k, rows in enumerate(rows_of):
+        _log(display, f"error bar: half {k + 1} of 2, {len(rows):,} localizations",
+             progress)
         try:
             half = estimate(rows)
         except (ValueError, MemoryError) as error:
@@ -1194,41 +1315,37 @@ def _estimate_drift(locs: Localizations, settings: Optional[DriftSettings] = Non
     from ._comet import comet_run_kd   # vendored; see _comet/
     from ._comet.core import drift_optimizer
     from ._comet.core.qc_utils import flag_flawed_segments_by_lift
-    from ._comet.core.cpu_wrapper import (cpu_wrapper_chunked_approx,
-                                          cpu_wrapper_chunked_fast)
+    from ._comet.core.cpu_wrapper import cpu_wrapper_chunked_approx
 
     settings = settings or DriftSettings()
     if settings.quality_control and settings.spline:
         raise ValueError("quality control flags time windows, and the spline "
-                         "fit has none; pass spline=False to use it")
-    # The passes first: each runs this function again with its own flag off,
-    # so whichever fit is asked for -- spline or time windows -- does the
-    # passes' work.  With the spline checked first, the default, "RCC first"
-    # and "two stage" were skipped without a word, and the slow-run dialogue's
-    # "RCC first, then COMET within 50 nm" ran one fit over 50 nm and no RCC.
+                         "fit has none; pass spline=False (method: time "
+                         "windows) to use it")
+    # The pass first: it runs this function again with its flag off, so
+    # whichever fit is asked for -- spline or time windows -- does the
+    # pass's work.  With the spline checked first, the default, "RCC first"
+    # was skipped without a word, and the slow-run dialogue's "RCC first,
+    # then COMET within 50 nm" ran one fit over 50 nm and no RCC.
     if settings.rcc_prepass:
         return _rcc_prepass(locs, settings, select, pixelsize_nm, display,
                             progress, stop)
-    if settings.two_stage:
-        return _two_stage(locs, settings, select, pixelsize_nm, display,
-                          progress, stop)
     if settings.spline:
         return _estimate_spline(locs, settings, select, pixelsize_nm, display,
                                 progress, stop)
     if settings.transformation != "shift":
         raise ValueError("a transformation is fitted as a spline in time; "
-                         "the time-window fit has only the shift (fit spline "
-                         "on, or transformation shift)")
+                         "the time-window fit has only the shift (method "
+                         "spline, or transformation shift)")
 
     # Opt in to the two changes made to the vendored COMET (docs/drift.md); its
-    # own defaults are untouched for anyone importing it directly.
-    drift_optimizer.CPU_WRAPPER = (cpu_wrapper_chunked_approx
-                                   if settings.approximate_kernel
-                                   else cpu_wrapper_chunked_fast)
+    # own defaults are untouched for anyone importing it directly.  Pairs
+    # beyond 6 sigma are skipped, each less than e^-9 of a coincident pair:
+    # 1.3x faster, and what the spline fit always does.
+    drift_optimizer.CPU_WRAPPER = cpu_wrapper_chunked_approx
     drift_optimizer.LBFGSB_OPTIONS = dict(drift_optimizer.LBFGSB_OPTIONS,
                                           ftol=float(settings.optimizer_ftol))
-    drift_optimizer.LBFGSB_OPTIONS_COARSE = None if settings.optimizer_ftol_coarse is None else dict(
-        drift_optimizer.LBFGSB_OPTIONS, ftol=float(settings.optimizer_ftol_coarse))
+    drift_optimizer.LBFGSB_OPTIONS_COARSE = None
 
     # the drift must cover every frame of the table it will be applied to,
     # whatever subset it is estimated from
@@ -1259,14 +1376,17 @@ def _estimate_drift(locs: Localizations, settings: Optional[DriftSettings] = Non
     with _without_blocking_plots(display):
         drift = comet_run_kd(
             dataset,
-            segmentation_mode=settings.segmentation_mode,
+            segmentation_mode=2,            # frames per window
             segmentation_var=settings.segmentation_var,
             max_drift_nm=settings.max_drift_nm,
             target_sigma_nm=settings.target_sigma_nm,
             initial_sigma_nm=settings.initial_sigma_nm,
-            boxcar_width=settings.boxcar_width,
-            interpolation_method=settings.interpolation,
-            max_locs_per_segment=settings.max_locs_per_segment,
+            # COMET's defaults: no running mean, every localization, and the
+            # windows joined by an interpolating cubic spline (its Catmull-Rom
+            # held the first and last window flat)
+            boxcar_width=1,
+            interpolation_method="cubic",
+            max_locs_per_segment=None,
             mode=backend,
             display=display,
             # an upfront pair-count estimate: the neighbour search runs over the
@@ -1300,20 +1420,28 @@ def _spline_basis(x, n_coefficients: int, lo: float, hi: float, degree: int = 3)
 
 def _estimate_spline(locs: Localizations, settings: DriftSettings, select,
                      pixelsize_nm: Optional[float], display: bool,
-                     progress: Optional[Progress] = None, stop=None) -> "Drift":
+                     progress: Optional[Progress] = None, stop=None,
+                     start: Optional[np.ndarray] = None,
+                     n_frames: Optional[int] = None) -> "Drift":
     """Fit drift as a spline in time, with no segmentation at all.
 
     The optimizer's variables are the spline's coefficients; the cost and its
     gradient are COMET's, over the same neighbour pairs.  Each localization
     carries its own frame, so `mu` handed to the kernel is the drift *per
     frame*, and the chain rule to the coefficients is one matrix product.
+
+    ``start`` is a per-frame curve to start from instead of none, projected
+    onto this spline (`choose_knot_frames`, a finer spacing from a coarser
+    one's curve), and ``n_frames`` the frames the curve covers when not the
+    table's own.
     """
     from ._comet.core.cpu_wrapper import cpu_wrapper_chunked_approx
     from ._comet.core.pair_indices import pair_indices_kdtree
     from scipy.optimize import minimize
 
-    all_frames = np.asarray(locs["frame"], dtype=np.int64)
-    n_frames = int(all_frames.max()) + 1 if len(all_frames) else 0
+    if n_frames is None:
+        all_frames = np.asarray(locs["frame"], dtype=np.int64)
+        n_frames = int(all_frames.max()) + 1 if len(all_frames) else 0
 
     source = locs[_selection(locs, select)]
     if settings.group:
@@ -1439,6 +1567,8 @@ def _estimate_spline(locs: Localizations, settings: DriftSettings, select,
                                                  limit[0])])
     bounds = [(-b, b) for b in per_axis]
     coefficients = np.zeros(n_curve + (model.n_variables if transformed else 0))
+    if start is not None and not transformed:
+        coefficients[:n_curve] = _projected(start, basis, basis_z if split_z else None)
     while True:
         result = minimize(objective, coefficients, args=(sigma, 1.0), jac=True,
                           method="L-BFGS-B", bounds=bounds,
@@ -1536,6 +1666,21 @@ def widened(settings, limited: Dict[str, float]):
     return replace(settings, **changes), changes
 
 
+def _projected(curve: np.ndarray, basis, basis_z=None) -> np.ndarray:
+    """The coefficients whose spline is closest to ``curve`` (n_frames, 3),
+    flattened as `_estimate_spline`'s optimizer holds them: least squares
+    on the B-spline basis, x and y (and z, unless ``basis_z``) together."""
+    def fit(b, values):
+        b = b.tocsr() if hasattr(b, "tocsr") else b
+        normal = (b.T @ b).toarray() if hasattr(b, "toarray") else b.T @ b
+        return np.linalg.lstsq(normal, np.asarray(b.T @ values), rcond=None)[0]
+    curve = np.asarray(curve, dtype=float)
+    if basis_z is None:
+        return fit(basis, curve).ravel()
+    return np.concatenate([fit(basis, curve[:, :2]).ravel(),
+                           fit(basis_z, curve[:, 2]).ravel()])
+
+
 def precision_variances(locs: Localizations, use_z: bool) -> Optional[np.ndarray]:
     """Each localization's precision squared per axis, (n, 3), for the
     precision weights; None where the table has no ``xy_err_nm``.
@@ -1584,11 +1729,14 @@ def is_fourpi(locs: Optional[Localizations]) -> bool:
     return locs is not None and "phase_rad" in locs and "fringe_probability" in locs
 
 
-def z_knot_frames(settings: DriftSettings, locs: Optional[Localizations] = None) -> int:
+def z_knot_frames(settings: DriftSettings,
+                  locs: Optional[Localizations] = None) -> Optional[int]:
     """The z curve's knot spacing: *z knot spacing*, or on auto the knot
     spacing -- an eighth of it for a 4Pi table (`FOURPI_Z_KNOTS`)."""
     if settings.z_knot_frames is not None:
         return int(settings.z_knot_frames)
+    if settings.spline_knot_frames is None:     # auto, not chosen yet
+        return None
     if is_fourpi(locs):
         return max(10, int(settings.spline_knot_frames) // FOURPI_Z_KNOTS)
     return int(settings.spline_knot_frames)
@@ -1774,37 +1922,15 @@ def _log(enabled: bool, message: str, progress: Optional[Progress] = None) -> No
         print(message)
 
 
-def _two_stage(locs: Localizations, settings: DriftSettings, select,
-               pixelsize_nm: Optional[float], display: bool,
-               progress: Optional[Progress] = None, stop=None) -> "Drift":
-    """A grouped pass to get close, then an ungrouped one over a small radius."""
-    _log(display, "pass 1 of 2: grouped, over the full search radius", progress)
-    coarse = estimate_drift(locs, replace(settings, two_stage=False, group=True),
-                            select, pixelsize_nm, display, progress, stop)
-    radius = settings.two_stage_radius_nm
-    _log(display, f"pass 2 of 2: ungrouped, within {radius:g} nm", progress)
-    fine = estimate_drift(
-        coarse.apply(locs, pixelsize_nm),
-        replace(settings, two_stage=False, group=False, max_drift_nm=radius,
-                initial_sigma_nm=radius / 3.0, target_sigma_nm=radius / 5.0),
-        select, pixelsize_nm, display, progress, stop)
-    # the two are drift of the same sample measured in sequence, so they add
-    # -- or, with a transformation, compose
-    joined = coarse.then(fine, settings=settings, n_used=fine.n_used,
-                         flagged_windows=fine.flagged_windows)
-    # the fine pass's box is the two-stage radius's, not max drift's: only the
-    # coarse pass says whether max drift was too small
-    joined.limited = dict(coarse.limited)
-    return joined
-
-
 def _rcc_prepass(locs: Localizations, settings: DriftSettings, select,
                  pixelsize_nm: Optional[float], display: bool,
-                 progress: Optional[Progress] = None, stop=None) -> "Drift":
+                 progress: Optional[Progress] = None, stop=None,
+                 rcc_only: bool = False) -> "Drift":
     """RCC for the bulk of the drift, then COMET for what is left of it.
 
     The two are drift of the same sample measured one after the other, so they
-    add -- as in `_two_stage`, whose shape this follows.
+    add -- or, with a transformation, compose.  ``rcc_only``: the first pass
+    alone (`choose_knot_frames` chooses on what it leaves).
     """
     from .rcc import RCCSettings, estimate_drift_rcc
 
@@ -1824,6 +1950,8 @@ def _rcc_prepass(locs: Localizations, settings: DriftSettings, select,
                                 stop=stop)
     # a limit RCC ran into is widened by its own field (`LIMIT_FIELDS`)
     coarse.limited = {f"RCC {axis}": limit for axis, limit in coarse.limited.items()}
+    if rcc_only:
+        return coarse
     _log(display, f"pass 2 of 2: COMET within {settings.max_drift_nm:g} nm of "
                   "what RCC left", progress)
     fine = estimate_drift(coarse.apply(locs, pixelsize_nm),

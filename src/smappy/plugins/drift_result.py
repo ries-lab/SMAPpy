@@ -7,6 +7,8 @@ drift", and is the model for any other tool with a figure worth keeping.
 """
 from __future__ import annotations
 
+import copy
+from dataclasses import replace
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import numpy as np
@@ -52,6 +54,97 @@ def per_file(ctx: Context, estimate: Callable[[np.ndarray], Drift]
         out = drift.apply(out, rows=rows)
         drifts.append((name, drift))
     return out, drifts
+
+
+def estimate_per_file(ctx: Context, settings, estimate: Callable[..., Drift]
+                      ) -> Tuple[Localizations, List[Tuple[str, Drift]]]:
+    """`per_file` with the estimate made from the blinks the layers show.
+
+    ``estimate(table, settings, select)`` makes a curve -- COMET's or RCC's
+    -- from the rows ``select`` of ``table``.  With *merge blinks* on and a
+    session to hand out its merged table (`merged_blinks`), that table is
+    the session's merged one, each file's blinks of it, and the settings
+    say not to merge again; the curve is then held to the localizations'
+    last frame (`Drift.covering`) and records the settings as asked.
+    Otherwise it is the localizations and the estimator merges them itself.
+    """
+    blinks = merged_blinks(ctx, settings)
+    if blinks is None:
+        return per_file(ctx, lambda select: estimate(ctx.locs, settings, select))
+    table, mask = blinks
+    n_frames = int(np.max(ctx.locs["frame"])) + 1 if len(ctx.locs) else 0
+    unmerged = replace(settings, group=False)
+
+    def from_blinks(select):
+        rows = mask
+        if "filenumber" in table and "filenumber" in ctx.locs:
+            # the blinks of the files this part of the selection holds
+            files = np.unique(np.asarray(ctx.locs["filenumber"])[select])
+            rows = mask & np.isin(np.asarray(table["filenumber"]), files)
+        ctx.report(f"estimating from {int(rows.sum()):,} merged blinks")
+        drift = estimate(table, unmerged, rows).covering(n_frames)
+        drift.settings = settings
+        return drift
+    return per_file(ctx, from_blinks)
+
+
+def merged_blinks(ctx: Context, settings
+                  ) -> Optional[Tuple[Localizations, np.ndarray]]:
+    """The session's merged table and, as a mask over it, the blinks the
+    estimate reads: ``(table, mask)``, or None to merge here
+    (`drift._grouped`).
+
+    The blinks are those the layers *layer* chose show -- every visible one
+    for "together", each one's filter, ROI and slab over the merged table,
+    or'ed -- and of them those holding a localization of the run's own
+    selection (through `group_id`), so a script's or a chain's selection
+    still decides.  None -- merge here -- with *merge blinks* off, without
+    a session, in one region of a run over many (its own rows, not the
+    session's table), where the settings ask a merge other than the
+    session's (a script's *within*), or where the session has no merged
+    table to hand out (a fit still adding to it).
+    """
+    from ..drift import merge_values
+    session = ctx.session
+    if not settings.group or session is None or ctx.per_region:
+        return None
+    if (settings.group_dx_nm, settings.group_dt) != merge_values(session):
+        return None
+    from ..layer_tables import TOGETHER
+    layers = session.layers
+    if str(getattr(settings, "use_layer", "")).strip() == TOGETHER:
+        indices = [i for i, l in enumerate(layers) if not l.is_image and l.visible]
+    else:
+        indices = [ctx.layer]
+    if not indices:
+        return None
+    asking = copy.copy(ctx)
+    asking.grouping = "grouped"
+    table, mask = None, None
+    try:
+        for i in indices:
+            locs, selection = asking.table(i)
+            if table is None:
+                table, mask = locs, np.zeros(len(locs), bool)
+            elif locs is not table:
+                return None
+            mask |= np.asarray(selection.mask, bool)
+    except ValueError:
+        return None
+    if table is None or table is ctx.locs or "group_id" not in ctx.locs:
+        return None
+    # the blinks of the selected localizations; group_id - 1 is the row
+    gid = np.asarray(ctx.locs["group_id"], np.int64)
+    chosen = np.asarray(ctx.selection.mask, bool)
+    if len(gid) != len(chosen):
+        return None
+    # SMAPpy's own ids start at 1 (`ids`): >= 1 rather than `assigned`
+    rows = gid[chosen & (gid >= 1)] - 1
+    if len(rows) and rows.max() >= len(table):
+        return None                       # linked before rows were added
+    held = np.zeros(len(table), bool)
+    held[rows] = True
+    return table, mask & held
 
 
 def drift_result(corrected: Localizations, drifts: List[Tuple[str, Drift]],

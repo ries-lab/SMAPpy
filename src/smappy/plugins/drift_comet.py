@@ -1,17 +1,23 @@
-"""COMET drift correction as a plugin.  The work is in :mod:`smappy.drift`."""
+"""COMET drift correction as a plugin.  The work is in :mod:`smappy.drift`.
+
+The estimate reads the blinks the Render tab shows: with *merge blinks* on
+(the default) it takes the session's merged table under each layer's
+filter (`merged_blinks`), linked once with the session's merge settings and
+shared with the renderer, rather than linking again with settings of its
+own -- which used to be a *within* and *dark frames* here that said the
+same as the Render tab's, or nearly (a merge by precision was read as its
+largest distance).  The correction is applied to every localization.
+"""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from typing import Dict, Optional
 
-from typing import Optional
-
-from dataclasses import replace
-
-from ..drift import (DriftSettings, estimate_cost, estimate_drift, merge_from_session,
-                     merge_values, z_knot_frames)
+from ..drift import (DriftSettings, estimate_cost, estimate_drift, is_fourpi,
+                     merge_from_session, z_knot_frames)
 from . import (layer_param, Context, FormState, ParamInfo, Plugin, PreflightChoice,
                PreflightQuestion, Result, register)
-from .drift_result import KeepsDrift, drift_result, per_file
+from .drift_result import KeepsDrift, drift_result, estimate_per_file, merged_blinks
 
 
 @dataclass
@@ -41,8 +47,12 @@ class CometDrift(KeepsDrift, Plugin):
     # weights, an error bar from halves of the field, a width of z of its own.
     # 6: a 4Pi table's z on knots of its own and estimated from its sure
     # fringes; its envelope z moved with z
-    version = "7"
-    # 7: from all visible layers together, or the one *layer* names, where it read layer 1
+    version = "8"
+    # 7: from all visible layers together, or the one *layer* names, where it read layer 1.
+    # 8: the knot spacing on auto, chosen per run between the halves of the
+    # field; estimated from the Render tab's merged blinks (a merge by
+    # precision is now that, not its largest distance); "two stage" and the
+    # time-window fit's knobs but the window size gone
 
     # Longer than this and the run is worth agreeing to first.  Five minutes
     # is where waiting stops being waiting and starts being a decision.
@@ -69,7 +79,10 @@ class CometDrift(KeepsDrift, Plugin):
         and then COMET over the tens of nanometres it leaves behind.
         """
         settings = merge_from_session(settings, ctx.session)
-        cost = estimate_cost(ctx.locs, settings, select=ctx.selection.mask)
+        blinks = merged_blinks(ctx, settings)
+        table, mask = blinks if blinks is not None else (ctx.locs, ctx.selection.mask)
+        used = settings if blinks is None else replace(settings, group=False)
+        cost = estimate_cost(table, used, select=mask)
         ctx.report(str(cost))
         question = cost.question(self.slow_seconds)
         if not question or settings.rcc_prepass:
@@ -78,7 +91,8 @@ class CometDrift(KeepsDrift, Plugin):
                         rcc_prepass_max_drift_nm=settings.max_drift_nm,
                         max_drift_nm=self.prepass_max_drift_nm,
                         initial_sigma_nm=None)
-        after = estimate_cost(ctx.locs, cheap, select=ctx.selection.mask)
+        after = estimate_cost(table, cheap if blinks is None
+                              else replace(cheap, group=False), select=mask)
         return PreflightQuestion(
             text=question,
             choices=[PreflightChoice(
@@ -92,31 +106,47 @@ class CometDrift(KeepsDrift, Plugin):
                      f"{settings.max_drift_nm:g}.  Then: {after}")])
 
     def describe(self, ctx, settings) -> FormState:
-        """What *within* and *dark frames* on auto take: the session's merge
-        settings; the transformation's knots are read only when there is
-        a transformation, which only the spline fit has; the precision
-        weights only by the spline fit of the shift alone, and the error bar
-        not with a transformation."""
-        dx, dt = merge_values(ctx.session if ctx is not None else None)
-        shift = settings.transformation == "shift"
+        """Which settings are shown (`shown`) and what the transformation's
+        and z's knots on auto take."""
         locs = getattr(ctx, "locs", None) if ctx is not None else None
         return FormState(
-            hints={"group_dx_nm": dx, "group_dt": dt,
-                   "transformation_knot_frames": settings.spline_knot_frames,
+            hints={"transformation_knot_frames": settings.spline_knot_frames,
                    "axial_max_drift_nm": settings.max_drift_nm,
                    "z_knot_frames": z_knot_frames(settings, locs)},
-            active={"transformation": settings.spline,
-                    "z_knot_frames": settings.spline and shift,
-                    "transformation_knot_frames":
-                        settings.spline and not shift,
-                    "precision_weights": settings.spline and shift,
-                    "split_half": shift or not settings.spline})
+            shown=shown(settings, None if locs is None else is_fourpi(locs)))
 
     def run(self, ctx: Context, settings: DriftSettings) -> Result:
         settings = merge_from_session(settings, ctx.session)
         ctx.selection.require(5000, ctx.warn, "a drift estimate")
         ctx.report(f"estimating drift from {ctx.selection}")
-        # each file of the selection gets a curve of its own (`per_file`)
-        corrected, drifts = per_file(ctx, lambda select: estimate_drift(
-            ctx.locs, settings, select=select, progress=ctx.report, stop=ctx.stop))
+        # each file of the selection gets a curve of its own, from the
+        # blinks the layers show (`estimate_per_file`)
+        corrected, drifts = estimate_per_file(
+            ctx, settings, lambda table, used, select: estimate_drift(
+                table, used, select=select, progress=ctx.report, stop=ctx.stop))
         return drift_result(corrected, drifts, settings, lambda d: d.figure(), warn=ctx.warn)
+
+
+def shown(settings: DriftSettings, fourpi: Optional[bool] = None) -> Dict[str, bool]:
+    """The settings the form shows: what the chosen method reads, the
+    transformation's only with one, a 4Pi table's only for one (``fourpi``
+    None: no table to ask, shown).  A hidden setting keeps its value and
+    does nothing (`FormState.shown`).  *After the fit*'s COMET part shows
+    the same."""
+    spline = bool(settings.spline)
+    shift = settings.transformation == "shift"
+    fourpi = fourpi is None or fourpi
+    return {"spline_knot_frames": spline,
+            "segmentation_var": not spline,
+            "precision_weights": spline and shift,
+            "spline_penalty": spline,
+            "transformation": spline,
+            "transformation_knot_frames": spline and not shift,
+            "transformation_penalty": spline and not shift,
+            "split_half": shift or not spline,
+            "rcc_prepass_windows": settings.rcc_prepass,
+            "rcc_prepass_max_drift_nm": settings.rcc_prepass,
+            "quality_control": not spline,
+            "min_lift": not spline and settings.quality_control,
+            "sure_fringe": fourpi,
+            "z_knot_frames": fourpi and spline and shift}

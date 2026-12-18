@@ -33,23 +33,19 @@ def main() -> None:
                         "'-' is unbounded.  Repeatable, e.g. "
                         "--filter xy_err_nm - 20 --filter logl_rel -2 -")
 
-    windows = p.add_mutually_exclusive_group()
-    windows.add_argument("--frames-per-window", type=int, default=500,
-                         help="time window size in frames (default 500)")
-    windows.add_argument("--locs-per-window", type=int, default=None,
-                         help="time window size in localizations instead")
-    windows.add_argument("--windows", type=int, default=None,
-                         help="fixed number of time windows instead")
+    p.add_argument("--frames-per-window", type=int, default=DriftSettings.segmentation_var,
+                   help="time window size in frames, with --per-window "
+                        "(default %(default)d)")
 
     p.add_argument("--max-drift", type=float, default=300.0,
                    help="largest expected drift in nm, also the neighbour "
                         "search radius (default 300)")
-    p.add_argument("--target-sigma", type=float, default=30.0,
-                   help="length scale the refinement stops at, in nm (default 30)")
-    p.add_argument("--smooth", type=int, default=1,
-                   help="boxcar width in time windows (default 1, no smoothing)")
-    p.add_argument("--max-locs-per-window", type=int, default=None,
-                   help="cap per window, to bound memory and runtime")
+    p.add_argument("--target-sigma", type=float, default=DriftSettings.target_sigma_nm,
+                   help="length scale the refinement stops at, in nm "
+                        "(default %(default)g)")
+    p.add_argument("--z-width", type=float, default=DriftSettings.sigma_z_factor,
+                   help="that length scale in z, as a multiple of the lateral "
+                        "one (default %(default)g)")
     p.add_argument("--no-z", action="store_true",
                    help="estimate lateral drift only, even for a 3D dataset")
     p.add_argument("--pixelsize", type=float, default=None,
@@ -70,15 +66,13 @@ def main() -> None:
     p.add_argument("--ungrouped", action="store_true",
                    help="estimate from every localization instead of one per "
                         "blink (slower, and measurably noisier)")
-    p.add_argument("--knot-frames", type=int, default=DriftSettings.spline_knot_frames,
-                   help="spline coefficient spacing in frames (default %(default)d)")
+    p.add_argument("--knot-frames", type=int, default=None,
+                   help="spline coefficient spacing in frames (default: chosen "
+                        "from the data, where the two halves of the field agree best)")
     p.add_argument("--transformation", default="shift",
                    choices=list(TRANSFORMATIONS),
                    help="what changes over time besides the position, each "
                         "parameter a spline (default %(default)s)")
-    p.add_argument("--two-stage", action="store_true",
-                   help="grouped pass, then an ungrouped one over a small "
-                        "radius: ~9x faster for ~99%% of the improvement")
     p.add_argument("--no-weights", action="store_true",
                    help="count every pair alike instead of by the "
                         "localizations' precisions (COMET as published)")
@@ -102,20 +96,12 @@ def main() -> None:
         print(f"estimating from {len(keep.indices)} of {len(locs)} localizations "
               + ", ".join(f"{f} in [{lo}, {hi}]" for f, (lo, hi) in ranges.items()))
 
-    if a.windows is not None:
-        mode, var = 0, a.windows
-    elif a.locs_per_window is not None:
-        mode, var = 1, a.locs_per_window
-    else:
-        mode, var = 2, a.frames_per_window
-
     settings = DriftSettings(
-        segmentation_mode=mode, segmentation_var=var,
+        segmentation_var=a.frames_per_window,
         max_drift_nm=a.max_drift, target_sigma_nm=a.target_sigma,
-        boxcar_width=a.smooth, max_locs_per_segment=a.max_locs_per_window,
-        use_z=False if a.no_z else None,
+        sigma_z_factor=a.z_width, use_z=False if a.no_z else None,
         optimizer_ftol=a.ftol, group=not a.ungrouped, quality_control=a.qc,
-        two_stage=a.two_stage, spline=not a.per_window,
+        spline=not a.per_window,
         spline_knot_frames=a.knot_frames, transformation=a.transformation,
         precision_weights=not a.no_weights, split_half=not a.no_error_bar)
 

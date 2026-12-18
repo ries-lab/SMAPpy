@@ -45,8 +45,8 @@ inline double cutoff_exponent(double cutoff_sigmas) {
 // smappy: the width is per axis.  `z_factor` is sigma_z / sigma_xy, so a pair's
 // distance is measured as dx^2 + dy^2 + (dz/k)^2 -- the Mahalanobis distance of
 // a Gaussian k times as wide in z -- and the cutoff is on that distance.  k = 1
-// is COMET.  A fixed k > 1 was measured worse than the precision weights below
-// at the default sigma (docs/drift.md, "Precision weights and the width in z").
+// is COMET; smappy's default is 2 at a 15 nm sigma (docs/drift.md, "Target
+// sigma on a filtered table").
 //
 // `variances` (n, 3), or null, is each localization's own variance per axis
 // (its precision squared): a pair's Gaussian then has the variance

@@ -98,9 +98,8 @@ table is saved.
 ## In detail
 
 Inside a fitter the steps run on the table as the fit made it, with every
-localization and no filter.  The drift steps merge blinks as the Render
-tab's *merge blinks* does, for the distance and dark frames they leave on
-*auto*.  Each step that changed the table goes into the file's history with
+localization and no filter.  The drift steps merge blinks with the Render
+tab's *merge settings...*: the distance and the dark frames.  Each step that changed the table goes into the file's history with
 the settings it used.  The streamed file is written once more with the
 finished table when any step changed it.
 

@@ -113,11 +113,9 @@ def test_grouped_estimate_still_corrects_every_localization():
     assert np.abs(error).mean() < 5.0
 
 
-def test_the_drift_plugins_merge_blinks_as_the_session_does_unless_told_otherwise():
+def test_a_table_not_the_sessions_is_merged_as_the_session_merges_unless_told_otherwise():
     from smappy.drift import merge_from_session
     from smappy.group import GroupSettings
-    from smappy.plugins.drift_comet import CometDrift
-    from smappy.plugins.drift_rcc import RCCDrift
     from smappy.rcc import RCCSettings
     from smappy.session import Session
 
@@ -132,31 +130,10 @@ def test_the_drift_plugins_merge_blinks_as_the_session_does_unless_told_otherwis
         assert (used.group_dx_nm, used.group_dt) == (30.0, 3)
         own = merge_from_session(type(settings)(group_dx_nm=80.0, group_dt=0), session)
         assert (own.group_dx_nm, own.group_dt) == (80.0, 0)
-    for plugin, settings in ((CometDrift(), DriftSettings()), (RCCDrift(), RCCSettings())):
-        hints = plugin.describe(session.context(), settings).hints
-        assert {k: hints[k] for k in ("group_dx_nm", "group_dt")} == \
-            {"group_dx_nm": 30.0, "group_dt": 3}
-    # and in a two-colour fit's own drift step, which runs after the fit
-    from smappy import plugins
-    fit = plugins.get("Localize/Gaussian 2D 2C")()
-    hints = fit.describe(session.context(), fit.Settings()).hints
-    assert hints["finish.comet.group_dx_nm"] == 30.0 and hints["finish.rcc.group_dt"] == 3
     # by precision, the widest distance that mode allows
     session.set_group_settings(GroupSettings(link="precision", dx_max=120.0, dt=2))
     used = merge_from_session(DriftSettings(), session)
     assert (used.group_dx_nm, used.group_dt) == (120.0, 2)
-
-
-def test_two_stage_matches_the_single_pass():
-    locs, truth, _ = simulate()
-    single = estimate_drift(locs, SETTINGS)
-    two = estimate_drift(locs, DriftSettings(
-        segmentation_var=2, spline=False, two_stage=True,
-        group_dx_nm=30.0, two_stage_radius_nm=60.0))
-
-    for drift in (single, two):
-        error = (drift.drift - drift.drift.mean(0)) - (truth - truth.mean(0))
-        assert np.abs(error).mean() < 5.0
 
 
 def test_an_rcc_prepass_recovers_the_same_drift_over_a_small_radius():
@@ -192,18 +169,6 @@ def test_an_rcc_prepass_runs_before_the_spline_fit_too():
     assert any("RCC" in line for line in told)
     error = (drift.drift - drift.drift.mean(0)) - (truth - truth.mean(0))
     assert np.abs(error).mean() < 8.0
-
-
-def test_two_stage_runs_both_passes_with_the_spline_fit():
-    locs, truth, _ = simulate()
-    told = []
-    drift = estimate_drift(locs, DriftSettings(
-        spline=True, spline_knot_frames=5, two_stage=True,
-        group_dx_nm=30.0, two_stage_radius_nm=60.0, max_drift_nm=100,
-        initial_sigma_nm=120, target_sigma_nm=10), progress=told.append)
-    assert any("pass 2 of 2" in line for line in told)
-    error = (drift.drift - drift.drift.mean(0)) - (truth - truth.mean(0))
-    assert np.abs(error).mean() < 5.0
 
 
 def test_the_slow_run_dialogue_offers_rcc_first():
@@ -436,9 +401,10 @@ print("ok")
 # --------------------------------------------- what it will cost, before running
 
 def _pairs_reported(lines):
-    """The pair count the estimator says it actually built."""
-    match = re.search(r"([\d,]+) pairs", " ".join(lines))
-    return int(match.group(1).replace(",", ""))
+    """The pair count the estimator says it actually built for the whole
+    selection: the last fit's, after the knot spacing's choice on halves."""
+    matches = re.findall(r"([\d,]+) pairs", " ".join(lines))
+    return int(matches[-1].replace(",", ""))
 
 
 @pytest.mark.parametrize("group", [False, True])
@@ -525,18 +491,6 @@ def test_progress_is_optional_everywhere():
     locs, _, _ = simulate()
     drift = estimate_drift(locs, DriftSettings(max_drift_nm=100, group=False))
     assert len(drift) == 50
-
-
-def test_a_subset_per_window_is_the_same_on_every_run():
-    """The subset was drawn from numpy's global state, so two runs differed."""
-    locs, _, _ = simulate()
-    settings = DriftSettings(segmentation_var=5, spline=False,
-                             group=False, max_locs_per_segment=100,
-                             max_drift_nm=100, initial_sigma_nm=120,
-                             target_sigma_nm=10)
-    first = estimate_drift(locs, settings).drift
-    np.random.seed(123)                      # whatever else has drawn numbers
-    np.testing.assert_array_equal(first, estimate_drift(locs, settings).drift)
 
 
 class _StopsAfter:
@@ -687,7 +641,9 @@ def test_precision_weights_keep_pinned_fits_from_holding_z():
     plain = estimate_drift(locs, replace(SPLINE_3D, precision_weights=False,
                                          split_half=False))
     weighted = estimate_drift(locs, replace(SPLINE_3D, split_half=False))
-    assert _rms_error(plain, truth)[2] > 2.5
+    # 2.0 nm at the defaults (15 nm, z width 2), 1.4 with the weights at
+    # the old 30 nm and z width 1, which the default beats
+    assert _rms_error(plain, truth)[2] > 1.8
     assert _rms_error(weighted, truth)[2] < 0.6 * _rms_error(plain, truth)[2]
 
 
@@ -753,3 +709,104 @@ def test_rcc_has_the_error_bar_too():
     drift = estimate_drift_rcc(locs, RCCSettings(n_timepoints=6, group=False))
     assert drift.halves.shape == (2, len(drift), 3)
     assert drift.noise_nm is not None
+
+
+def test_the_drift_plugins_estimate_from_the_blinks_the_render_tab_merged():
+    """No merge settings of their own: the session's merged table, under the
+    layer's filter, is what the estimate reads, and every localization is
+    corrected."""
+    from smappy.group import GroupSettings
+    from smappy.plugins.drift_comet import CometDrift
+    from smappy.plugins.drift_rcc import RCCDrift
+    from smappy.rcc import RCCSettings
+    from smappy.session import Session
+
+    locs, truth, _ = simulate(n_frames=200, per_frame=60)
+    session = Session(locs)
+    session.set_group_settings(GroupSettings(dx=40.0, dt=1))
+    session.layers[0].set_bound("xy_err_nm", None, 30.0)
+    merged, selection = session.table(0, "grouped")
+    # the blinks the layer shows that hold a localization it shows
+    gid = np.asarray(session.locs["group_id"])
+    held = np.zeros(len(merged), bool)
+    held[gid[session.selection(0).mask] - 1] = True
+    shown = int(np.count_nonzero(selection.mask & held))
+    assert 0 < shown < np.count_nonzero(session.selection(0).mask)
+    for plugin, settings in ((CometDrift(), plugin_settings(CometDrift, spline_knot_frames=40,
+                                                            max_drift_nm=100.0)),
+                             (RCCDrift(), plugin_settings(RCCDrift, n_timepoints=5,
+                                                          use_z=False))):
+        told = []
+        result = session.run(plugin, settings, progress=told.append)
+        assert any(f"from {shown:,} merged blinks" in line for line in told)
+        assert len(result.locs) == len(locs)
+        session.undo()
+        drift = result.data["drift"]
+        assert len(drift) == 200 and drift.settings.group
+
+
+def plugin_settings(cls, **values):
+    from dataclasses import replace
+    return replace(cls.Settings(), **values)
+
+
+def test_auto_knots_follow_fast_drift_and_stay_coarse_on_slow():
+    """Cross-validation between the halves of the field: a finer spacing only
+    where the drift it follows is more than the noise it adds."""
+    from smappy.drift import choose_knot_frames, knot_candidates
+
+    assert knot_candidates(20000) == [5000, 2500, 1250, 625, 312, 156]
+    assert knot_candidates(300) == [300]
+    n_frames = 2000
+    rng = np.random.default_rng(3)
+    structure = rng.random((3000, 2)) * 4000.0
+    frame = rng.integers(0, n_frames, 150_000)
+    xy = structure[rng.integers(0, len(structure), frame.size)] + rng.normal(0, 8, (frame.size, 2))
+    t = np.arange(n_frames) / n_frames
+    slow = np.column_stack([40 * t, -30 * t])
+    fast = slow + 12 * np.column_stack([np.sin(2 * np.pi * t * 3), np.cos(2 * np.pi * t * 3)])
+    chosen, errors = {}, {}
+    for name, curve in (("slow", slow), ("fast", fast)):
+        moved = xy + curve[frame]
+        table = Localizations({"frame": frame, "x_nm": moved[:, 0], "y_nm": moved[:, 1],
+                               "xy_err_nm": np.full(frame.size, 8.0)}, {"units": "nm"})
+        settings = DriftSettings(group=False, use_z=False, max_drift_nm=120.0)
+        chosen[name] = choose_knot_frames(table, settings).frames
+        for knots in (None, 500):
+            drift = estimate_drift(table, DriftSettings(
+                group=False, use_z=False, max_drift_nm=120.0, spline_knot_frames=knots))
+            error = (drift.drift[:, :2] - drift.drift[:, :2].mean(0)) - (curve - curve.mean(0))
+            errors[name, knots] = np.sqrt(np.mean(error ** 2))
+        assert drift.halves is not None
+    auto = estimate_drift(table, DriftSettings(group=False, use_z=False, max_drift_nm=120.0))
+    assert auto.settings.spline_knot_frames == chosen["fast"] and "auto" in str(auto)
+    # three periods over the movie: finer knots, and a curve that follows them
+    assert chosen["fast"] < chosen["slow"]
+    assert errors["fast", None] < 0.5 * errors["fast", 500]
+    # slow drift: no worse than the coarse spacing
+    assert errors["slow", None] < 1.2 * errors["slow", 500]
+
+
+def test_a_curve_from_merged_blinks_is_held_to_the_last_frame():
+    drift = Drift(np.arange(12.0).reshape(4, 3), halves=np.zeros((2, 4, 3)))
+    held = drift.covering(6)
+    assert len(held) == 6 and held.halves.shape == (2, 6, 3)
+    np.testing.assert_array_equal(held.drift[4:], [[9, 10, 11]] * 2)
+    assert drift.covering(3) is drift
+
+
+def test_the_form_shows_only_what_the_method_and_the_table_read():
+    from smappy.plugins.drift_comet import shown
+    spline = shown(DriftSettings(), fourpi=False)
+    assert spline["spline_knot_frames"] and not spline["segmentation_var"]
+    assert not spline["quality_control"] and not spline["sure_fringe"]
+    assert not spline["transformation_knot_frames"] and not spline["rcc_prepass_windows"]
+    windows = shown(DriftSettings(spline=False, quality_control=True))
+    assert windows["segmentation_var"] and not windows["spline_knot_frames"]
+    assert windows["min_lift"] and not windows["transformation"]
+    assert shown(DriftSettings(transformation="xy scale"))["transformation_knot_frames"]
+    assert shown(DriftSettings(rcc_prepass=True))["rcc_prepass_max_drift_nm"]
+    # the merge distance is the Render tab's: never in the form
+    from smappy.plugins.drift_comet import CometDrift
+    specs = CometDrift.specs()
+    assert specs["group_dx_nm"].info.hidden and specs["group_dt"].info.hidden

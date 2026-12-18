@@ -1,6 +1,6 @@
 ---
-version: "4"
-covers: [smappy.rcc.estimate_drift_rcc, smappy.drift.merge_from_session, smappy.rcc._pair_shifts, smappy.rcc._axial_shifts, smappy.rcc._solve, smappy.drift.split_halves, smappy.drift.Drift.noise_nm, smappy.drift.sure_fringes, smappy.rcc._unexplained, smappy.drift.limit_warning, smappy.drift.widened, smappy.plugins.drift_result.run_again]
+version: "5"
+covers: [smappy.rcc.estimate_drift_rcc, smappy.drift.merge_from_session, smappy.plugins.drift_result.merged_blinks, smappy.rcc._pair_shifts, smappy.rcc._axial_shifts, smappy.rcc._solve, smappy.drift.split_halves, smappy.drift.Drift.noise_nm, smappy.drift.sure_fringes, smappy.rcc._unexplained, smappy.drift.limit_warning, smappy.drift.widened, smappy.plugins.drift_result.run_again]
 ---
 
 ## What it does
@@ -61,7 +61,8 @@ window = np.clip(np.searchsorted(edges, frame, side="right") - 1,
 that is on for five frames counts once rather than five times: [merge
 blinks](plugin:Panels/Glossary) (also called grouping or linking) combines
 the localizations in consecutive frames that come from one blinking event
-into one localization.
+into one localization.  They are the Render tab's merged blinks, linked
+with its *merge settings...*.
 
 **2. An image per window.**  The localizations of each window are binned into
 a 2D histogram with small pixels (15 nm by default).
@@ -163,9 +164,11 @@ ax.legend(frameon=False, fontsize=8)
 
 ## In detail
 
-**Which table.**  The localizations, whatever the layer shows.  The
-images are made from those the layer's filter and the ROI select -- the
-bounds applied to each localization, also on a layer that merges blinks -- and the
+**Which table.**  The images are made from the session's merged blinks
+(*merge blinks* on): those the layers it reads show -- each layer's filter
+over the merged table, its ROI and slab -- that hold a localization the
+selection holds.  With *merge blinks* off they are made from the
+localizations the layer's filter and the ROI select.  Either way the
 correction is applied to every localization of the file, selected or not.
 
 **Several files.**  Files opened together keep their own frame numbers, so
@@ -177,12 +180,13 @@ others) is left as it was.  The result then draws a curve per file, under
 its name.  To correct pieces of one acquisition with one curve, make them
 one file first with [Combine files](plugin:Analysis/Process/Combine files).
 
-The blinks it merges before the images are made (*merge blinks*) are
-merged with the session's merge settings -- the distance and dark frames of
-the Render tab's *merge settings...* -- unless *within* and *dark frames* are
-set here; a session that merges by precision lends its largest distance,
-*at most*.  Without a session (a script) they are 50 nm and 1 frame, the
-session's own defaults.  The merged blinks are thrown away afterwards.
+The merged blinks are the Render tab's: one table, linked once with its
+*merge settings...* -- by a fixed distance or by precision -- and shared
+with the renderer.  Where the session has none to hand out -- a fit still
+adding localizations, a run in one region of many, a script -- RCC merges
+for itself, with the session's distance (the largest a merge by precision
+allows) and dark frames, or 50 nm and 1 frame without a session; a script
+may set its own (`group_dx_nm`, `group_dt`).
 
 **The pair equations.**  With $s_{kl}$ the measured shift of window $k$
 against window $l$, the drifts $d_1, \ldots, d_T$ solve, in the least-squares

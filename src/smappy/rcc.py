@@ -86,22 +86,24 @@ class RCCSettings:
                             advanced=True)
     use_z: Optional[bool] = param(None, label="correct z",
                                   help="auto: if the table has z")
-    # Estimate from grouped localizations, as `DriftSettings` does by default,
-    # so that the two estimators can be compared on the same footing.
+    # Estimate from merged blinks -- the Render tab's, in the GUI -- as
+    # `DriftSettings` does by default, so that the two estimators can be
+    # compared on the same footing.
     group: bool = param(True, label="merge blinks",
-                        help="merge the localizations of one blink into one "
-                             "before measuring")
-    # None: as the session merges blinks, as in `DriftSettings`
+                        help="estimate from merged blinks, as the Render tab "
+                             "merges them")
+    # Never shown, as in `DriftSettings`: None is the session's merge
+    # settings, for a table that is not the session's
     group_dx_nm: Optional[float] = param(None, label="within", unit="nm", min=0,
                                          help="how close localizations in "
                                               "consecutive frames must be to be "
                                               "one blink; auto: the session's "
                                               "merge settings",
-                                         advanced=True)
+                                         hidden=True)
     group_dt: Optional[int] = param(None, label="dark frames", unit="frames", min=0,
                                     help="how many dark frames a blink may skip; "
                                          "auto: the session's merge settings",
-                                    advanced=True)
+                                    hidden=True)
     # Axial: z histograms are correlated within tiles of the field of view and
     # the correlations summed, so that each one sees a *local* z profile.  The
     # tiles must be small in both directions -- with slices spanning y (SMAP's

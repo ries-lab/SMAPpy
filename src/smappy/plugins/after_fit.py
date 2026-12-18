@@ -255,6 +255,9 @@ def shown(settings: AfterFitSettings, two_channel: bool, widths: bool,
     except Exception:
         inner = {}
     out.update({f"fourpi.{name}": on for name, on in inner.items()})
+    from .drift_comet import shown as comet_shown
+    out.update({f"comet.{name}": on for name, on in
+                comet_shown(settings.comet, fourpi=phase).items()})
     from .overlay_channels import shown as overlay_shown
     out.update({f"overlay_channels.{name}": on
                 for name, on in overlay_shown(settings.overlay_channels).items()})
@@ -361,17 +364,12 @@ class AfterFit(Plugin):
     grouping = "ungrouped"
 
     def describe(self, ctx: Optional[Context], settings: AfterFitSettings) -> FormState:
-        """The steps the open table can take, and what *auto* merges by."""
+        """The steps the open table can take."""
         locs = getattr(ctx, "locs", None) if ctx is not None else None
         can = (table_can(locs, settings.colors) if locs is not None and len(locs)
                else {"two_channel": True, "widths": True, "phase": True, "split": True,
                   "field": True, "network": True})
         state = FormState(shown=shown(settings, **can))
-        from ..drift import merge_values
-        dx, dt = merge_values(ctx.session if ctx is not None else None)
-        for part in ("rcc", "comet"):
-            state.hints[f"{part}.group_dx_nm"] = dx
-            state.hints[f"{part}.group_dt"] = dt
         state.hints["comet.axial_max_drift_nm"] = settings.comet.max_drift_nm
         return state
 
