@@ -60,12 +60,14 @@ The lab's record of the beam path is a Google sheet, "Beam Path - Optical Compon
 §8a, step 1, has its link and what it says).  In short:
 
 Excitation, 640 nm: Toptica iChrome MLE laser engine (405-640 nm) - one polarisation-maintaining single-mode fibre
-for every line (Coherent PM-S405-XP+: mode field 3.5 µm at 405 nm, 7.5 µm at 630 nm) - collimator f 15 mm (NA 0.16) - Glan-Taylor polariser at 45° - EOM 1 (axis 0°; sets the PhaseFLUX phase) - half-wave plate (balancing: the SLM does
-not turn the polarisation by a full 90°) -
+for every line (Coherent PM-S405-XP+: mode field 3.5 µm at 405 nm, 7.5 µm at 630 nm) - collimator f 15 mm (NA 0.16) - Glan-Taylor polariser at 45° - EOM 1 (axis 0°; sets the PhaseFLUX phase) - half-wave plate (balancing the two
+polarisations, since the SLM's on pixels turn it by less than 90°) -
 spatial filter (the mode cleaner) f75, 30 µm pinhole, f150 (×2; ~80 % passed at 640 nm, where the pinhole cuts the
 ~38 µm spot and flattens the beam over the iris) - motorised iris Ø ~1.1-1.2 mm
 (approximate; the motor's reading, not yet in the files) **65 mm before the SLM (measured; 45 mm was an estimate)**
-in the collimated beam - SLM (Kopin LCoS) - f250 - f500 - EOM 2 (45°; its sweep gives x, y and circular at the sample) - half-wave
+in the collimated beam - SLM (Kopin SXGA 0.88″ M249, a binary ferroelectric LCoS: it modulates the polarisation,
+its on pixels a half-wave plate with the axis at the wrong angle, so they turn it by less than 90°; 1280 × 1024 pixels
+of 13.62 µm, 430-700 nm) - PBS (H, the SLM branch's) - f250 - f500 - EOM 2 (45°; its sweep gives x, y and circular at the sample) - half-wave
 plate (θ) - quarter-wave plate (45°) (the two the compensator of the later optics' s/p retardance; the old bias
 quarter-wave plate before EOM 2 is gone) - NPBS 90:10 (the 10 % reflected to a low-NA camera) - dichroic
 (the excitation transmitted, in the collimated beam) - scanner (an xy piezo scanner, not galvos, in

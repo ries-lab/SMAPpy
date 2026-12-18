@@ -607,7 +607,14 @@ localisation from raster scans.
    it filtered (the vortex branch splits after it; it was once thought to split before, a ~2.8 mm beam);
    and the **polarisation chain** -- a Glan-Taylor polariser at 45°, EOM 1 at 0° (it sets the PhaseFLUX
    phase), a half-wave plate before the spatial filter that balances the two
-   polarisations for the SLM, which does not turn the polarisation by a full 90° (Jonas, 2026-12-18), and after the f500 EOM 2 at
+   polarisations for the SLM (Jonas, 2026-12-18): the SLM, a Kopin SXGA 0.88″ M249, is a binary ferroelectric
+   LCoS (FLCoS) that modulates the polarisation -- an on pixel acts as a half-wave plate whose axis stands at
+   the wrong angle (a switching angle short of the ideal 45°), so it turns the polarisation by less than 90°,
+   and the PBS (H) after it turns that into the pattern.  Kopin's page: 1280 × 1024 pixels of 13.62 µm (17.4 ×
+   13.9 mm), fill factor > 96 %, 430-700 nm, binary amplitude or phase, switching ~40 µs, up to 3.2 kHz binary
+   frames; it gives no switching angle and no design wavelength of the retardance (the detailed look at the
+   device is in no notes here).  At 0.45 mm per NA unit an NA unit is ~33 pixels, the 1.1 mm iris ~81 pixels
+   across; and after the f500 EOM 2 at
    45° (its sweep gives x, y and circular light at the sample), a half-wave plate at θ and a quarter-wave plate
    at 45° (the compensator, below; updated 2026-12-18: the quarter-wave plate that stood before EOM 2 as its
    bias is gone), then an NPBS 90:10 sending 10 % to a low-NA camera -- which the path's elements must hold as
