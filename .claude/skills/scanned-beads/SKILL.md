@@ -1,6 +1,6 @@
 ---
 name: scanned-beads
-description: Analyse bead z stacks from a scanning (confocal) microscope -- the PhaseFLUX confocal above all -- with uipsf's scanned-beam model, write one PDF report per scan and compare scans. Gives the instrument's constants, the file format, the commands per pattern (Gaussian, top-hat, half-moon), the pitfalls and how to read the results. Use when asked to fit, analyse, characterise or align from a bead scan, a confocal z stack, a PhaseFLUX file, a top-hat or half-moon pattern, or to make or update the scanned-PSF reports.
+description: Analyse bead z stacks from a scanning (confocal) microscope -- the PhaseFLUX confocal above all -- with uipsf's scanned-beam model, write one PDF report per scan and compare scans. Gives the instrument's constants, the file format, the commands per pattern (Gaussian, top-hat, half-moon), the pitfalls and how to read the results. Use when asked to fit, analyse, characterise or align from a bead scan, a confocal z stack, a PhaseFLUX file, a top-hat or half-moon pattern, or to make or update the scanned-PSF reports.  Also the record of the PhaseFLUX setup itself -- its beam path, the SLM (Kopin M249 FLCoS) and its polarisation rotation, the vortex plate, the EOMs and wave plates, the alignment protocol -- so use it too when asked to discuss, explain or change the setup, or to interpret a result in terms of it.
 ---
 
 # Bead z stacks on a scanning microscope
@@ -55,6 +55,13 @@ argument (`bash <<'EOF' ... EOF`).  A fit takes 2-8 minutes on a laptop CPU; run
 background, one at a time.
 
 ## The instrument (PhaseFLUX confocal, Ries lab)
+
+Where the setup is written down, in full: this section (the path, element by element, and what each does);
+`docs/uipsf/scanned-psfs.md` §8a (what the scans showed, the plan, and "Polarisation, the vortex and the alignment":
+the q-plate, the s/p retardance and its compensator, the alignment protocol step by step with its troubleshooting
+table, the larger SLM aperture planned); `docs/microscope-database.md` (how its branches would be entered).  The
+SLM's manuals are in the lab's OneDrive, `Projects/MINFLUXexcitation/hardware/4D_M249_Dec 2018/Documents`
+(AN0009 for the polarisation).  A new fact about the setup goes into these, not only into a session's answer.
 
 The lab's record of the beam path is a Google sheet, "Beam Path - Optical Components" (`docs/uipsf/scanned-psfs.md`
 §8a, step 1, has its link and what it says).  In short:
