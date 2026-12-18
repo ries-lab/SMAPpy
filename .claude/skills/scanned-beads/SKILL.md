@@ -1,6 +1,6 @@
 ---
 name: scanned-beads
-description: Analyse bead z stacks from a scanning (confocal) microscope -- the PhaseFLUX confocal above all -- with uipsf's scanned-beam model, write one PDF report per scan and compare scans. Gives the instrument's constants, the file format, the commands per pattern (Gaussian, top-hat, half-moon), the pitfalls and how to read the results. Use when asked to fit, analyse, characterise or align from a bead scan, a confocal z stack, a PhaseFLUX file, a top-hat or half-moon pattern, or to make or update the scanned-PSF reports.  Also the record of the PhaseFLUX setup itself -- its beam path, the SLM (Kopin M249 FLCoS) and its polarisation rotation, the vortex plate, the EOMs and wave plates, the alignment protocol -- so use it too when asked to discuss, explain or change the setup, or to interpret a result in terms of it.
+description: Analyse bead z stacks from a scanning (confocal) microscope -- the PhaseFLUX confocal above all -- with uipsf's scanned-beam model, write one PDF report per scan and compare scans. Gives the instrument's constants, the file format, the commands per pattern (Gaussian, top-hat, half-moon), the pitfalls and how to read the results. Use when asked to fit, analyse, characterise or align from a bead scan, a confocal z stack, a PhaseFLUX file, a top-hat or half-moon pattern, or to make or update the scanned-PSF reports.  Also the way into the PhaseFLUX setup itself (its record is docs/phaseflux.md: the beam path, the SLM (Kopin M249 FLCoS) and its polarisation rotation, the vortex plate, the EOMs and wave plates, the alignment protocol) -- so use it too when asked to discuss, explain or change the setup, or to interpret a result in terms of it.
 ---
 
 # Bead z stacks on a scanning microscope
@@ -8,7 +8,8 @@ description: Analyse bead z stacks from a scanning (confocal) microscope -- the 
 What this is for: **characterising and aligning the excitation beam** -- its NA, where it enters the objective,
 the SLM pattern's position, step and size, the aberrations, the detector's offset -- from one fluorescent bead
 scanned in 3-D.  Not localisation.  The physics and the decisions behind the model are
-`docs/uipsf/scanned-psfs.md` (§8a: these data; §3-5: the model); this file is the practical part.  It was
+`docs/uipsf/scanned-psfs.md` (§3-5: the model; §8a: what these scans asked of it and the plan), the instrument
+`docs/phaseflux.md`; this file is the practical part.  It was
 written on 2026-12-03 from four scans; check what you rely on against the scripts (the code wins) and correct
 this file when it is wrong.
 
@@ -56,66 +57,30 @@ background, one at a time.
 
 ## The instrument (PhaseFLUX confocal, Ries lab)
 
-Where the setup is written down, in full: this section (the path, element by element, and what each does);
-`docs/uipsf/scanned-psfs.md` §8a (what the scans showed, the plan, and "Polarisation, the vortex and the alignment":
-the q-plate, the s/p retardance and its compensator, the alignment protocol step by step with its troubleshooting
-table, the larger SLM aperture planned); `docs/microscope-database.md` (how its branches would be entered).  The
-SLM's manuals are in the lab's OneDrive, `Projects/MINFLUXexcitation/hardware/4D_M249_Dec 2018/Documents`
-(AN0009 for the polarisation).  A new fact about the setup goes into these, not only into a session's answer.
+**The instrument's record is `docs/phaseflux.md`**: the beam path element by element and what each does, the SLM
+(a Kopin M249 FLCoS that turns the polarisation by ~67°, not 90°) and the polarisation balance, the vortex
+branch, the compensator after EOM 2, the alignment protocol with its troubleshooting table, what the bead scans
+said about the instrument, the planned larger SLM aperture, what is open.  Read it before discussing the setup
+or interpreting a scan in terms of it, and write a new fact about the setup there (not here).
 
-The lab's record of the beam path is a Google sheet, "Beam Path - Optical Components" (`docs/uipsf/scanned-psfs.md`
-§8a, step 1, has its link and what it says).  In short:
+What a fit needs from it, in short:
 
-Excitation, 640 nm: Toptica iChrome MLE laser engine (405-640 nm) - one polarisation-maintaining single-mode fibre
-for every line (Coherent PM-S405-XP+: mode field 3.5 µm at 405 nm, 7.5 µm at 630 nm) - collimator f 15 mm (NA 0.16) - Glan-Taylor polariser at 45° - EOM 1 (axis 0°; sets the PhaseFLUX phase) - half-wave plate (balancing the two
-polarisations, since the SLM's on pixels turn it by less than 90°) -
-spatial filter (the mode cleaner) f75, 30 µm pinhole, f150 (×2; ~80 % passed at 640 nm, where the pinhole cuts the
-~38 µm spot and flattens the beam over the iris) - motorised iris Ø ~1.1-1.2 mm
-(approximate; the motor's reading, not yet in the files) **65 mm before the SLM (measured; 45 mm was an estimate)**
-in the collimated beam - SLM (Kopin SXGA 0.88″ M249, a binary ferroelectric LCoS: it modulates the polarisation,
-its on pixels a half-wave plate (a quarter wave at 555 nm per pass) with the axis at ≈ 33.5° instead of 45°, so
-they turn it by ≈ 67°, the angle falling with the display's temperature -- Forth Dimension's AN0009 §2.3; 1280 × 1024 pixels
-of 13.62 µm, 430-700 nm) - PBS (H, the SLM branch's) - f250 - f500 - EOM 2 (45°; its sweep gives x, y and circular at the sample) - half-wave
-plate (θ) - quarter-wave plate (45°) (the two the compensator of the later optics' s/p retardance; the old bias
-quarter-wave plate before EOM 2 is gone) - NPBS 90:10 (the 10 % reflected to a low-NA camera) - dichroic
-(the excitation transmitted, in the collimated beam) - scanner (an xy piezo scanner, not galvos, in
-the scan lens's focus, aligned conjugate to the back focal plane so the scan does not vignette) - scan lens f100 - tube lens f200 - objective (Olympus, f1.8, NA 1.45 oil).  After the SLM a PBS passes horizontal
-light (the SLM's branch only).  The bypass -- the vortex-plate branch -- leaves the path after the spatial filter
-through a flip mirror: a PBS passing H, a manual iris (~20 mm before the plate; its diameter only estimated, so
-the bypass Gaussian's NA, ~0.95, is not the SLM branch's), the vortex plate (m = 1: a Thorlabs WPV10L-633 or
-AWPV10L-550, which is still to be looked up; in a rotation mount, in a plane conjugate to the back focal plane, as the SLM is; taken out for a Gaussian scan), and it joins the SLM's path after the PBS, before the f250 (the
-f250 and f500 shared).  **The mirror's position is in no file** -- the SLM's label stays at the last pattern --
-so take it from the file name ("Bypass", "gauss") or ask.
-
-Polarisation and the vortex (`docs/uipsf/scanned-psfs.md` §8a, "Polarisation, the vortex and the alignment"): the
-plate's rotation is the one knob that fills the zero; the compensating half-wave plate has two good settings 45°
-apart, which for the vortex give a round donut (identity) or four lobes (a mirror, the model's ``hwp_after``) --
-which one is right is decided on beads, so ask which was set before fitting a vortex scan.
-
-Detection: objective - tube lens - scan lens - scanner, dichroic - f75 - pinhole (a wheel of sizes, in the f75's
-focus) - f100 - f30 - APD Ø 180 µm.
-
-| from | to | magnification | so |
-| --- | --- | --- | --- |
-| SLM | back focal plane | ×4 (500/250 · 200/100) | 1 NA unit = 0.45 mm at the SLM; the back aperture's radius 2.61 mm (1.8 × 1.45) |
-| SLM | scanner plane | ×2 | |
-| sample | pinhole | ×83.3 (200/1.8 · 75/100) | a 200 µm pinhole is 2.4 µm in the sample; 2 mm is 24 µm (open) |
-| sample | APD | ×25 (× 30/100) | the APD's 180 µm is 7.2 µm in the sample |
-
-Pupil coordinates in the fits are **objective pupil radii** (1 = NA 1.45).  To report alignment: × 2610 µm at
-the back aperture, ÷ 4 at the SLM.
-
-**What the files record** (Micro-Manager TIFF written by "PhaseFLUX"; per frame `MicroManagerMetadata`):
-the scan step and range in volts (`Confocal-StepX/Y`, `Confocal-RangeX/Y`), dwell and settling time, each
-plane's stage z (`Event` → `z_pos`, µm; also `z-step_um` and OME `PhysicalSizeZ`), the SLM's state and label
-(`KopinSLM-Active`, `KopinSLM-Label`: `1Dx` half-moon, `1Dz29px` top-hat, `Black`), the lasers' levels
-(`iChrome-MLE-TCP-Laser n: 3. Level %`), the XY stage position.  `PixelSizeUm` is 0.  `Confocal-Simulation`
-is a device setting present in real scans: ignore it.
-
-**What they do not record**, taken from `PSF/20261127_meta.txt` in the data folder and the user:
-- the scanner's calibration, **1324 (x) / 1907 (y) nm per V** (`NM_PER_V` in the fit script);
-- the pinhole: **200 µm on 2026-11-27** (the SLM scans), **2 mm (open) on 2026-12-02 and 2026-12-03**;
-- the iris: ~1.1 mm, 65 mm before the SLM; the objective, NA 1.45 oil; the bypass mirror's position.
+- Excitation 640 nm through a spatial filter, then either the **SLM branch** (motorised iris Ø ~1.1-1.2 mm,
+  65 mm before the SLM; SLM; PBS H) or the **vortex branch / bypass** (PBS H, its own manual iris, the m = 1
+  vortex plate, taken out for a Gaussian scan), joined before an f250-f500 relay, EOM 2 and the compensator,
+  the xy piezo scanner, scan lens f100, tube lens f200, Olympus objective f1.8, NA 1.45 oil.  Detection
+  descanned: f75 - pinhole wheel - f100 - f30 - APD Ø 180 µm.
+- Magnifications: SLM to back aperture ×4 (1 NA unit = 0.45 mm at the SLM; back aperture radius 2.61 mm), sample
+  to pinhole ×83.3, sample to APD ×25.  Pupil coordinates in the fits are **objective pupil radii** (1 = NA
+  1.45): × 2610 µm at the back aperture, ÷ 4 at the SLM.
+- **Not in the files**: the scanner's calibration, **1324 (x) / 1907 (y) nm per V** (`NM_PER_V` in the fit
+  script); the pinhole, **200 µm on 2026-11-27**, **2 mm (open) on 2026-12-02 and 2026-12-03**; the iris's
+  diameter; **the flip mirror's position** -- the SLM's label stays at the last pattern, so take the branch
+  from the file name ("Bypass", "gauss") or ask; **the compensating half-wave plate's setting** -- of its two,
+  one gives a vortex a round donut, the other four lobes (the model's ``hwp_after``), so ask which was set
+  before fitting a vortex scan.  What the files do record (`Confocal-StepX/Y` in volts, `z_pos`,
+  `KopinSLM-Label`: `1Dx` half-moon, `1Dz29px` top-hat, `Black`; `Confocal-PhotonRate`) is in
+  `docs/phaseflux.md` §1.  `PixelSizeUm` is 0; ignore `Confocal-Simulation`.
 
 Data: `~/Library/Mobile Documents/com~apple~CloudDocs/Vienna/Data/Phaseflux/` (iCloud; the older scans in
 `PSF/`).  Never copy data into the repository.
@@ -199,38 +164,29 @@ Fit the scans in the window (or `fit_one` with *report* on): each fit's `<scan>_
 key numbers, warnings, the settings changed from the defaults and the five figures.  For a day's scans, select
 their rows and press *Save report...* (or call `scanned_beam.write_report`): one PDF, the comparison table
 first.  Render a page or two to PNG (`fitz`, 60-70 dpi) and look before sending.  What a scan says beyond the
-numbers -- the observations the old reports had -- goes into the message that sends it, or into §8a when it
-changes what is known.
+numbers -- the observations the old reports had -- goes into the message that sends it, or into `docs/phaseflux.md`
+when it changes what is known about the instrument.
 
 The old reports (`REPORT_DIR` with `fits.jsonl`, `figures/` and a hand-written `observations.json`) are
 `benchmarks/uipsf/real/confocal_report.py`'s; use it only to rebuild one of those.
 
-## What is known (2026-12-03)
+## What is known
 
-- The focus tilts in y because the beam enters the objective 0.17-0.22 mm off axis; not coma.
-- The iris acts through its Fresnel shadow, 65 mm before the SLM (measured; the fits used the estimate 45 mm until
-  2026-12-09, which fitted a little better but invisibly: the models differ by ≤ 1.4 % of the peak, ≤ 0.5 Poisson
-  sd per pixel; what moves is the NA, 1.21 → 1.26, and the aberration RMS, 0.020 → 0.025 waves).  −45 or a hard
-  disc fit clearly worse; its phase is
-  0.015 waves, mostly defocus -- left out it would be read as aberration.
-- The top-hat's step is above π on both beads (1.15-1.18 π): the SLM's phase calibration at 640 nm.
-- Top-hat and iris are co-centred within 0.03 pupil radii.
-- SLM scans agree among themselves in aberrations (astig 0 −4 nm, coma y +3-4 nm on the Gaussian's disc);
-  the bypass Gaussian differs (coma y +12, coma x −7, astig 45 +6).  Coma y's difference fits a different
-  spherical (+35-46 nm) about the objective's axis seen by the off-centre beam; astig 45 and part of coma x
-  are the path's own.
-- The 2026-12-03 overfilled Gaussian (`..._gauss_open_004.tif`, pinhole 2 mm) did not fit: a field-wide glow
-  up to ~1600 counts rose and fell with the bead's focus (z ≈ 0) and again at z ≈ +1.7 µm, with the file's
-  `Confocal-PhotonRate` (100× over the stack) -- fluorescent layers scanned by the beam, not a background the
-  model has.  The fit bent the beam to explain it (spherical −4.65 rad, photons jumping).  **Check for this
-  first**: plot the line ends' light and the photon rate against z; if they follow the bead, ask for a cleaner
-  scan (488 off, a clean area, the 200 µm pinhole) rather than fitting.
-- Open: the APD's effective 3.6 µm; patx's NA 1.10; patx's x tilt; the halo at the field's edge; the 27 Nov
-  scans' detector (200 µm pinhole).
+What the scans said about the instrument -- the tilt from a beam entering off axis (not coma), the iris's
+shadow, the top-hat's step above π, the branches' aberrations, the APD's effective 3.6 µm, the top-hat after the
+alignment -- is `docs/phaseflux.md` §4, and what is open there §6.  The pitfall to check first:
+
+- **Fluorescent layers scanned with the bead.**  The 2026-12-03 overfilled Gaussian (`..._gauss_open_004.tif`,
+  pinhole 2 mm) did not fit: a field-wide glow rose and fell with the bead's focus and again at z ≈ +1.7 µm,
+  with the file's `Confocal-PhotonRate`.  The fit bent the beam to explain it (spherical −4.65 rad, photons
+  jumping).  Plot the line ends' light and the photon rate against z; if they follow the bead, ask for a
+  cleaner scan (488 off, a clean area, the 200 µm pinhole) rather than fitting.
+- The iris at 65 mm (measured) against the old 45 mm estimate fits alike (≤ 1.4 % of the peak); what moves is
+  the NA, 1.21 → 1.26, and the aberration RMS, 0.020 → 0.025 waves -- compare numbers only at one distance.
 
 ## Working habits
 
 - One fit at a time, `nice`, in the background; leave the machine room to work.
-- Write what a new scan says into `observations.json` and, when it changes what is known, into
-  `docs/uipsf/scanned-psfs.md` §8a and the list above.
+- What a new scan says about the instrument goes into `docs/phaseflux.md`; what it asks of the model, into
+  `docs/uipsf/scanned-psfs.md` §8a.
 - Changes to the scripts: keep `ruff check` clean, commit by name, never data or PDFs.

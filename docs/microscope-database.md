@@ -848,7 +848,7 @@ dates of M2's EMU configurations.
 
 ## Optical paths (proposed 2026-12-03)
 
-For the scanned-PSF learning (`docs/uipsf/scanned-psfs.md` §8a), with Jonas: an entry may describe its
+For the scanned-PSF learning (`docs/uipsf/scanned-psfs.md` §8a; the PhaseFLUX itself, `docs/phaseflux.md`), with Jonas: an entry may describe its
 optical paths, element by element at their real positions, **as an option and for information first**.  A
 parser turns a path into the effective numbers the models take, and puts them into the fields they would
 otherwise be typed into; the models never trace a path.  Without a path nothing changes.
@@ -899,7 +899,7 @@ distances, microseconds):
 * each aperture in NA units and its distance from the nearest pupil plane (the iris's Fresnel shadow, 45 mm
   before the SLM), and what clips where;
 * the beam's collimation at the back aperture from relays that are not exactly 4f, as defocus there, which
-  with the beam off the objective's axis is spherical turned partly into coma (scanned-psfs.md §8a);
+  with the beam off the objective's axis is spherical turned partly into coma (`docs/phaseflux.md` §4);
 * the detector back-projected into the sample, its size and offset;
 * the mm per pupil radius at every plane, so alignment is reported in µm where it is adjusted (the SLM, the
   scanner, the back aperture);
@@ -914,7 +914,7 @@ entry, so the paths over time are kept with their dates.
 Also the scanner's volts to nm (the PhaseFLUX's 1324 / 1907 nm per V) and the SLM's label device belong to
 the entry, beside the path.
 
-**Refined against the PhaseFLUX's own record (2026-12-09).**  The lab keeps its path as a sheet: elements in
+**Refined against the PhaseFLUX's own record (2026-12-09; the path as it stands, `docs/phaseflux.md` §1).**  The lab keeps its path as a sheet: elements in
 order with their numbers, a column per branch, and one distance measured where it matters (the iris 65 mm
 before the SLM).  So a path is entered as that table -- positions optional, a distance given only where it
 counts (an aperture before a pupil plane, a relay that is not 4f), rows pasted from such a sheet -- and the

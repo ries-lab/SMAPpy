@@ -1,6 +1,6 @@
 # Scanned PSFs: confocal, ISM, STED and MINFLUX beams, and phase masks
 
-November 2026 (§8a: the first real scans and the plan, December 2026).  Begun as a study: what it takes
+November 2026 (§8a: the first real scans and the plan, December 2026; the instrument itself is `docs/phaseflux.md`).  Begun as a study: what it takes
 for uipsf to learn the PSFs of scanning microscopes --
 an excitation beam focused into the sample, a pinhole in front of the detector, and for MINFLUX and STED a
 phase mask or SLM that makes the beam's zero.  It also covers phase masks in the pupil in general, which
@@ -502,24 +502,19 @@ Module by module, as a sketch for discussion:
 
 **Platform.**  Nothing needs an operation CUDA, MPS and the CPU lack, if masks stay analytic (above).
 
-## 8a. The PhaseFLUX confocal (December 2026): what four bead scans said, and the plan
+## 8a. The PhaseFLUX confocal (December 2026): what four bead scans asked of the model, and the plan
+
+The instrument itself -- its beam path, the SLM, the vortex branch, the polarisation and its alignment, the
+four scans' table and what they said about it, the plans for the hardware and what is open there -- is
+`docs/phaseflux.md`.  This section keeps what concerns the model and the software.
 
 ### What was measured
 
-The lab's custom PhaseFLUX confocal, which records no optics in its files (Micro-Manager TIFFs: the scan step
-as the xy piezo scanner's volts, `Confocal-StepX/Y`, times 1324 / 1907 nm per V; each plane's stage `z_pos`; the SLM's label,
-`KopinSLM-Label`).  Excitation 640 nm: laser - iris Ø 1.1 mm - SLM - f250 - f500 - scanner - scan lens f100 -
-tube lens f200 - objective f1.8, NA 1.45 oil.  Detection: objective - tube lens - scan lens - scanner,
-dichroic - f75 - pinhole (Ø 2 mm, open) - f100 - f30 - APD Ø 180 µm.  So SLM to back aperture ×4 (1 NA unit
-0.45 mm at the SLM, the back aperture's radius 2.61 mm), sample to pinhole ×83.3, pinhole to APD ×0.3, sample
-to APD ×25: the APD is the pinhole, 7.2 µm in the sample.  One bead per scan:
-
-| scan | pattern | planes | ½ deviance per position | NA (the iris) | lit aberration |
-| --- | --- | --- | --- | --- | --- |
-| gauss | SLM bypassed, Gaussian beam | 41, ±2 µm | 3.54 | 0.946 | 17 nm RMS, Strehl 0.97 |
-| patx | half-moon (x donut) | 21, ±1 µm | 0.65 | 1.101 | 10 nm, 0.99 |
-| zpat29px | top-hat (z donut) | 21, ±1 µm | 1.05 | 1.210 | 13 nm, 0.98 |
-| patz | top-hat, another bead | 11, ±1 µm | 0.68 | 1.204 | 12 nm, 0.99 |
+Four bead scans on the lab's custom PhaseFLUX confocal, which records no optics in its files (Micro-Manager
+TIFFs: the scan step as the xy piezo scanner's volts; each plane's stage z; the SLM's label): a bypass Gaussian,
+a half-moon and two top-hats (`docs/phaseflux.md` §4 has the table).  The numbers the model takes: SLM to back
+aperture ×4 (1 NA unit 0.45 mm at the SLM, the back aperture's radius 2.61 mm), sample to APD ×25 (the APD's
+180 µm is 7.2 µm in the sample).
 
 Scripts in `benchmarks/uipsf/real/`: `confocal_gauss_stack.py` (the fit, `--redraw-pupil` and `--redraw-tilt`
 from the saved parameters), `confocal_report.py` (a PDF per scan), `confocal_aberrations.py` (the fits'
@@ -529,7 +524,7 @@ phases on common discs), `tophat_iris_study.py` (the iris away from the SLM, sim
 
 ### What the model needed
 
-- **The iris as a Fresnel shadow, not a hard disc.**  It sits 40-50 mm before the SLM, in the collimated beam
+- **The iris as a Fresnel shadow, not a hard disc.**  It sits 40-50 mm before the SLM (the estimate then; 65 mm measured since), in the collimated beam
   (Fresnel number ≈ 10): a soft disc propagated to the SLM by the angular spectrum (`FresnelIris`), its
   magnitude and phase on the pupil.  At +45 mm (forward, uipsf's exp(2πi k_z z)) it won every scan, gauss
   from 657 567 to 583 817; −45 mm lost (770 314).  Its phase is 0.015 waves RMS, mostly defocus: left out of
@@ -541,28 +536,12 @@ phases on common discs), `tophat_iris_study.py` (the iris away from the SLM, sim
 
 ### What it said
 
-- **The focus tilts because the beam enters the objective off axis**: the iris sits 0.17-0.22 mm off the
-  objective's axis at the back aperture (in y).  The tilt measured from the beam's core (within 0.5 µm,
-  slopes over ±0.8 µm) agrees with the model within 4 nm/µm (gauss +96 against +92 nm/µm in y) and falls to
-  −4 to +16 with the beam put on the axis in the model: not coma.  The whole field's centre is pulled by the
-  out-of-focus halo 0.5-1 µm from the beam, at the scan field's edge, where data and model differ by a few
-  per cent of the halo -- pixel by pixel within the noise (½ deviance 0.7 in every plane), 20 nm in a
-  centroid.  What the halo misses is open: the scan's distortion at the edge, or the shadow's detail.
-- **The top-hat's step is 1.15-1.18 π on both beads**, above π: the SLM's phase calibration at 640 nm.  A step
-  above π moves the zero along z (about −100 nm per 0.1 π) rather than filling it.
-- **Top-hat and iris are centred on each other** within 0.03 pupil radii (0.08 mm at the back aperture,
-  20 µm at the SLM).  The top-hat's radius is 0.69 of the lit radius against the design's 0.71.
-- **The iris away from the SLM** (`tophat_iris_study.py`, an ideal objective): with the top-hat's radius
-  retuned the zero stays at ~0.01 % to 800 mm; untuned it costs 0.2 % at 45 mm and 5 % at 800 mm, and the
-  tolerance is ±0.005 pupil radii for < 0.1 %.  A low-NA camera in the first image plane can tune the
-  radius, with a bias of 0.2-0.5 % at the objective.
-- **The aberrations** on a common disc (gauss's lit disc, NA 0.95; `confocal_aberrations.py`): the three SLM
-  scans agree (astig 0 −4 nm, coma y +3 to +4, coma x +1 to +3, spherical +2.7, trefoils ~0); gauss differs
-  (coma y +12, coma x −7, astig 45 +6, astig 0 0).  Coma y's difference is explained by a different
-  spherical (+35 to +46 nm over the whole pupil) about the objective's axis seen by the off-centre lit disc
-  -- a collimation or depth that differs between the bypass and the SLM path, or the days; not by where the
-  beam enters (that would need 0.3-0.6 mm, against 0.04 mm between the fitted irises).  Astig 45 and half
-  of coma x stay a path's own.
+About the instrument -- the focus tilted by a beam entering off axis (not coma), the top-hat's step above π,
+top-hat and iris co-centred, the iris's distance from the SLM, the aberrations of the two branches -- in
+`docs/phaseflux.md` §4.  For the model: the tilt is reproduced by the model's off-axis beam, within 4 nm/µm; at the
+scan field's edge, where the out-of-focus halo pulls the field's centre 0.5-1 µm from the beam, data and model
+differ by a few per cent of the halo -- pixel by pixel within the noise (½ deviance 0.7 in every plane), 20 nm in
+a centroid; what the halo misses is open (the scan's distortion at the edge, or the shadow's detail).
 
 ### The plan (decided with Jonas, 2026-12-03)
 
@@ -578,57 +557,15 @@ localisation from raster scans.
    for the report and for discussions, and keeps, with the entry's dated versions, a record of each
    re-alignment.  Worth having only if it does not slow the work: it is the first step because the numbers
    above check it (×4, 0.45 mm per NA, ×83.3, ×25), and the rest does not wait for it.
-   *The PhaseFLUX's path (2026-12-09, with Jonas)*: the lab keeps it in a Google sheet, "Beam Path - Optical
-   Components" (docs.google.com/spreadsheets/d/1K72mXO9I2PiCWsO9Mr2S2Vu95V2Mc1r4JY1Vgz1wLHc), a column per
-   excitation branch (the SLM's, the vortex plate's) and the detection path, elements in order with their
-   numbers.  What it settles: the iris stands **65 mm before the SLM, measured** (45 mm was an estimate, and
-   the fits' default); the SLM branch's iris is motorised, its diameter (1.1-1.2 mm) to be read from the motor and later written
-   into the files, and the bypass branch has a manual iris of its own, its diameter only estimated --
-   so the bypass Gaussian's NA (~0.95) is its own iris's, not the SLM branch's; the scanner, an xy piezo scanner (not galvos), sits in the scan lens's focus, aligned conjugate to the back focal plane (so the beam does not
-   walk across the pupil as it scans, and the fit's one pupil serves every scan position), and the detection pinhole, a wheel of
-   sizes, in the pinhole lens's; the bypass is the vortex-plate branch (2026-12-18, with Jonas): it leaves the
-   path after the spatial filter at a flip mirror, then a PBS passing H, a manual iris ~20 mm before the plate
-   and the plate (m = 1; a WPV10L-633 or an AWPV10L-550, to be looked up) in a rotation mount, in a plane conjugate to the back focal plane as the SLM is, taken out for the bypass's Gaussian scans; it joins
-   the SLM's path after a PBS that passes horizontal light behind the SLM (on the SLM's branch only), before the
-   f250, so both branches share the f250 and f500.  New beside the 2026-12-03 proposal: the
-   **light's source** -- a Toptica iChrome MLE (405-640 nm) through one polarisation-maintaining single-mode
-   fibre for every line, a collimator f 15 mm (NA 0.16), a spatial filter f75 / 30 µm / f150 (the mode
-   cleaner; no other is planned) -- from which the beam's width at the iris, so the fill, can be predicted rather than
-   learnt.  The fibre is Coherent/Nufern's PM-S405-XP+ (by the iChrome MLE's listing): 400-680 nm, core NA 0.11,
-   mode field diameter 3.5 ± 0.5 µm at 405 nm and 7.5 ± 1.0 µm at 630 nm.  The spatial filter images the mode ×5
-   (f75 / f15) onto its 30 µm pinhole: a 17.5 µm spot (1/e² diameter) at 405 nm, ~38 µm at 640 nm.  So it passes
-   99.7 % at 405 nm and, centred, 71 % at 640 nm at the nominal mode (63-82 % over its tolerance; the lab measures
-   ~80 %, a mode near 6.5 µm).  At 640 nm it is a cut more than a filter: it flattens the beam over a 1.1 mm iris
-   to ~94 % at the edge (79 % without the cut; the beam ~3.2 mm wide after the filter), leaves the light flat in
-   phase whatever came before it (0.1 waves RMS each of astigmatism and coma before it leave 1.5 mλ over the iris;
-   a ripple of 0.4 mm period, nothing), and turns pointing drift before it into power, not beam walk.  A pinhole
-   off centre only loses light (the far field of a real field is symmetric), and the f150 1 mm out of
-   collimation is 7 nm of wavefront at the iris's edge (computed 2026-12-09).  Both branches leave
-   it filtered (the vortex branch splits after it; it was once thought to split before, a ~2.8 mm beam);
-   and the **polarisation chain** -- a Glan-Taylor polariser at 45°, EOM 1 at 0° (it sets the PhaseFLUX
-   phase), a half-wave plate before the spatial filter that balances the two
-   polarisations for the SLM (Jonas, 2026-12-18): the SLM, a Kopin SXGA 0.88″ M249, is a binary ferroelectric
-   LCoS (FLCoS) that modulates the polarisation -- an on pixel acts as a half-wave plate whose axis stands at
-   the wrong angle, so it turns the polarisation by less than 90°, and the PBS (H) after it turns that into the
-   pattern.  The manufacturer's note (Forth Dimension Displays, AN0009 rev. BB, "Introduction to Microdisplay
-   Optics", 2018, §2.2-2.3.5; in the lab's `MINFLUXexcitation/hardware/4D_M249_Dec 2018/Documents`): the FLC
-   layer, ~0.8 µm, is a quarter-wave plate at 555 nm in one pass, so a half-wave plate through the pixel
-   mirror; the off state's axis lies along the display's short edge, the on state's turned by the dynamic
-   switching angle -- ideally 45°, in fact ≈ 33.5° at the 40 °C the display is made for -- so the on state turns
-   the polarisation by ≈ 67°, not 90° (85 % through a crossed polariser).  The angle falls with temperature,
-   ≈ 34.9° at 15 °C to ≈ 32.3° at 50 °C, so the SLM's temperature moves the balance; and away from 555 nm the
-   retardance is not a quarter wave, so at 640 nm the on state's output is slightly elliptical (roughly
-   555/640 of a quarter wave per pass without the LC's dispersion -- an estimate, not the note's).  Kopin's page: 1280 × 1024 pixels of 13.62 µm (17.4 ×
-   13.9 mm), fill factor > 96 %, 430-700 nm, binary amplitude or phase, switching ~40 µs, up to 3.2 kHz binary
-   frames; it gives no switching angle and no design wavelength of the retardance (the detailed look at the
-   device is in no notes here).  At 0.45 mm per NA unit an NA unit is ~33 pixels, the 1.1 mm iris ~81 pixels
-   across; and after the f500 EOM 2 at
-   45° (its sweep gives x, y and circular light at the sample), a half-wave plate at θ and a quarter-wave plate
-   at 45° (the compensator, below; updated 2026-12-18: the quarter-wave plate that stood before EOM 2 as its
-   bias is gone), then an NPBS 90:10 sending 10 % to a low-NA camera -- which the path's elements must hold as
-   the model's Jones elements; the dichroic comes after the NPBS, before the scanner, the excitation
-   transmitted, in the collimated beam (so it adds no aberration, only its retardance to the polarisation).  The objective is an Olympus (a 180 mm tube lens: f 1.8 mm, as the fits assume).  The sheet is the
-   information the database entry is filled from; the entry is the record.
+   *The PhaseFLUX's path* is in `docs/phaseflux.md` §1, from the lab's sheet "Beam Path - Optical Components".
+   What it settled for the model: the iris **65 mm before the SLM, measured** (45 mm was an estimate, and the
+   fits' default); each branch its own iris (so the bypass Gaussian's NA is not the SLM branch's); the scanner
+   conjugate to the back focal plane (one pupil for every scan position).  What it adds to this proposal: the
+   **light's source** (fibre, collimator, spatial filter), from which the fill at the iris can be predicted
+   rather than learnt; the **polarisation chain** (polariser, EOMs, wave plates, the SLM's modulated
+   polarisation, the vortex plate), which the path's elements must hold as the model's Jones elements; and
+   **branches that share elements**.  The sheet is the information the database entry is filled from; the
+   entry is the record.
 2. **uipsf**: the iris shadow as a component of the excitation beam (an aperture at a distance before a
    pupil plane); the benchmark's fit as `workflows/scan_beads.py` -- photons and bleaching per plane, the
    detector as a disc, the Hessian's errors, the core's tilt, the alignment in µm at any plane the path
@@ -677,92 +614,8 @@ localisation from raster scans.
 7. **Several scans in one fit**: the objective's phase shared, a term per path (bypass, SLM), as the
    comparison above asks.
 
-Open: why the APD acts as 90 µm; patx's NA 1.10 against the top-hats' 1.21; patx's x tilt, which no
-alignment in the model explains; the halo at the field's edge.  Needed from the lab: the elements'
-positions along each path and their clear apertures, roughly to start.
-
-### Polarisation, the vortex and the alignment (December 2026, the alignment session)
-
-What the alignment of the PhaseFLUX's polarisation taught, from another session's summary that Jonas passed on
-(2026-12-18):
-
-1. **The vortex plate is a q-plate** (q = ½, m = 1).  Linear light in gives a vector beam, azimuthal when the
-   plate is turned right, and that is the tightest donut.  The low-NA camera cannot tell radial, azimuthal and
-   spiral beams apart; only high-NA bead scans can.  The plate's rotation is the one knob that fills the zero:
-   5° off fills it to 5×10⁻² (the model, `RetarderSpec`'s δ against the light's angle, 2δ − ψ).
-2. **The optics after the quarter-wave plate have an s/p retardance with H/V axes.**  It leaves H and V as they
-   are but turns circular light elliptical (13° ellipticity measured before the compensator).  It can only be
-   compensated after EOM 2: the half-wave plate at θ and the quarter-wave plate at 45° do it, so that EOM 2's
-   sweep gives x, y and circular light at the sample.
-3. **The half-wave plate has two good settings, 45° apart.**  Both give the same voltages for x and y; only the
-   two circular voltages swap handedness.  For the vortex one acts as the identity (a round donut) and the other
-   as a mirror (four lobes round a dark zero): the model's ``hwp_after`` case.  Which is right is picked on beads.
-4. **Alignment protocol** -- the other session's draft of 2026-12-10, "Vortex & PhaseFLUX polarization
-   alignment" (a PDF Jonas keeps, not in git).  Its goals: EOM 2's sweep gives x, y and circular light at the
-   sample, and at the x voltage V_x the whole train after the plate is the identity, so the azimuthal vortex
-   reaches the pupil unchanged.  Tools: a polarisation analyser (PA) in place of the objective, the scanners
-   centred; the low-NA camera; high-NA bead scans with EOM 2 at V_x; a spare PBS and half-wave plate.
-   - *A, the shared path* (on the SLM branch, whose PBS sets H).  A0: take out the old bias quarter-wave plate,
-     mount the half-wave and quarter-wave plates after EOM 2, before the NPBS, the half-wave plate left out for
-     now; EOM 1 at its PhaseFLUX setting.  A1: align the PA to H/V (H stays H through the s/p optics, so its
-     azimuth offset is 0° there) and measure the retardance Γ: a PBS after the quarter-wave plate, a half-wave
-     plate after it turned until the major axis is at 45°, the ellipticity χ read there; |Γ| = 2|χ| or
-     180° − 2|χ|, either sign -- it only covers the optics between that PBS and the PA, and only sets A3's
-     start.  A2: sweep EOM 2 and turn the quarter-wave plate until the trace on the Poincaré sphere is a great
-     circle through H and V (its fast or slow axis at 45°, either).  A3: insert the half-wave plate at
-     θ = (45° − Γ/4) mod 90° for one candidate Γ, find V_x (H out) and V_y (V out), turn it until the mid
-     state is circular; iterate to x/y ellipticity < 1° and circular ≥ 44°, else start from another candidate.
-     A4: record Γ, V_x, V_y, V_circ of both handednesses, the quarter-wave plate's angle and both half-wave
-     angles, θ1 from A3 and θ2 = θ1 + 45°.
-   - *B, the vortex branch.*  B1: flip mirror to it, EOM 1 at maximum transmission through its PBS, EOM 2 at
-     V_x.  B2: centre the iris on the beam (camera).
-   - *C, the plate on the camera.*  C1: no polariser; move the plate (xy and rotation mount) until the ring is
-     symmetric with the dark centre in the middle.  C2: a polariser at H before the camera (without it every
-     spiral between radial and azimuthal gives the same donut at low NA): azimuthal is two lobes across the
-     polariser, radial along it; turn the plate until the lobes are vertical, using H or V settings only.
-     C3: re-centre after each turn, two or three rounds; if the zero wanders strongly, a half-wave plate before
-     the plate is turned instead.
-   - *D, on beads, EOM 2 at V_x.*  D1: four lobes in a square is the mirror class -- switch θ1 ↔ θ2, nothing
-     else; a round donut, keep.  D2: turn the plate in steps ≤ 0.5°, re-centring, to the darkest zero: only the
-     plate's rotation fills it (the model's fill 5×10⁻² at 5°, ~5×10⁻⁴ at 0.5°; 5° errors of the half-wave plate
-     or EOM 2 leave it dark); the floor of a 633 nm plate at 640 nm ≈ 8×10⁻⁴, a slight tilt of the plate tuning
-     its retardance.  D3: a slightly square donut with a dark zero is s/p retardance between the plate and EOM 2
-     (silver mirrors, the combiner) -- if it matters, the optional quarter-wave plate after the plate, with a
-     small vortex-only trim of V_x.  D4: back on the SLM branch, check the PhaseFLUX patterns at V_x, V_y,
-     V_circ, and after a θ1 ↔ θ2 switch which V_circ has which handedness.
-   - *Troubleshooting*: four lobes, dark zero -- the mirror class or EOM 2 not at V_x (D1); slightly square,
-     dark zero -- s/p retardance after the plate (D3); round, filled zero -- the plate's rotation or its
-     leakage floor (D2); lopsided ring, zero off centre -- plate or iris not centred (C1, B2); the zero moving
-     as the plate turns -- the rotation axis off the singularity (C3).
-   - The model behind its numbers: Jones calculus (EOM 2 at 45°, half-wave plate θ, quarter-wave plate 45°, a
-     downstream linear retarder with s/p axes) and Debye-Richards-Wolf focusing (NA 1.45, n 1.518, 640 nm, an
-     ideal WPV10L, a uniform pupil, Γ = 64° as an example); θ1 and θ2 give the same V_x, V_y for any Γ.  Not
-     modelled: the NPBS's and dichroic's diattenuation, scanner folds with axes other than H/V, the real fill.
-     The protocol's drawing has the vortex branch as PBS (H), iris, WPV10L, an optional quarter-wave plate,
-     and galvos -- see the open points below.
-5. **The top-hat after the alignment** (second ring brighter, the fit of 2026-12-11): not the polarisation
-   (model and EOM 2 sweep agree); the aberrations small (Strehl 0.95; spherical 11 nm, astigmatism 0° 14 nm);
-   the fitted NA up from ~1.21 to 1.26, so the top-hat's radius is now 0.65 of the lit disc instead of 0.71;
-   the beam entering the pupil off axis (y −0.08 pupil radii, the opposite sign to before).  Suspects: the
-   iris's diameter, a clipping removed, the beam's position.  Fits use the iris 65 mm before the SLM (the
-   default since 2026-12-09), not 45.
-
-**Planned: a larger SLM aperture** (iris ~1.7-2.5 mm) at the same NA.  The relay at a fixed 1500 mm from the
-SLM to the scanner:
-- recommended, a 500 + 1000 pair (f ≈ 334) and an f400: iris 1.84 mm, the lenses almost where they are;
-- Edmund's 350 mm achromat (2″ only, as far as found) and an f400: an exact 4f, iris 1.93 mm;
-- a 750 + 750 pair for each lens, 1:1: iris 2.2 mm.
-
-What it costs: a less flat fill (expand the beam before the iris), and the vortex branch shares the relay, so
-its iris scales too.  Astigmatism from a bent SLM grows with the square of the aperture: the top-hat's zero at
-NA 1.32 goes from 5.6×10⁻⁴ today to 5.5×10⁻² at twice the aperture.  A cylindrical lens of f ≈ 2.3 m corrects it
-at any aperture, placed after the SLM (where its squeeze is harmless), not before.  First, a bypass Gaussian scan
-says whether the astigmatism is the SLM's at all.
-
-Settled against the summary and the protocol (Jonas, 2026-12-18): the scanner is an xy piezo scanner, not
-galvos; the vortex branch is PBS (H), iris, plate; the Glan-Taylor polariser at 45° and the half-wave plate
-before the spatial filter, which they leave out, are there.  Open: the plate, a WPV10L-633 (the protocol's, whose
-leakage floor at 640 nm is the ≈ 8×10⁻⁴ above) or an AWPV10L-550 -- Jonas looks it up.
+Open for the model: why the APD acts as 3.6 µm, not 7.2; patx's x tilt, which no alignment in the model explains;
+the halo at the field's edge (`docs/phaseflux.md` §6 for the instrument's open points).
 
 ## 9. Suggested milestones
 
