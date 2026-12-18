@@ -281,3 +281,50 @@ def test_a_rock_about_an_axis_chosen_in_its_menu_tips_z_from_the_front(app):
     motion.reset()
     np.testing.assert_allclose(proj.matrix, start, atol=1e-9)
     window.close()
+
+
+def test_a_double_click_on_the_boxs_z_edge_puts_its_depth_back_to_the_datas(app):
+    from PySide6.QtCore import QPointF
+    from smappy.gui.view3d import View3DWindow
+
+    locs = table()
+    session = Session(locs)
+    window = View3DWindow(session)
+    window.show()
+    app.processEvents()
+    view = window.view
+    view.preset("front")
+    view.projection.elevation = 30.0      # tilted: no face's dot lies on an edge
+    view.fit()
+    slab = session.slab
+    z = np.asarray(locs["z_nm"])
+    slab.set_axis_range(2, 300.0, 400.0)             # a depth cut and forgotten
+    session.set_slab(slab, follow_roi=False)
+    view._draw_box()
+
+    def at(point):                                    # data -> widget position
+        x, y, _ = view.projection.apply(*np.asarray(point, float)[:, None])
+        scene = view.view.mapViewToScene(QPointF(float(x[0]), float(y[0])))
+        return QPointF(view.graphics.mapFromScene(scene))
+
+    c = slab.corners()
+    middle_of_z_edge = (c[0] + c[1]) / 2               # corners 0 and 1 differ in z
+    middle_of_x_edge = (c[0] + c[4]) / 2
+    assert view._on_depth_border(at(middle_of_z_edge))
+    assert not view._on_depth_border(at(middle_of_x_edge))
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    QTest.mouseDClick(view.graphics.viewport(), Qt.LeftButton, Qt.NoModifier,
+                      at(middle_of_x_edge).toPoint())
+    assert session.slab.axis_range(2) == pytest.approx((300.0, 400.0))   # not a z border
+    QTest.mouseDClick(view.graphics.viewport(), Qt.LeftButton, Qt.NoModifier,
+                      at(middle_of_z_edge).toPoint())
+    # the z filter's range where the layer has one (±500 nm by default), else the data's
+    wanted = session.z_range()
+    assert wanted[0] >= z.min() - 1e-3 and wanted != (300.0, 400.0)
+    assert session.slab.axis_range(2) == pytest.approx(wanted, abs=1e-3)
+    # and shrunk back, not only enlarged
+    session.slab.set_axis_range(2, -1e5, 1e5)
+    view.fit_depth()
+    assert session.slab.axis_range(2) == pytest.approx(wanted, abs=1e-3)
+    window.close()

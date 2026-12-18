@@ -316,6 +316,7 @@ class View3D(QWidget):
         self.graphics.mousePressEvent = self._press
         self.graphics.mouseMoveEvent = self._move
         self.graphics.mouseReleaseEvent = self._release
+        self.graphics.mouseDoubleClickEvent = self._double_click
         self.graphics.wheelEvent = self._wheel
         self.graphics.keyPressEvent = self._key
         self.graphics.setFocusPolicy(Qt.StrongFocus)
@@ -547,6 +548,50 @@ class View3D(QWidget):
         i = int(np.argmin(d))
         return (i // 2, 1 if i % 2 else -1) if d[i] < 12 else None
 
+    def _on_depth_border(self, pos: QPointF) -> bool:
+        """Whether a widget position is on the box's depth: a z face's dot or
+        one of the four edges along z, within a few pixels."""
+        slab = self.session.slab
+        if slab is None or not self.show_box:
+            return False
+        face = self._face_at(pos)
+        if face is not None:
+            return face[0] == 2
+        c = slab.corners()                    # index sx*4 + sy*2 + sz
+        xv, yv, _ = self.projection.apply(c[:, 0], c[:, 1], c[:, 2])
+        scene = self.graphics.mapToScene(pos.toPoint())
+        view = self.view.mapSceneToView(scene)
+        p = np.array([view.x(), view.y()])
+        for a, b in ((0, 1), (2, 3), (4, 5), (6, 7)):
+            s0, s1 = np.array([xv[a], yv[a]]), np.array([xv[b], yv[b]])
+            d = s1 - s0
+            t = float(np.clip((p - s0) @ d / max(float(d @ d), 1e-12), 0.0, 1.0))
+            if np.hypot(*(p - s0 - t * d)) / self.projection.zoom < 6:   # pixels
+                return True
+        return False
+
+    def fit_depth(self) -> None:
+        """The box's z range back to what a new box gets (`Session.z_range`):
+        the layer's z filter, else all of the data's z -- shrunk as well as
+        enlarged, so a box dragged far past the data comes back to it too."""
+        slab = self.session.slab
+        if slab is None:
+            return
+        slab.set_axis_range(2, *self.session.z_range())
+        # through the drag's path: a box that is a line or rectangle ROI keeps
+        # following it, with this depth (`Session.slab_resized`)
+        self.session.slab_resized(slab)
+        self._draw_box()
+        self.changed.emit()
+        self.schedule()
+
+    def _double_click(self, event) -> None:
+        if event.button() == Qt.LeftButton and self._on_depth_border(event.position()):
+            self.fit_depth()
+            event.accept()
+        else:
+            pg.GraphicsLayoutWidget.mouseDoubleClickEvent(self.graphics, event)
+
     def _drag_face(self, dx: float, dy: float) -> None:
         """Move the dragged face along its axis by the mouse's component on it."""
         slab = self.session.slab
@@ -738,6 +783,7 @@ KEYS = """<table cellspacing="0" cellpadding="3">
 <tr><td><b>ctrl-wheel</b></td><td>move the slab in depth</td></tr>
 <tr><td><b>shift-wheel</b></td><td>slab thicker or thinner in depth</td></tr>
 <tr><td><b>drag a dot</b> on the box</td><td>move that face of the slab</td></tr>
+<tr><td><b>double-click</b> a z dot or an edge along z</td><td>z range back to the data's (or the z filter's)</td></tr>
 </table>"""
 
 # the looks, and the `Projection.engine` each one is: the plain sum is "auto",

@@ -2,7 +2,7 @@
 title: 3D view
 summary: A box of the data, the slab, shown from any angle, with the Render tab's layers, filters and colours.
 widget: smappy.gui.view3d.View3DWindow
-covers: [smappy.view3d.Slab.from_region, smappy.view3d.Slab.mask, smappy.view3d.Projection.apply, smappy.view3d.Projection.preset, smappy.view3d.Projection.fit, smappy.view3d.render_layer_3d, smappy.view3d.render_tracks_3d, smappy.view3d.render_image_3d, smappy.view3d.image_plane_points, smappy.view3d.render_volume_3d, smappy.view3d.composite_depth, smappy.view3d.render_3d, smappy.view3d.engine_for, smappy.session.Session.slab_from_roi, smappy.session.Session.selects_slab, smappy.view_path.motion_axis, smappy.view_path.motion_angle, smappy.view_path.motion_path]
+covers: [smappy.view3d.Slab.from_region, smappy.view3d.Slab.mask, smappy.view3d.Projection.apply, smappy.view3d.Projection.preset, smappy.view3d.Projection.fit, smappy.view3d.render_layer_3d, smappy.view3d.render_tracks_3d, smappy.view3d.render_image_3d, smappy.view3d.image_plane_points, smappy.view3d.render_volume_3d, smappy.view3d.composite_depth, smappy.view3d.render_3d, smappy.view3d.engine_for, smappy.session.Session.slab_from_roi, smappy.session.Session.z_range, smappy.session.Session.selects_slab, smappy.view_path.motion_axis, smappy.view_path.motion_angle, smappy.view_path.motion_path]
 ---
 
 ## What it does
@@ -382,8 +382,13 @@ wheel to zoom.  Alt-wheel or page up / page down moves the eye and the
 centre of rotation along the line of sight.  Ctrl-wheel moves the slab along
 the line of sight by a tenth of its smallest side per step; shift-wheel makes
 it thicker or thinner along the axis nearest the line of sight.  The dots on
-the box are its faces: drag one to move that face.  Moving a face, like
-typing a range, stops the slab from following the ROI.
+the box are its faces: drag one to move that face.  Moving a face of a box
+that follows a line or rectangle ROI edits that ROI; otherwise it, like
+typing a range, stops the slab from following the ROI.  A depth cut by a
+drag or a ctrl-wheel is easily forgotten, since nothing in the picture says
+where in z the box is: double-click the dot of the top or bottom face, or
+one of the four edges along z, and the depth goes back to what a new box
+gets -- the layer's z filter, or all of the data's z.
 
 The *3D* button on the 2D picture's title bar (or View > 3D view, Ctrl+3)
 shows and hides this window.  Hidden, it keeps its turn, zoom and slab for
