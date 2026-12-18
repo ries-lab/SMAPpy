@@ -681,13 +681,49 @@ What the alignment of the PhaseFLUX's polarisation taught, from another session'
 3. **The half-wave plate has two good settings, 45° apart.**  Both give the same voltages for x and y; only the
    two circular voltages swap handedness.  For the vortex one acts as the identity (a round donut) and the other
    as a mirror (four lobes round a dark zero): the model's ``hwp_after`` case.  Which is right is picked on beads.
-4. **Alignment protocol** (a PDF of the earlier session's):
-   - zero the polarisation analyser on H with a PBS, and read the s/p retardance with a half-wave plate after
-     the PBS;
-   - align the quarter-wave plate parallel to EOM 2;
-   - tune the half-wave plate for circular light, and record both of its good angles;
-   - vortex: centre the plate on the camera without a polariser; turn it coarsely with a polariser at H (EOM 2
-     at V_x); fine-tune on beads.
+4. **Alignment protocol** -- the other session's draft of 2026-12-10, "Vortex & PhaseFLUX polarization
+   alignment" (a PDF Jonas keeps, not in git).  Its goals: EOM 2's sweep gives x, y and circular light at the
+   sample, and at the x voltage V_x the whole train after the plate is the identity, so the azimuthal vortex
+   reaches the pupil unchanged.  Tools: a polarisation analyser (PA) in place of the objective, the scanners
+   centred; the low-NA camera; high-NA bead scans with EOM 2 at V_x; a spare PBS and half-wave plate.
+   - *A, the shared path* (on the SLM branch, whose PBS sets H).  A0: take out the old bias quarter-wave plate,
+     mount the half-wave and quarter-wave plates after EOM 2, before the NPBS, the half-wave plate left out for
+     now; EOM 1 at its PhaseFLUX setting.  A1: align the PA to H/V (H stays H through the s/p optics, so its
+     azimuth offset is 0° there) and measure the retardance Γ: a PBS after the quarter-wave plate, a half-wave
+     plate after it turned until the major axis is at 45°, the ellipticity χ read there; |Γ| = 2|χ| or
+     180° − 2|χ|, either sign -- it only covers the optics between that PBS and the PA, and only sets A3's
+     start.  A2: sweep EOM 2 and turn the quarter-wave plate until the trace on the Poincaré sphere is a great
+     circle through H and V (its fast or slow axis at 45°, either).  A3: insert the half-wave plate at
+     θ = (45° − Γ/4) mod 90° for one candidate Γ, find V_x (H out) and V_y (V out), turn it until the mid
+     state is circular; iterate to x/y ellipticity < 1° and circular ≥ 44°, else start from another candidate.
+     A4: record Γ, V_x, V_y, V_circ of both handednesses, the quarter-wave plate's angle and both half-wave
+     angles, θ1 from A3 and θ2 = θ1 + 45°.
+   - *B, the vortex branch.*  B1: flip mirror to it, EOM 1 at maximum transmission through its PBS, EOM 2 at
+     V_x.  B2: centre the iris on the beam (camera).
+   - *C, the plate on the camera.*  C1: no polariser; move the plate (xy and rotation mount) until the ring is
+     symmetric with the dark centre in the middle.  C2: a polariser at H before the camera (without it every
+     spiral between radial and azimuthal gives the same donut at low NA): azimuthal is two lobes across the
+     polariser, radial along it; turn the plate until the lobes are vertical, using H or V settings only.
+     C3: re-centre after each turn, two or three rounds; if the zero wanders strongly, a half-wave plate before
+     the plate is turned instead.
+   - *D, on beads, EOM 2 at V_x.*  D1: four lobes in a square is the mirror class -- switch θ1 ↔ θ2, nothing
+     else; a round donut, keep.  D2: turn the plate in steps ≤ 0.5°, re-centring, to the darkest zero: only the
+     plate's rotation fills it (the model's fill 5×10⁻² at 5°, ~5×10⁻⁴ at 0.5°; 5° errors of the half-wave plate
+     or EOM 2 leave it dark); the floor of a 633 nm plate at 640 nm ≈ 8×10⁻⁴, a slight tilt of the plate tuning
+     its retardance.  D3: a slightly square donut with a dark zero is s/p retardance between the plate and EOM 2
+     (silver mirrors, the combiner) -- if it matters, the optional quarter-wave plate after the plate, with a
+     small vortex-only trim of V_x.  D4: back on the SLM branch, check the PhaseFLUX patterns at V_x, V_y,
+     V_circ, and after a θ1 ↔ θ2 switch which V_circ has which handedness.
+   - *Troubleshooting*: four lobes, dark zero -- the mirror class or EOM 2 not at V_x (D1); slightly square,
+     dark zero -- s/p retardance after the plate (D3); round, filled zero -- the plate's rotation or its
+     leakage floor (D2); lopsided ring, zero off centre -- plate or iris not centred (C1, B2); the zero moving
+     as the plate turns -- the rotation axis off the singularity (C3).
+   - The model behind its numbers: Jones calculus (EOM 2 at 45°, half-wave plate θ, quarter-wave plate 45°, a
+     downstream linear retarder with s/p axes) and Debye-Richards-Wolf focusing (NA 1.45, n 1.518, 640 nm, an
+     ideal WPV10L, a uniform pupil, Γ = 64° as an example); θ1 and θ2 give the same V_x, V_y for any Γ.  Not
+     modelled: the NPBS's and dichroic's diattenuation, scanner folds with axes other than H/V, the real fill.
+     The protocol's drawing has the vortex branch as PBS (H), iris, WPV10L, an optional quarter-wave plate,
+     and galvos -- see the open points below.
 5. **The top-hat after the alignment** (second ring brighter, the fit of 2026-12-11): not the polarisation
    (model and EOM 2 sweep agree); the aberrations small (Strehl 0.95; spherical 11 nm, astigmatism 0° 14 nm);
    the fitted NA up from ~1.21 to 1.26, so the top-hat's radius is now 0.65 of the lit disc instead of 0.71;
@@ -706,6 +742,11 @@ its iris scales too.  Astigmatism from a bent SLM grows with the square of the a
 NA 1.32 goes from 5.6×10⁻⁴ today to 5.5×10⁻² at twice the aperture.  A cylindrical lens of f ≈ 2.3 m corrects it
 at any aperture, placed after the SLM (where its squeeze is harmless), not before.  First, a bypass Gaussian scan
 says whether the astigmatism is the SLM's at all.
+
+Open against these notes (2026-12-18, to Jonas): the summary and the protocol name galvos where Jonas said an xy
+piezo scanner; a WPV10L-633 where he said an AWPV10L-550 (the leakage floor above is the 633 nm plate's); the
+vortex branch as PBS (H), iris, plate where he said iris, horizontal polariser, plate; and they leave out the
+Glan-Taylor polariser at 45° and the half-wave plate before the spatial filter that the sheet has.
 
 ## 9. Suggested milestones
 
