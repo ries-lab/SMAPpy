@@ -583,11 +583,14 @@ localisation from raster scans.
    excitation branch (the SLM's, the vortex plate's) and the detection path, elements in order with their
    numbers.  What it settles: the iris stands **65 mm before the SLM, measured** (45 mm was an estimate, and
    the fits' default); the SLM branch's iris is motorised, its diameter (1.1-1.2 mm) to be read from the motor and later written
-   into the files, and the bypass (Gaussian) branch has a manual iris of its own, its diameter only estimated --
+   into the files, and the bypass branch has a manual iris of its own, its diameter only estimated --
    so the bypass Gaussian's NA (~0.95) is its own iris's, not the SLM branch's; the scanner, an xy piezo scanner (not galvos), sits in the scan lens's focus, aligned conjugate to the back focal plane (so the beam does not
    walk across the pupil as it scans, and the fit's one pupil serves every scan position), and the detection pinhole, a wheel of
-   sizes, in the pinhole lens's; the vortex-plate branch has its own manual iris ~20 mm before the plate, no
-   spatial filter, and shares the SLM branch's f250 and f500.  New beside the 2026-12-03 proposal: the
+   sizes, in the pinhole lens's; the bypass is the vortex-plate branch (2026-12-18, with Jonas): it leaves the
+   path after the spatial filter, then a manual iris ~20 mm before the plate, a horizontal polariser and the
+   plate, a Thorlabs AWPV10L-550 (m = 1) in a rotation mount, in a plane conjugate to the back focal plane as the SLM is, taken out for the bypass's Gaussian scans; it joins
+   the SLM's path after a PBS that passes horizontal light behind the SLM (on the SLM's branch only), before the
+   f250, so both branches share the f250 and f500.  New beside the 2026-12-03 proposal: the
    **light's source** -- a Toptica iChrome MLE (405-640 nm) through one polarisation-maintaining single-mode
    fibre for every line, a collimator f 15 mm (NA 0.16), a spatial filter f75 / 30 µm / f150 (the mode
    cleaner; no other is planned) -- from which the beam's width at the iris, so the fill, can be predicted rather than
@@ -600,8 +603,8 @@ localisation from raster scans.
    phase whatever came before it (0.1 waves RMS each of astigmatism and coma before it leave 1.5 mλ over the iris;
    a ripple of 0.4 mm period, nothing), and turns pointing drift before it into power, not beam walk.  A pinhole
    off centre only loses light (the far field of a real field is symmetric), and the f150 1 mm out of
-   collimation is 7 nm of wavefront at the iris's edge (computed 2026-12-09).  Without it -- the
-   vortex-plate branch -- the 640 nm beam is ~2.8 mm and the iris's edge at ~74 %, so there the fill matters;
+   collimation is 7 nm of wavefront at the iris's edge (computed 2026-12-09).  Both branches leave
+   it filtered (the vortex branch splits after it; it was once thought to split before, a ~2.8 mm beam);
    and the **polarisation chain** -- a Glan-Taylor polariser at 45°, EOM 1 at 0°, a half-wave plate
    before the SLM (which modulates one polarisation only), a quarter-wave plate and EOM 2 at 45° after it --
    which the path's elements must hold as the model's Jones elements; the dichroic comes after EOM 2, before the

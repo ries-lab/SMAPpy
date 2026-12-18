@@ -926,7 +926,9 @@ derived numbers shown beside it as it is typed.  Three things the proposal lacke
 * **the polarisation**: `polariser` (angle), `waveplate` (retardance, angle), `eom` (axis; its state a
   device it follows), the SLM's modulated polarisation, a vortex `plate` -- the Jones chain the scanned
   model takes as its polarisation and retarder;
-* **branches that share elements**: the PhaseFLUX's vortex-plate branch shares the SLM branch's relays; a
+* **branches that share elements**: the PhaseFLUX's vortex-plate branch (the bypass: from after the spatial
+  filter, through its own iris, a horizontal polariser and the plate, to after the SLM's PBS) shares the
+  source, the spatial filter and the SLM branch's relays; a
   branch names the elements it shares, and which branch a scan used is a device's state (the bypass mirror,
   the SLM's label).
 

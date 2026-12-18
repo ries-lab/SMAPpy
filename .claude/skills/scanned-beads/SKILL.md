@@ -22,8 +22,9 @@ pattern parameter is a field: empty, learnt; typed, held (`ScanOptions.fixed`). 
 SLM label (a half-moon's rotation starts at 0° for `1Dx`, 90° for `1Dy`; its centre is the offset across the
 step line, which replaced `--hold m_centre:0=0`).  *Beam from* (the window's *Hold this beam in the others*)
 holds a Gaussian scan's NA, iris, fill and aberrations in the pattern scans' fits.  A vortex half-wave retarder
-(Thorlabs WPV10L, m = 1; WPV10, m = 2; on the PhaseFLUX a beam path of its own with its own iris, the plate
-removable for that path's Gaussian scan, *SLM pattern* none) is the form's *vortex retarder* part (`ScanOptions.retarder`,
+(Thorlabs WPV10L, m = 1; WPV10, m = 2; on the PhaseFLUX an AWPV10L-550, m = 1, in a rotation mount in the SLM's
+bypass after a horizontal polariser -- *setup* linear in, the light's angle known -- the plate removable for the
+bypass's Gaussian scan, *SLM pattern* none) is the form's *vortex retarder* part (`ScanOptions.retarder`,
 not in the scripts): its rotation, retardance and centre learnt, and the result says how much of the light is
 azimuthal -- circular light through an m = 1 plate is half radial, its zero filled by E_z.  Its *setup* is
 *linear in* (nothing after the plate) or *circular in, HWP after* (`ScanOptions.retarder_hwp`): the HWP makes the
@@ -64,11 +65,13 @@ spatial filter (the mode cleaner) f75, 30 µm pinhole, f150 (×2; ~80 % passed a
 ~38 µm spot and flattens the beam over the iris) - motorised iris Ø ~1.1-1.2 mm
 (approximate; the motor's reading, not yet in the files) **65 mm before the SLM (measured; 45 mm was an estimate)**
 in the collimated beam - SLM (Kopin LCoS) - f250 - f500 - quarter-wave plate - EOM 2 (45°) - dichroic (in the collimated beam) - scanner (an xy piezo scanner, not galvos, in
-the scan lens's focus, aligned conjugate to the back focal plane so the scan does not vignette) - scan lens f100 - tube lens f200 - objective (Olympus, f1.8, NA 1.45 oil).  A mirror can bypass the SLM
-(a Gaussian beam) through a manual iris of its own, its diameter only estimated (so its NA, ~0.95, is not the
-SLM branch's); **its position is in no file** -- the SLM's label stays at the last pattern -- so take it from
-the file name ("Bypass", "gauss") or ask.  The vortex-plate path: the same laser side without the spatial filter,
-its own manual iris ~20 mm before the plate, then the SLM path's f250 and f500 (shared).
+the scan lens's focus, aligned conjugate to the back focal plane so the scan does not vignette) - scan lens f100 - tube lens f200 - objective (Olympus, f1.8, NA 1.45 oil).  After the SLM a PBS passes horizontal
+light (the SLM's branch only).  The bypass -- the vortex-plate branch -- leaves the path after the spatial filter
+through a mirror: a manual iris (~20 mm before the plate; its diameter only estimated, so the bypass Gaussian's
+NA, ~0.95, is not the SLM branch's), a horizontal polariser, the vortex plate (Thorlabs AWPV10L-550, m = 1, in a
+rotation mount, in a plane conjugate to the back focal plane, as the SLM is; taken out for a Gaussian scan), and it joins the SLM's path after the PBS, before the f250 (the
+f250 and f500 shared).  **The mirror's position is in no file** -- the SLM's label stays at the last pattern --
+so take it from the file name ("Bypass", "gauss") or ask.
 
 Detection: objective - tube lens - scan lens - scanner, dichroic - f75 - pinhole (a wheel of sizes, in the f75's
 focus) - f100 - f30 - APD Ø 180 µm.
