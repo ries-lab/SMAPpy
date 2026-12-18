@@ -1,6 +1,6 @@
 ---
 name: scanned-beads
-description: Analyse bead z stacks from a scanning (confocal) microscope -- the PhaseFLUX confocal above all -- with uipsf's scanned-beam model, write one PDF report per scan and compare scans. Gives the instrument's constants, the file format, the commands per pattern (Gaussian, top-hat, half-moon), the pitfalls and how to read the results. Use when asked to fit, analyse, characterise or align from a bead scan, a confocal z stack, a PhaseFLUX file, a top-hat or half-moon pattern, or to make or update the scanned-PSF reports.  Also the way into the PhaseFLUX setup itself (its record is docs/phaseflux.md: the beam path, the SLM (Kopin M249 FLCoS) and its polarisation rotation, the vortex plate, the EOMs and wave plates, the alignment protocol) -- so use it too when asked to discuss, explain or change the setup, or to interpret a result in terms of it.
+description: Analyse bead z stacks from a scanning (confocal) microscope -- the PhaseFLUX confocal above all -- with uipsf's scanned-beam model, write one PDF report per scan and compare scans. Gives the instrument's constants, the file format, the commands per pattern (Gaussian, top-hat, half-moon), the pitfalls and how to read the results. Use when asked to fit, analyse, characterise or align from a bead scan, a confocal z stack, a PhaseFLUX file, a top-hat or half-moon pattern, or to make or update the scanned-PSF reports.  Also the way into the PhaseFLUX setup itself (its record is docs/phaseflux.md: the beam path, the SLM (Kopin M249 FLCoS) and its polarisation rotation, the vortex plate, the EOMs and wave plates, the alignment protocol) -- so use it too when asked to discuss, explain or change the setup, to draw or show its beam path, or to interpret a result in terms of it.
 ---
 
 # Bead z stacks on a scanning microscope
@@ -80,6 +80,13 @@ What a fit needs from it, in short:
   before fitting a vortex scan.  What the files do record (`Confocal-StepX/Y` in volts, `z_pos`,
   `KopinSLM-Label`: `1Dx` half-moon, `1Dz29px` top-hat, `Black`; `Confocal-PhotonRate`) is in
   `docs/phaseflux.md` §1.  `PixelSizeUm` is 0; ignore `Confocal-Simulation`.
+
+**Drawing the beam path.**  The drawing is `phaseflux_beam_path.svg` beside this file: the optics as they sit
+on the table, not a flowchart of boxes -- lenses as teal ellipses, polarisation optics purple, irises and pinholes
+as split bars, mirrors and the dichroic as diagonals, cubes with a diagonal for (N)PBS; excitation red, emission
+amber, the vortex branch dashed; written for the chat's SVG widget (its classes `c-*`, `ts`, `box`).  To show it,
+read the file and pass it to the widget unchanged.  When the setup changes, change `docs/phaseflux.md` §1 first,
+then the drawing to match, element for element, and keep its labels clear of every line.
 
 Data: `~/Library/Mobile Documents/com~apple~CloudDocs/Vienna/Data/Phaseflux/` (iCloud; the older scans in
 `PSF/`).  Never copy data into the repository.

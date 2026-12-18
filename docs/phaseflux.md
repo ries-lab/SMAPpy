@@ -30,6 +30,8 @@ Sources outside the repository:
 
 ## 1. The beam path
 
+A drawing of it, kept to this section: `.claude/skills/scanned-beads/phaseflux_beam_path.svg`.
+
 The excitation at 640 nm, in order.  Two branches, split after the spatial filter by a flip mirror and joined
 before the f250: the **SLM branch** and the **vortex branch** (also called the bypass: with the plate taken out it
 gives the plain Gaussian).

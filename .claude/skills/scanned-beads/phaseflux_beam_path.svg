@@ -1,0 +1,83 @@
+<svg width="100%" viewBox="0 0 680 540" role="img"><title>PhaseFLUX confocal beam path</title><desc>Excitation from the laser engine through the fibre, collimator, Glan-Taylor polariser, EOM 1, the balancing half-wave plate and the spatial filter to a flip mirror; then either the motorised iris, the SLM and a PBS passing H, or the vortex branch with a PBS passing H, a manual iris and the WPV10L-633 in a rotation mount; both continue through f250, f500, EOM 2, the compensating half-wave and quarter-wave plates, the NPBS (10 % to a low-NA camera), the dichroic, the xy piezo scanner, scan and tube lens to the objective; the emission is reflected by the dichroic to the f75, the pinhole wheel, f100, f30 and the APD.</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+<path d="M515 170 V50 H665 V240 H639" stroke="#E24B4A" stroke-width="1" stroke-dasharray="4 3" fill="none" marker-end="url(#arrow)"/>
+<text class="ts" x="505" y="54" text-anchor="end">flip mirror: vortex branch</text>
+<rect class="c-purple" x="533" y="38" width="24" height="24" rx="2" stroke-width="0.5"/>
+<path d="M533 62 L557 38" stroke="var(--p)" stroke-width="1" fill="none"/>
+<path d="M595 32 V45 M595 55 V68" stroke="var(--p)" stroke-width="2" fill="none"/>
+<circle cx="636" cy="50" r="17" fill="none" stroke="var(--t)" stroke-width="0.75"/>
+<rect class="c-purple" x="631" y="36" width="10" height="28" rx="1" stroke-width="0.5"/>
+<text class="ts" x="660" y="20" text-anchor="end">WPV10L-633 (m = 1), rotation mount</text>
+<text class="ts" x="545" y="85" text-anchor="middle">PBS (H)</text>
+<text class="ts" x="597" y="85" text-anchor="middle">iris</text><text class="ts" x="597" y="100" text-anchor="middle">manual</text>
+<path d="M70 170 H628" stroke="#E24B4A" stroke-width="1.5" fill="none"/>
+<path d="M635 186 V290 H60" stroke="#E24B4A" stroke-width="1.5" fill="none"/>
+<path d="M70 296 H294" stroke="#BA7517" stroke-width="1.5" fill="none"/>
+<path d="M300 302 V420 H612" stroke="#BA7517" stroke-width="1.5" fill="none" marker-end="url(#arrow)"/>
+<path d="M345 278 V256" stroke="#E24B4A" stroke-width="1" stroke-dasharray="4 3" fill="none" marker-end="url(#arrow)"/>
+<path d="M504 181 L526 159" stroke="var(--p)" stroke-width="2" fill="none"/>
+<rect class="c-purple" x="628" y="197" width="14" height="14" rx="1" stroke-width="0.5"/>
+<path d="M628 211 L642 197" stroke="var(--p)" stroke-width="1" fill="none"/>
+<rect class="c-gray" x="26" y="156" width="44" height="28" rx="4" stroke-width="0.5"/>
+<circle cx="120" cy="170" r="10" fill="none" stroke="var(--t)" stroke-width="1"/>
+<circle cx="120" cy="170" r="6" fill="none" stroke="var(--t)" stroke-width="1"/>
+<ellipse class="c-teal" cx="180" cy="170" rx="4" ry="16" stroke-width="0.5"/>
+<rect class="c-purple" x="238" y="156" width="14" height="28" rx="2" stroke-width="0.5"/>
+<rect class="c-purple" x="293" y="158" width="24" height="24" rx="3" stroke-width="0.5"/>
+<rect class="c-purple" x="355" y="154" width="6" height="32" rx="1" stroke-width="0.5"/>
+<ellipse class="c-teal" cx="410" cy="170" rx="4" ry="16" stroke-width="0.5"/>
+<path d="M440 152 V166 M440 174 V188" stroke="var(--p)" stroke-width="2" fill="none"/>
+<ellipse class="c-teal" cx="475" cy="170" rx="4" ry="16" stroke-width="0.5"/>
+<path d="M565 150 V165 M565 175 V190" stroke="var(--p)" stroke-width="2" fill="none"/>
+<rect class="c-gray" x="628" y="154" width="12" height="32" rx="2" stroke-width="0.5"/>
+<text class="ts" x="48" y="205" text-anchor="middle">laser engine</text><text class="ts" x="48" y="220" text-anchor="middle">iChrome</text>
+<text class="ts" x="120" y="205" text-anchor="middle">PM fibre</text><text class="ts" x="120" y="220" text-anchor="middle">S405-XP+</text>
+<text class="ts" x="180" y="205" text-anchor="middle">collimator</text><text class="ts" x="180" y="220" text-anchor="middle">f15</text>
+<text class="ts" x="245" y="205" text-anchor="middle">GT pol.</text><text class="ts" x="245" y="220" text-anchor="middle">45°</text>
+<text class="ts" x="305" y="205" text-anchor="middle">EOM 1</text><text class="ts" x="305" y="220" text-anchor="middle">0°</text>
+<text class="ts" x="358" y="205" text-anchor="middle">λ/2</text><text class="ts" x="358" y="220" text-anchor="middle">balance</text>
+<text class="ts" x="442" y="205" text-anchor="middle">spatial filter</text><text class="ts" x="442" y="220" text-anchor="middle">f75 · 30 µm · f150</text>
+<text class="ts" x="565" y="205" text-anchor="middle">iris Ø ~1.1 mm</text><text class="ts" x="565" y="220" text-anchor="middle">65 mm to SLM</text>
+<text class="ts" x="622" y="250" text-anchor="end">SLM (FLCoS)</text><text class="ts" x="622" y="264" text-anchor="end">then PBS (H)</text>
+<ellipse class="c-teal" cx="575" cy="290" rx="4" ry="16" stroke-width="0.5"/>
+<ellipse class="c-teal" cx="510" cy="290" rx="4" ry="16" stroke-width="0.5"/>
+<rect class="c-purple" x="448" y="278" width="24" height="24" rx="3" stroke-width="0.5"/>
+<rect class="c-purple" x="417" y="274" width="6" height="32" rx="1" stroke-width="0.5"/>
+<rect class="c-purple" x="382" y="274" width="6" height="32" rx="1" stroke-width="0.5"/>
+<rect class="c-gray" x="333" y="278" width="24" height="24" rx="2" stroke-width="0.5"/>
+<path d="M333 302 L357 278" stroke="var(--p)" stroke-width="1" fill="none"/>
+<rect class="c-gray" x="333" y="238" width="24" height="16" rx="2" stroke-width="0.5"/>
+<path d="M286 276 L314 304" stroke="var(--p)" stroke-width="2" fill="none"/>
+<rect class="c-gray" x="233" y="276" width="24" height="28" rx="3" stroke-width="0.5"/>
+<path d="M237 290 H253 M245 282 V298" stroke="var(--p)" stroke-width="1" fill="none"/>
+<ellipse class="c-teal" cx="185" cy="290" rx="4" ry="16" stroke-width="0.5"/>
+<ellipse class="c-teal" cx="125" cy="290" rx="4" ry="16" stroke-width="0.5"/>
+<path class="c-teal" d="M50 272 L66 276 L66 304 L50 308 Z" stroke-width="0.5"/>
+<rect class="c-teal" x="40" y="272" width="10" height="36" rx="2" stroke-width="0.5"/>
+<text class="ts" x="365" y="250">camera, low NA</text>
+<text class="ts" x="420" y="266" text-anchor="middle">λ/2 θ</text>
+<text class="ts" x="575" y="325" text-anchor="middle">f250</text>
+<text class="ts" x="510" y="325" text-anchor="middle">f500</text>
+<text class="ts" x="460" y="325" text-anchor="middle">EOM 2</text><text class="ts" x="460" y="340" text-anchor="middle">45°</text>
+<text class="ts" x="385" y="325" text-anchor="middle">λ/4</text><text class="ts" x="385" y="340" text-anchor="middle">45°</text>
+<text class="ts" x="345" y="325" text-anchor="middle">NPBS</text><text class="ts" x="345" y="340" text-anchor="middle">90:10</text>
+<text class="ts" x="300" y="266" text-anchor="middle">dichroic</text>
+<text class="ts" x="245" y="325" text-anchor="middle">xy piezo</text><text class="ts" x="245" y="340" text-anchor="middle">scanner</text>
+<text class="ts" x="185" y="325" text-anchor="middle">scan lens</text><text class="ts" x="185" y="340" text-anchor="middle">f100</text>
+<text class="ts" x="125" y="325" text-anchor="middle">tube lens</text><text class="ts" x="125" y="340" text-anchor="middle">f200</text>
+<text class="ts" x="50" y="325" text-anchor="middle">objective</text><text class="ts" x="50" y="340" text-anchor="middle">NA 1.45</text>
+<ellipse class="c-teal" cx="385" cy="420" rx="4" ry="16" stroke-width="0.5"/>
+<path d="M445 402 V416 M445 424 V438" stroke="var(--p)" stroke-width="2" fill="none"/>
+<ellipse class="c-teal" cx="505" cy="420" rx="4" ry="16" stroke-width="0.5"/>
+<ellipse class="c-teal" cx="565" cy="420" rx="4" ry="16" stroke-width="0.5"/>
+<rect class="c-gray" x="614" y="406" width="24" height="28" rx="3" stroke-width="0.5"/>
+<text class="ts" x="385" y="455" text-anchor="middle">f75</text>
+<text class="ts" x="445" y="455" text-anchor="middle">pinhole</text><text class="ts" x="445" y="470" text-anchor="middle">wheel</text>
+<text class="ts" x="505" y="455" text-anchor="middle">f100</text>
+<text class="ts" x="565" y="455" text-anchor="middle">f30</text>
+<text class="ts" x="626" y="455" text-anchor="middle">APD</text><text class="ts" x="626" y="470" text-anchor="middle">Ø180 µm</text>
+<line x1="40" y1="510" x2="70" y2="510" stroke="#E24B4A" stroke-width="1.5"/><text class="ts" x="78" y="514">excitation</text>
+<line x1="160" y1="510" x2="190" y2="510" stroke="#BA7517" stroke-width="1.5"/><text class="ts" x="198" y="514">emission</text>
+<ellipse class="c-teal" cx="285" cy="510" rx="3" ry="9" stroke-width="0.5"/><text class="ts" x="296" y="514">lens</text>
+<rect class="c-purple" x="340" y="502" width="12" height="16" rx="2" stroke-width="0.5"/><text class="ts" x="360" y="514">polarisation optics</text>
+</svg>
