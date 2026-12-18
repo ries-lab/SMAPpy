@@ -1,5 +1,5 @@
 ---
-version: "2"
+version: "3"
 covers: [uipsf.workflows.scan_beads.fit_scan, uipsf.workflows.scan_beads.fit_best, uipsf.workflows.scan_beads.build, uipsf.workflows.scan_beads.tilt, uipsf.workflows.scan_beads.lit_disc, uipsf.workflows.scan_beads.correlations, uipsf.workflows.scan_beads.simulate_scan, uipsf.model.iris.FresnelIris, uipsf.model.iris.IrisPupil, uipsf.diagnostics.scan_figures.draw_alignment, smappy.calibrate.scanned.read_scan, smappy.calibrate.scanned.pattern_of, smappy.plugins.scanned_beam.scan_options, smappy.plugins.scanned_beam.key_numbers, smappy.plugins.scanned_beam.judge, smappy.plugins.scanned_beam.fit_one, smappy.plugins.scanned_beam.save_result, smappy.plugins.scanned_beam.write_report, smappy.plugins.scanned_beam.changed_settings, smappy.plugins.scanned_beam.log_fit, smappy.plugins.scanned_beam.export_model, uipsf.export.scanned_model.save_scanned_model, smappy.plugins.scanned_beam.log_numbers, uipsf.workflows.scan_beads.beam_of, uipsf.workflows.scan_beads.fixed_coordinates, uipsf.workflows.scan_beads.pattern_offset, smappy.calibrate.scanned.pattern_rotation, uipsf.model.excitation.ExcitationBeam.retarded, uipsf.model.excitation.ExcitationBeam.azimuthal_share, uipsf.model.excitation.ExcitationBeam.zero_fill, uipsf.workflows.scan_beads.retarder_row, uipsf.workflows.scan_beads.canonical_ellipse, uipsf.workflows.scan_beads.handedness_starts]
 ---
 
@@ -165,8 +165,11 @@ donut lopsided.  The polarisation is not taken over, for the reason above.
 
 **4. The fit.**  Every parameter is learnt at once by maximum likelihood with
 Poisson noise ([MLE](plugin:Panels/Glossary)), by L-BFGS: two rounds of
-*iterations* each.  The bead's brightness is free in every plane (*photons*:
-free per plane), which takes bleaching and a laser that drifts.  *starts* runs
+*iterations* each.  The bead's brightness over the planes is, by *photons*,
+a bleaching curve (the default): its photons at the middle plane times
+$\exp(b_1 t + b_2 t^2)$, with $t$ from −1 at the first plane to +1 at the
+last; or constant; or free in every slice, which also takes a laser that
+drifts, whatever its course.  *starts* runs
 the fit from several starting points and keeps the best.  With *errors from
 the Hessian* on, the curvature of the likelihood at its best gives each
 parameter's standard deviation and the correlations between them.
@@ -181,7 +184,8 @@ parameter's standard deviation and the correlations between them.
   on axis removes the tilt, an off-axis beam is the cause, not coma.
 * **The aberrations over the lit disc**: the learnt phase refitted with
   Zernike modes on the part of the pupil the iris lights, tilt and defocus
-  removed, as RMS waves and a [Strehl ratio](plugin:Panels/Glossary).
+  removed, as an RMS and a [Strehl ratio](plugin:Panels/Glossary), in
+  *aberration units*: nm of wavefront by default.
 
 ```figure The focus's centre of light against z for the same scan: the off-axis iris tilts it by about 70 nm per µm in y.  The model with the beam put on the objective's axis (dashed) does not tilt.  The bars below are the fit's ½ deviance per scan position in each plane: about 0.5-1, Poisson noise, throughout.
 fig.set_size_inches(10, 5)
@@ -427,6 +431,24 @@ in one file.  Each line is written whole at the end of a fit, so two
 people fitting at once do not mix their lines.  When the folder cannot be
 reached, the fit is kept and a warning says it was not logged.
 
+### fit.photons
+A bleaching curve takes the decay of a bead over a stack with three numbers
+and keeps what the change of brightness with z says about the beam; free per
+slice gives that away for a count per plane.  Use *per slice* when the laser
+jumps between planes (the planes' brightness in the *planes* figure on
+*global contrast* steps up and down), *constant* for a short stack with no
+bleaching.  The fit needs its full *iterations* with a curve: cut to a few
+dozen, it stops before its optimum and the errors are lost.
+
+### units
+nm of wavefront at the excitation wavelength reads the same at any
+wavelength, which waves and radians do not; 50 nm RMS is about 0.08 waves
+at 640 nm.  It changes only what is shown -- the text, the *pupil* figure
+and the report -- never the fit, the saved result or the log, whose
+aberrations stay in waves.  Phase steps, the half-moon's other half and a
+vortex retarder's retardance are always in π (a half-wave retarder is
+1 π).
+
 ### fit.background
 Look at the planes of a first fit: horizontal stripes or a background that
 changes between planes want one per scan line.  Without it such a scan fails
@@ -476,7 +498,10 @@ refractive indices, and the intensity around the focus on a 3-D grid.
 * **top-hat radius and phase step**: the radius in objective pupil radii and
   as a share of the lit radius (the design's 0.71), the step in π (a step
   above 1 moves the zero along z rather than filling it).
-* **vortex retarder**: its rotation and retardance, its centre against the
+* **phase of the half without the step** (a half-moon): in π; it moves the
+  zero sideways.
+* **vortex retarder**: its rotation and retardance (in π: 1 π a half-wave
+  plate; the form's *retardance* is in waves), its centre against the
   objective's axis in µm at the back aperture, the light going into it as
   an ellipse (χ = 0 linear, ±45° circular), the zero in the focal plane over
   the peak of the fitted beam (0 dark), and, without an HWP after the plate,
@@ -496,8 +521,12 @@ refractive indices, and the intensity around the focus on a 3-D grid.
 The figures: *planes* (data, model and residual, every few planes),
 *sections* (xz and yz through the bead), *tilt* (as above, with the deviance
 per plane), *pupil* (the excitation pupil's magnitude -- the iris, the fill
-and γ, without the SLM pattern -- and its phase with the pattern, the
-aberration over the lit disc and its Zernikes), *alignment* (as above).
+and γ, without the SLM pattern -- and its phase with the pattern, in π, the
+aberration over the lit disc and its Zernikes, in *aberration units*),
+*alignment* (as above).  On *planes* and *sections* the tick *global
+contrast* switches between each plane's own scale, data and model together,
+which shows every plane's shape, and one scale for all, the brightest
+plane's, which shows how the light falls off away from focus.
 The pattern is left out of the magnitude because a pupil pixel its sharp
 step crosses holds the step's mean over the pixel, near 0 where the step
 halves it: that is what keeps the donut's zero as dark on the fit's grid as

@@ -136,15 +136,18 @@ def model_vs_data(result, bins: int = 6) -> ModelVsData:
     return ModelVsData(edges, np.array(D), np.array(M), np.array(n))
 
 
-def draw_model_vs_data(figure, views: ModelVsData) -> str:
-    """Data, model and difference per height bin, a row each, one scale per row."""
+def draw_model_vs_data(figure, views: ModelVsData, same_contrast: bool = False) -> str:
+    """Data, model and difference per height bin, a row each, one scale per row -- or, with ``same_contrast``
+    (*global contrast*), one scale for all rows, so that the bins' brightness compares."""
     B = len(views.count)
     axes = figure.subplots(B, 3, squeeze=False)
+    whole = max(float(np.max(views.data)), float(np.max(views.model))) if B else 1.0
+    whole_r = max(float(np.abs(np.asarray(views.data) - np.asarray(views.model)).max()), 1e-9) if B else 1.0
     for b in range(B):
         d, m = views.data[b], views.model[b]
-        top = max(float(d.max()), float(m.max()))
+        top = whole if same_contrast else max(float(d.max()), float(m.max()))
         r = d - m
-        lim = max(float(np.abs(r).max()), 1e-9)
+        lim = whole_r if same_contrast else max(float(np.abs(r).max()), 1e-9)
         for a, (img, kw) in enumerate(((d, dict(vmin=0, vmax=top, cmap="gray")), (m, dict(vmin=0, vmax=top, cmap="gray")),
                                        (r, dict(vmin=-lim, vmax=lim, cmap="RdBu_r")))):
             ax = axes[b, a]

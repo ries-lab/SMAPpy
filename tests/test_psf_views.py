@@ -59,6 +59,46 @@ def test_model_vs_data_is_a_column_per_plane_and_rows_of_data_model_and_residual
     assert "average" in draw_model_vs_data(Figure(), views, 1, "XY", average=True)
 
 
+def test_global_contrast_puts_every_plane_of_data_and_model_on_the_brightest_planes_scale():
+    from test_bead_calibration import synthetic_collection
+    views = average_views(build_calibration(synthetic_collection()))
+    picked = planes(views.z_nm)
+    figure = Figure(constrained_layout=True)
+    draw_model_vs_data(figure, views, None, "XY", same_contrast=True)
+    grid = np.array(figure.axes).reshape(3, len(picked))
+    top = max(np.nanmax(views.data[0][k]) for k in picked)
+    limit = max(np.nanmax(np.abs(views.data[0][k] - views.model[0][k])) for k in picked)
+    for j in range(len(picked)):
+        assert grid[0, j].images[0].get_clim() == grid[1, j].images[0].get_clim() == (0, top)
+        assert grid[2, j].images[0].get_clim() == (-limit, limit)
+    # the residual's number stays in % of its own plane's data peak
+    k = picked[0]
+    own = 100 * np.nanmax(np.abs(views.data[0][k] - views.model[0][k])) / np.nanmax(views.data[0][k])
+    assert grid[2, 0].get_xlabel() == f"±{own:.2g} %"
+    # a side section: data and model on one scale, so the dimmer model reads dimmer than its data
+    dim = __import__("dataclasses").replace(views, model=[0.5 * views.model[0]])
+    on, off = Figure(), Figure()
+    draw_model_vs_data(on, dim, None, "XZ", same_contrast=True)
+    draw_model_vs_data(off, dim, None, "XZ")
+    width = views.data[0].shape[2]
+    for figure, darker in ((on, True), (off, False)):
+        cell = figure.axes[0].images[0].get_array()
+        data_part, model_part = cell[:, :width, :3], cell[:, width + 1:2 * width + 1, :3]
+        assert (model_part.max() < 0.9 * data_part.max()) == darker
+
+
+def test_in_situ_model_vs_data_puts_every_bin_on_one_scale_with_global_contrast():
+    from smappy.calibrate.insitu_views import ModelVsData
+    from smappy.calibrate.insitu_views import draw_model_vs_data as draw_bins
+    data = np.stack([np.full((5, 5), 10.0), np.full((5, 5), 40.0)])
+    views = ModelVsData(np.array([-200.0, 0.0, 200.0]), data, 0.9 * data, np.array([3, 4]))
+    for same, tops in ((False, [10.0, 40.0]), (True, [40.0, 40.0])):
+        figure = Figure()
+        draw_bins(figure, views, same_contrast=same)
+        axes = np.array(figure.axes).reshape(2, 3)
+        assert [axes[b, 0].images[0].get_clim()[1] for b in range(2)] == pytest.approx(tops)
+
+
 def test_model_vs_data_puts_the_second_channel_beside_the_first():
     from dataclasses import replace
 

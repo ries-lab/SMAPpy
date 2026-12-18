@@ -317,7 +317,7 @@ def aberration_map_page(source, channel: int = 0, title: str = "Aberration map")
 
 def _model_page(run: Run) -> Page:
     """*Model vs data*: `model_views.draw_model_vs_data` of the run's views, a selected bead alone."""
-    from .model_views import draw_model_vs_data
+    from .model_views import GLOBAL_CONTRAST, draw_model_vs_data
 
     def draw(figure, selected, excluded, chosen):
         views = run.extra.get("views")
@@ -325,10 +325,11 @@ def _model_page(run: Run) -> Page:
             _not_yet(figure, "the model against the data is drawn after calibrating")
             return None
         bead = selected[0] if selected else None
-        return draw_model_vs_data(figure, views, bead, chosen["section"], average=chosen["average"])
+        return draw_model_vs_data(figure, views, bead, chosen["section"], average=chosen["average"],
+                                  same_contrast=chosen[GLOBAL_CONTRAST])
     # average: the learnt average whatever the table's selection, so that a bead can be picked by its row
     # and compared with the average without losing the selection
-    return Page("Model vs data", draw, controls={"section": SECTIONS, "average": False})
+    return Page("Model vs data", draw, controls={"section": SECTIONS, "average": False, GLOBAL_CONTRAST: False})
 
 
 def _crlb_page(run: Run, calibration_of) -> Page:
@@ -798,6 +799,7 @@ class InSitu:
         from uipsf.diagnostics.figures import zernike_table
 
         from .insitu_views import draw_model_vs_data, draw_rounds, draw_z_bins
+        from .model_views import GLOBAL_CONTRAST
         result = run.result
         cal = result.cal
         pages = [Page("z bins", lambda f, s, e: draw_z_bins(f, result.rois, result.run), follows_selection=False),
@@ -808,13 +810,13 @@ class InSitu:
         from .insitu_run import calibration_of
         pages.append(_crlb_page(run, calibration_of))
 
-        def versus(figure, selected, excluded):
+        def versus(figure, selected, excluded, chosen):
             views = run.extra.get("views")
             if views is None:
                 _not_yet(figure, "the model against the data is drawn after calibrating")
                 return None
-            return draw_model_vs_data(figure, views)
-        pages.append(Page("Model vs data", versus, follows_selection=False))
+            return draw_model_vs_data(figure, views, same_contrast=chosen[GLOBAL_CONTRAST])
+        pages.append(Page("Model vs data", versus, follows_selection=False, controls={GLOBAL_CONTRAST: False}))
         return pages
 
     def rows(self, run: Run, marks: dict) -> list:
@@ -1010,7 +1012,8 @@ def pages_of(cal, numbers: dict, excluded=(), mirror_steps: int = 1, fitted: boo
         used = list(sections["used"])
         chosen_beads = [b for b in selected if b in used]
         bead = chosen_beads[0] if chosen_beads else (brightest(used) if brightest else used[0])
-        return draw_fit(figure, sections, bead, int(chosen["mirror step"]) - 1)
+        return draw_fit(figure, sections, bead, int(chosen["mirror step"]) - 1,
+                        same_contrast=chosen[GLOBAL_CONTRAST])
 
     def curves(figure, selected, excluded_now):
         m = numbers["modulation"]()
@@ -1024,8 +1027,10 @@ def pages_of(cal, numbers: dict, excluded=(), mirror_steps: int = 1, fitted: boo
              Page("Parameters", None, follows_selection=False,
                   table=lambda: (("parameter", "value"), [tuple(r) for r in numbers["parameters"]()]))]
     if fitted:
+        from .model_views import GLOBAL_CONTRAST
         pages.insert(1, Page("Model vs data", model_vs_data,
-                             controls={"mirror step": tuple(str(m + 1) for m in range(mirror_steps))}))
+                             controls={"mirror step": tuple(str(m + 1) for m in range(mirror_steps)),
+                                       GLOBAL_CONTRAST: False}))
         from uipsf.diagnostics.figures import unit_choices
         pages.append(Page("Pupils", lambda f, s, e, chosen: draw_pupil_values(f, numbers["pupils"](),
                                                                               chosen["units"]),
@@ -1436,6 +1441,7 @@ class MoleculeStack:
 
         from .insitu_views import draw_model_vs_data
         from .molecule_views import draw_foci, draw_selection, draw_z_check
+        from .model_views import GLOBAL_CONTRAST
         result = run.result
         cal = result.cal
         pages = [Page("Selection", lambda f, s, e: draw_selection(f, result.rois, result), follows_selection=False),
@@ -1447,13 +1453,13 @@ class MoleculeStack:
         from .molecule_stack_run import calibration_of
         pages.append(_crlb_page(run, calibration_of))
 
-        def versus(figure, selected, excluded):
+        def versus(figure, selected, excluded, chosen):
             views = run.extra.get("views")
             if views is None:
                 _not_yet(figure, "the model against the data is drawn after calibrating")
                 return None
-            return draw_model_vs_data(figure, views)
-        pages.append(Page("Model vs data", versus, follows_selection=False))
+            return draw_model_vs_data(figure, views, same_contrast=chosen[GLOBAL_CONTRAST])
+        pages.append(Page("Model vs data", versus, follows_selection=False, controls={GLOBAL_CONTRAST: False}))
         return pages
 
     def _state(self, run: Run) -> list:

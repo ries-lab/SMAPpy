@@ -44,6 +44,8 @@ PLANE_STEP_NM = (100.0, 150.0)
 MAX_PLANES = 9
 
 SECTIONS = ("XY", "XZ", "YZ")
+#: the tick between each image's own contrast and one for all, on every page of data against model
+GLOBAL_CONTRAST = "global contrast"
 #: the background where a plane is blank: a bead's slices do not reach it
 BLANK = (0.85, 0.85, 0.85, 1.0)
 
@@ -236,12 +238,18 @@ def _section(volume, section):
     return {"XZ": volume[:, yc, :], "YZ": volume[:, :, xc]}[section]
 
 
-def _rgba(image, residual: bool):
-    """``image`` coloured on its own scale: 0 to its peak (inferno), or symmetric about 0 (RdBu) for a
-    residual; NaN grey.  Each image on its own scale so that its shape shows whatever its brightness."""
+def _peak(image) -> float:
+    image = np.asarray(image, float)
+    return float(np.nanmax(np.abs(image))) if np.isfinite(image).any() else 0.0
+
+
+def _rgba(image, residual: bool, peak: Optional[float] = None):
+    """``image`` coloured on its own scale, or on ``peak``'s: 0 to the peak (inferno), or symmetric about 0
+    (RdBu) for a residual; NaN grey.  Each image on its own scale so that its shape shows whatever its
+    brightness; one ``peak`` for several so that their brightness compares."""
     from matplotlib import colormaps
     image = np.asarray(image, float)
-    peak = float(np.nanmax(np.abs(image))) if np.isfinite(image).any() else 0.0
+    peak = _peak(image) if peak is None else peak
     peak = peak or 1.0
     if residual:
         out = colormaps["RdBu_r"]((image / peak + 1) / 2)
@@ -251,10 +259,11 @@ def _rgba(image, residual: bool):
     return out
 
 
-def _cell(images, kinds, gap: int = 1):
+def _cell(images, kinds, gap: int = 1, peaks: Optional[dict] = None):
     """One section as one picture: each channel its images side by side, ``gap`` white pixels apart, and
     the channels beside each other, four gaps apart, so that data and model are compared at a glance and
-    a tall, narrow section leaves no width unused."""
+    a tall, narrow section leaves no width unused.  ``peaks`` {kind: peak} puts every image of a kind on one
+    scale (`_rgba`), each on its own where None."""
     parts = []
     for channel in images:
         if parts:
@@ -262,7 +271,7 @@ def _cell(images, kinds, gap: int = 1):
         for i, (image, kind) in enumerate(zip(channel, kinds)):
             if i:
                 parts.append(np.ones((image.shape[0], gap, 4)))
-            parts.append(_rgba(image, kind == "residual"))
+            parts.append(_rgba(image, kind == "residual", (peaks or {}).get(kind)))
     return np.concatenate(parts, 1)
 
 
@@ -283,14 +292,17 @@ def residual_percent(data, model) -> float:
 
 
 def draw_model_vs_data(figure, views: ModelViews, bead=None, section: str = "XY", step_nm=None,
-                       average: bool = False) -> str:
+                       average: bool = False, same_contrast: bool = False) -> str:
     """XY planes ``step_nm`` apart (`planes`) as columns, and three rows almost touching: the data, the
     model and the residual (data − model), a set of three per channel, the channels side by side.  A plane's data and model share one contrast, the data's peak there, so a model
     too bright or too dim shows as well as one of the wrong shape; the residual is symmetric about 0 on its
     own scale, and under it how large it is, its largest |value| in % of the plane's data peak
     (`residual_percent`).  A side section (XZ, YZ) through the centre is one picture instead, data, model and
-    residual side by side, the channels beside each other (`_cell`).  ``bead`` shows that bead alone unless ``average``.  Returns a status
-    line."""
+    residual side by side, the channels beside each other (`_cell`).  ``bead`` shows that bead alone unless ``average``.
+    With ``same_contrast`` (*global contrast*) every plane and channel shares one: the data's peak over all of
+    them for data and model, the largest |residual| for the residuals, so that how the light falls off away
+    from focus shows -- and the residual's number is still in % of its own plane's data peak.  Returns a
+    status line."""
     if average:
         bead = None
     data, model = views.of(bead)
@@ -307,13 +319,18 @@ def draw_model_vs_data(figure, views: ModelViews, bead=None, section: str = "XY"
         # a side section stays one picture, data | model | residual side by side, each on its own contrast:
         # tall and narrow, its three read best next to each other
         ax = figure.subplots()
-        cell = _cell([[_section(v, section) for v in (d, m, d - m)] for d, m in zip(data, model)], kinds)
+        cuts = [[_section(v, section) for v in (d, m, d - m)] for d, m in zip(data, model)]
+        peaks = None
+        if same_contrast:                        # data and model on the data's peak, the residuals on theirs
+            top = max(_peak(c[0]) for c in cuts) or 1.0
+            peaks = {"data": top, "model": top, "residual": max(_peak(c[2]) for c in cuts) or 1.0}
+        cell = _cell(cuts, kinds, peaks=peaks)
         z = views.z_nm
         ax.imshow(cell, aspect="auto", extent=(0, cell.shape[1], z[-1], z[0]), interpolation="nearest")
         ax.set_xticks([])
         ax.set_ylabel("emitter z (nm)")
         legend = " | ".join(kinds) + (f", {views.titles[0]} left, {views.titles[1]} right" if len(data) > 1 else "") + \
-            ", each on its own contrast"
+            (", data and model on one contrast" if same_contrast else ", each on its own contrast")
         ax.set_title(f"{which}: {section} section through the centre\n{legend}", fontsize="small")
         return f"model vs data: {which}"
     picked = planes(views.z_nm, step_nm)
@@ -322,15 +339,20 @@ def draw_model_vs_data(figure, views: ModelViews, bead=None, section: str = "XY"
     # figure mostly white
     panels = [figure] if len(data) == 1 else list(figure.subfigures(1, len(data), wspace=0.03))
     inferno, diverging = _colormap("inferno"), _colormap("RdBu_r")
+    whole = whole_r = None
+    if same_contrast:
+        whole = max(_peak(cut(d)) for d in data for _, cut in columns) or 1.0
+        whole_r = max(_peak(np.asarray(cut(d), float) - np.asarray(cut(m), float))
+                      for d, m in zip(data, model) for _, cut in columns) or 1.0
     for c, (panel, d_volume, m_volume) in enumerate(zip(panels, data, model)):
         grid = panel.subplots(len(kinds), len(columns), squeeze=False)
         if len(data) > 1:
             panel.suptitle(views.titles[c], fontsize="small")
         for j, (title, cut) in enumerate(columns):
             d, m = np.asarray(cut(d_volume), float), np.asarray(cut(m_volume), float)
-            peak = float(np.nanmax(np.abs(d))) if np.isfinite(d).any() else 0.0
             r = d - m
-            limit = float(np.nanmax(np.abs(r))) if np.isfinite(r).any() else 0.0
+            peak = whole if same_contrast else _peak(d)
+            limit = whole_r if same_contrast else _peak(r)
             images = ((d, dict(cmap=inferno, vmin=0, vmax=peak or 1.0)),
                       (m, dict(cmap=inferno, vmin=0, vmax=peak or 1.0)),
                       (r, dict(cmap=diverging, vmin=-(limit or 1.0), vmax=limit or 1.0)))
@@ -348,6 +370,7 @@ def draw_model_vs_data(figure, views: ModelViews, bead=None, section: str = "XY"
                     ax.set_title(title, fontsize="small")
                 if i == 2:
                     ax.set_xlabel(f"±{residual_percent(d, m):.2g} %", fontsize="x-small", labelpad=1)
-    figure.suptitle(f"{which}: XY planes; data and model on one contrast per plane; residual: largest "
+    scale = "one contrast for all planes" if same_contrast else "one contrast per plane"
+    figure.suptitle(f"{which}: XY planes; data and model on {scale}; residual: largest "
                     "|data − model|, % of the plane's data peak", fontsize="small")
     return f"model vs data: {which}"

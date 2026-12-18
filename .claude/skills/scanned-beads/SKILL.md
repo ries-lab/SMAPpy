@@ -100,7 +100,8 @@ frames' JSON in their first rows.  The warning itself is harmless when the plane
 The model: uipsf's `ScannedBeamPSF` -- a vectorial beam focused through `MinimalPupil` (Zernike phase, Noll
 5-11, shared by excitation and detection), an iris setting the excitation NA (learnt), the iris's **Fresnel
 shadow** from its distance before the SLM, a Gaussian fill, an elliptical polarisation, the SLM pattern, a
-50 nm bead, the APD as an effective disc, a free photon count per plane, Poisson likelihood, L-BFGS.
+50 nm bead, the APD as an effective disc, a free photon count per plane (the script's; the plugin's *photons* is
+a bleaching curve by default, or constant, or per slice), Poisson likelihood, L-BFGS.
 
 Always (every pattern):
 
@@ -145,7 +146,8 @@ Read the result line (`fits.jsonl`, the last line for the file):
   the model's small misses); **tens means the fit failed** -- look at the planes.
 - `xyz` -- the bead within the scanned field and |z| well under the stack's range.  A bead at the edge or at
   z of microns is a failed start or an unmodelled background.
-- `photons` per plane -- smooth, rising to the focus; jumps of orders of magnitude mean failure.
+- `photons` per plane -- smooth, rising to the focus; jumps of orders of magnitude mean failure.  With a bleaching
+  curve one count (at the middle plane) and `bleaching`'s two coefficients; constant, one count.
 - `na` -- Gaussian ~0.95, top-hats ~1.20-1.21 (the iris; 1.22 expected), half-moon 1.10 (dim, less sure).
 - `iris_centre` (pupil radii) -- the beam's entry into the objective: about (−0.04, +0.07); 0.17-0.22 mm at
   the back aperture, in y.  Values of 0.3 or more are suspect.

@@ -1732,7 +1732,14 @@ calibration.  Both methods have:
   table the first of them is shown alone, unless *average* is ticked;
   otherwise the average of the used beads.  A good model leaves a residual of
   noise, with no ring, lobe or tilt that repeats from plane to plane; a
-  single bead whose residual has a second spot is a double.
+  single bead whose residual has a second spot is a double.  *global
+  contrast* puts every plane and channel on one scale instead -- data and
+  model on the brightest data plane's peak, the residuals on the largest
+  |residual| -- so that how the light falls off away from focus, and between
+  the channels, shows; the number under each residual stays in % of its own
+  plane's peak.  The tick is on every *Model vs data* page: in situ and
+  for molecules it puts the height bins on one scale, in the *4Pi* mode the
+  four channels' sections.
 
 The bead average's other pages are the bead calibration's (*Overview*,
 *Transformation* for dual colour, *Fit quality*, *Field diagnostics*, *Bead
@@ -1868,7 +1875,8 @@ Zernikes*, *Zernike table*, *CRLB* (the spline at the focus learnt) and
   found in them.  The twin test's verdict is under the figure.
 - **Model vs data**: the used frames in bins of their height, the mean of the
   data beside the mean of the model for the same molecules, and the
-  difference; a good model leaves noise.
+  difference, each bin on its own scale, or with *global contrast* all on
+  one; a good model leaves noise.
 
 ## References
 

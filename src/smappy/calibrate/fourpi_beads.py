@@ -982,10 +982,11 @@ def fit_sections(beads: FourPiBeads, images: dict) -> dict:
             "row": {"data": data[..., cy, :], "model": model[..., cy, :]}}
 
 
-def draw_fit(figure, sections: dict, bead: int, step: int = 0) -> str:
+def draw_fit(figure, sections: dict, bead: int, step: int = 0, same_contrast: bool = False) -> str:
     """One bead, data against the model, every channel a column: its centre 3x3 pixels through the scan
     at every mirror step, then x-z sections of the data, the model and the residual at ``step``; from
-    `fit_sections`."""
+    `fit_sections`.  Each channel's sections on its own contrast, or with ``same_contrast`` (*global
+    contrast*) the four channels on one, so that how the light splits between them shows."""
     used = list(sections["used"])
     if bead not in used:
         figure.subplots().axis("off")
@@ -998,6 +999,8 @@ def draw_fit(figure, sections: dict, bead: int, step: int = 0) -> str:
     order = np.argsort(z)
     axes = figure.subplots(4, C, squeeze=False)
     styles = ("-", "--", ":")
+    whole = max(float(row[key][:, :, step].max()) for key in ("data", "model"))
+    whole_r = float(np.abs(row["data"][:, :, step] - row["model"][:, :, step]).max()) or 1.0
     for c in range(C):
         ax = axes[0, c]
         for m in range(M):
@@ -1008,13 +1011,13 @@ def draw_fit(figure, sections: dict, bead: int, step: int = 0) -> str:
         ax.set_xlabel("stage z (nm)")
         extent = (z[order][0], z[order][-1], -(X // 2), X // 2)
         sections_c = (row["data"][c, order, step].T, row["model"][c, order, step].T)
-        top = max(s.max() for s in sections_c)
+        top = whole if same_contrast else max(s.max() for s in sections_c)
         for line_no, (name, image) in enumerate((("data", sections_c[0]), ("model", sections_c[1])), start=1):
             axes[line_no, c].imshow(image, aspect="auto", origin="lower", cmap="magma", vmin=0, vmax=top,
                                     extent=extent)
             axes[line_no, c].set_title(f"{name}, step {step + 1}", fontsize="small")
         residual = sections_c[0] - sections_c[1]
-        r = np.abs(residual).max() or 1.0
+        r = whole_r if same_contrast else (np.abs(residual).max() or 1.0)
         axes[3, c].imshow(residual, aspect="auto", origin="lower", cmap="RdBu_r", vmin=-r, vmax=r, extent=extent)
         axes[3, c].set_title(f"data − model, ±{100 * r / max(top, 1e-12):.0f} %", fontsize="small")
     axes[0, 0].set_ylabel("photons, centre 3x3")

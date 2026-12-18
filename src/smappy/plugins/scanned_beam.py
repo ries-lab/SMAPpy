@@ -37,6 +37,16 @@ BEAM_FILTER = "Scanned beam results (*_beam.json);;All files (*)"
 RETARDER_CHOICES = [("none", "none"), ("m = 1", "m = 1 (WPV10L)"), ("m = 2", "m = 2 (WPV10)")]
 #: what the light into the plate is and what follows it: the two setups whose zero is dark
 SETUP_CHOICES = [("linear", "linear in"), ("circular + HWP", "circular in, HWP after")]
+#: the bead's photons over the planes: a bleaching curve (`BLEACH_ORDER`), one count, or one per plane.  "per
+#: plane" keeps its name, which saved settings hold; the GUI says slice
+PHOTON_CHOICES = [("bleaching", "bleaching"), ("constant", "constant"), ("per plane", "per slice")]
+#: the bleaching curve's order: exp(b1 t + b2 t²) over the planes, t in [0, 1]
+BLEACH_ORDER = 2
+#: the units of an aberration (`uipsf.diagnostics.figures.PHASE_UNITS`), nm of wavefront first; a phase step is
+#: always in π
+UNIT_CHOICES = [("nm", "nm"), ("waves", "waves"), ("rad", "rad")]
+#: the settings that change what is shown, never what is fitted: left out of the log's hash and the report's list
+SHOWN_ONLY = ("units",)
 #: what an empty value field says: the fit learns it
 LEARNT = "learnt"
 HELD = "empty: learnt; a value: held at it"
@@ -171,10 +181,9 @@ class FitPart:
                                  "or a background that changes between planes")
     edge_columns: int = param(5, label="end columns", min=1, max=30,
                               help="columns at each line's end the background is taken from")
-    photons: str = param("per plane", label="photons", choices=[("per plane", "per plane"),
-                                                                ("bleaching", "bleaching")],
-                         help="free per plane takes bleaching and laser drift whatever their course; or a bleaching "
-                              "curve")
+    photons: str = param("bleaching", label="photons", choices=PHOTON_CHOICES,
+                         help="a bleaching curve (a smooth decay over the planes); constant; or free per slice, "
+                              "which takes bleaching and laser drift whatever their course")
     starts: int = param(1, label="starts", min=1, max=10,
                         help="fits from different starts, the best kept: 2-3 when one looks odd")
     iterations: int = param(300, label="iterations", min=10, max=5000, advanced=True,
@@ -209,6 +218,9 @@ class ScannedBeamSettings:
     model_file: bool = param(False, label="model file", beside=True,
                              help="the model as <scan>_beam.h5 beside the scan: its parameters and errors, the input "
                                   "field at the back aperture and the focal intensity, for SimuFLUX and uipsf")
+    units: str = param("nm", label="aberration units", choices=UNIT_CHOICES,
+                       help="the aberrations' in the text, the pupil figure and the report: nm of wavefront at the "
+                            "excitation wavelength, waves or rad; phase steps are always in π")
     log: str = param("", label="log folder", kind="dir", advanced=True,
                      help="empty: the configuration directory; a shared lab folder instead.  Every fit adds a line "
                           "to scanned_beam_log.jsonl there")
@@ -222,7 +234,7 @@ class ScannedBeamCalibration(Plugin):
                    "characterise and align it")
     changes_locs = False
     Settings = ScannedBeamSettings
-    version = "2"
+    version = "3"
 
     window = "scanned beam calibration"
     form_in_window = True
@@ -242,7 +254,8 @@ class ScannedBeamCalibration(Plugin):
             ctx.warn(warning)
         fit = done.fit
         return Result(text=done.text, settings=settings, data=dict(fit.row),
-                      plot=_plot(fit, "planes"), plots={name: _plot(fit, name) for name in FIGURES[1:]},
+                      plot=_plot(fit, "planes", settings.units),
+                      plots={name: _plot(fit, name, settings.units) for name in FIGURES[1:]},
                       title=done.name)
 
     def describe(self, ctx: Optional[Context], settings: ScannedBeamSettings) -> FormState:
@@ -383,7 +396,7 @@ def fit_one(settings: ScannedBeamSettings, progress=None, cancel=None, report=No
     row["fitted"] = datetime.now().isoformat(timespec="seconds")
     if settings.beam.beam_from:
         row["beam_from"] = Path(settings.beam.beam_from).name
-    lines = [f"{what}: {value}" for what, value in key_numbers(row)]
+    lines = [f"{what}: {value}" for what, value in key_numbers(row, settings.units)]
     saved = None
     if settings.save:
         saved = save_result(settings.path, row, settings, fit.p)
@@ -429,7 +442,8 @@ def open_saved(path, scan_path=None) -> Fitted:
     fit = model_for(ScanData(scan.stack, scan.step_nm, scan.z_nm, scan.slm, scan.name), options, p)
     row = dict(entry["result"])
     fit.row = row
-    lines = [f"{what}: {value}" for what, value in key_numbers(row)] + [f"opened from {Path(path).name}"]
+    lines = [f"{what}: {value}" for what, value in key_numbers(row, settings.units)] + \
+        [f"opened from {Path(path).name}"]
     return Fitted(scan.name, str(found), fit, "\n".join(lines), judge(row), Path(path), settings)
 
 
@@ -443,21 +457,35 @@ _SIZES = {"planes": (14, 4.6), "sections": (15, 3.4), "tilt": (12, 6.4), "pupil"
 OVERFILLED_NA = 1.455 / 1.45
 
 
+#: the figures that put data beside the model, with a tick between each plane's own contrast and one for all
+CONTRASTED = ("planes", "sections")
+#: that tick's label, on the result's figure and the window's page
+SAME_CONTRAST = "global contrast"
+
+
 def _draw(name: str):
-    def draw(figure, fit):
+    def draw(figure, fit, same_contrast: bool = False, units: str = "nm"):
         from uipsf.diagnostics import scan_figures as sf
         if name == "alignment":
             return sf.draw_alignment(figure, fit.row)
+        if name in CONTRASTED:
+            return getattr(sf, f"draw_{name}")(figure, fit, same_contrast=same_contrast)
+        if name == "pupil":
+            return sf.draw_pupil(figure, fit, units=units)
         return getattr(sf, f"draw_{name}")(figure, fit)
     return draw
 
 
-#: each figure's drawing, ``draw(figure, fit)``: the plugin's result, the window's pages and the report
+#: each figure's drawing, ``draw(figure, fit, same_contrast=False, units="nm")``: the plugin's result, the
+#: window's pages and the report
 _DRAW = {name: _draw(name) for name in FIGURES}
 
 
-def _plot(fit, name: str) -> Plot:
-    return Plot(lambda f: _DRAW[name](f, fit), panels=2, size=_SIZES[name])
+def _plot(fit, name: str, units: str = "nm") -> Plot:
+    if name in CONTRASTED:                       # a tick on the figure: a redraw, not a run
+        return Plot(lambda f, switches: _DRAW[name](f, fit, same_contrast=switches.get(SAME_CONTRAST, False)),
+                    panels=2, size=_SIZES[name], switches={SAME_CONTRAST: False})
+    return Plot(lambda f: _DRAW[name](f, fit, units=units), panels=2, size=_SIZES[name])
 
 
 def _na_start(pattern: str, beam: BeamPart) -> float:
@@ -539,7 +567,8 @@ def scan_options(settings: ScannedBeamSettings, slm: str = "", name: str = ""):
         balance=m.balance and pattern in ("top-hat", "half-moon"), retarder=order,
         retarder_rotation_deg=r.rotation_deg or 0.0, retarder_hwp=bool(order) and r.setup == "circular + HWP",
         apd_um=d.diameter_um,
-        pinhole_mag=d.magnification, per_plane=f.photons == "per plane", background=f.background,
+        pinhole_mag=d.magnification, per_plane=f.photons == "per plane",
+        bleach_order=BLEACH_ORDER if f.photons == "bleaching" else 0, background=f.background,
         edge_columns=f.edge_columns, fixed=fixed, grid=f.grid, iters=f.iterations, starts=f.starts,
         correlations=f.errors)
     return dataclasses.replace(options, **same)
@@ -648,7 +677,7 @@ def changed_settings(settings: ScannedBeamSettings) -> List[Tuple[str, str]]:
     from ..presets import flatten
     now, default = flatten(asdict(settings)), flatten(asdict(ScannedBeamSettings()))
     labels = _labels(ScannedBeamSettings)
-    skip = {"path", "save", "report", "model_file", "log"}
+    skip = {"path", "save", "report", "model_file", "log", *SHOWN_ONLY}
     return [(labels.get(k, k), "empty: learnt" if v is None else str(v)) for k, v in now.items()
             if k not in skip and v != default.get(k)]
 
@@ -750,8 +779,9 @@ def _comparison_page(pdf, fitted_list) -> None:
     pdf.savefig(figure)
 
 
-def _scan_pages(pdf, fitted) -> None:
-    """One scan's pages: its name, date, key numbers, warnings and changed settings, then the five figures."""
+def _scan_pages(pdf, fitted, units: Optional[str] = None) -> None:
+    """One scan's pages: its name, date, key numbers, warnings and changed settings, then the five figures;
+    the aberrations in ``units``, the fit's *aberration units* when None."""
     from matplotlib.figure import Figure
     text = _TextPages(pdf)
     text.put(fitted.name, 16, "bold", width=60, gap=0.004)
@@ -760,7 +790,8 @@ def _scan_pages(pdf, fitted) -> None:
     text.put(("fitted " + when if when else "") + (f"; saved as {Path(fitted.saved).name}" if fitted.saved
                                                    else ""), 9, width=120, gap=0.02)
     text.put("Key numbers", 12, "bold")
-    text.pairs(key_numbers(fitted.fit.row))
+    units = units or fitted.settings.units
+    text.pairs(key_numbers(fitted.fit.row, units))
     text.y -= 0.01
     if fitted.warnings:
         text.put("Warnings", 12, "bold", color="#c06000")
@@ -780,7 +811,7 @@ def _scan_pages(pdf, fitted) -> None:
     for name in FIGURES:
         figure = Figure(figsize=_SIZES[name], layout="tight")
         try:
-            _DRAW[name](figure, fitted.fit)
+            _DRAW[name](figure, fitted.fit, units=units)
         except Exception as error:                      # noqa: BLE001 -- one figure that fails: said in its place
             figure.clear()
             figure.text(0.05, 0.5, f"{name}: {type(error).__name__}: {error}", fontsize=10)
@@ -788,11 +819,12 @@ def _scan_pages(pdf, fitted) -> None:
         pdf.savefig(figure)
 
 
-def write_report(fitted_list, path) -> Path:
+def write_report(fitted_list, path, units: Optional[str] = None) -> Path:
     """A PDF of the fits in ``fitted_list`` (`Fitted`, from `fit_one` or `open_saved`): for several, the
     comparison table first; then each scan's text page and its five figures, drawn by the window's functions
     at the plugin's sizes (`FIGURES`, `_SIZES`).  Agg figures, never pyplot: written from a worker, a chain or
-    a script alike."""
+    a script alike.  The aberrations in ``units`` (`UNIT_CHOICES`), each fit's own *aberration units* when None;
+    phase steps in π."""
     from matplotlib.backends.backend_pdf import PdfPages
     fitted_list = list(fitted_list)
     if not fitted_list:
@@ -802,7 +834,7 @@ def write_report(fitted_list, path) -> Path:
         if len(fitted_list) > 1:
             _comparison_page(pdf, fitted_list)
         for fitted in fitted_list:
-            _scan_pages(pdf, fitted)
+            _scan_pages(pdf, fitted, units)
         info = pdf.infodict()
         info["Title"] = "Scanned beam calibration: " + ", ".join(f.name for f in fitted_list)
         info["Creator"] = "smappy"
@@ -836,7 +868,7 @@ def settings_hash(settings: "ScannedBeamSettings") -> str:
     written -- so that a log's lines fitted alike group together."""
     import hashlib
     values = asdict(settings)
-    for name in ("path", "save", "report", "model_file", "log"):
+    for name in ("path", "save", "report", "model_file", "log", *SHOWN_ONLY):
         values.pop(name, None)
     text = json.dumps(values, sort_keys=True, default=str)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
@@ -896,9 +928,10 @@ def log_fit(fitted: "Fitted") -> Path:
 
 # ------------------------------------------------------------------------------------------- what is said
 
-def key_numbers(row: dict) -> List[Tuple[str, str]]:
+def key_numbers(row: dict, units: str = "nm") -> List[Tuple[str, str]]:
     """(what, value) for the result's text: the essentials in plain words, the alignment in µm at the back
-    aperture and at the SLM.  As the PhaseFLUX reports' first page (`confocal_report.py`)."""
+    aperture and at the SLM, the aberrations in ``units`` (`UNIT_CHOICES`), every phase step and retardance in π.
+    As the PhaseFLUX reports' first page (`confocal_report.py`)."""
     from uipsf.workflows.scan_beads import (
         na_sd,
         offset,
@@ -928,11 +961,13 @@ def key_numbers(row: dict) -> List[Tuple[str, str]]:
         out.append(("excitation NA (set by the iris)", pm(row["na"], na_sd(row), ".3f") + held("na")))
     lit = row.get("lit")
     if lit:
-        lam = row.get("excitation_nm", 640.0)
+        from uipsf.diagnostics.scan_figures import wave_factor
+        k_units, label = wave_factor(row.get("excitation_nm", 640.0), units)
+        fmt = ".0f" if label == "nm" else ".3f"
         big = sorted(lit["modes_waves"].items(), key=lambda kv: -abs(kv[1]))[:3]
-        out.append(("aberrations over the lit pupil", f"{lit['rms_waves']:.3f} waves RMS "
-                    f"({lit['rms_waves'] * lam:.0f} nm), Strehl {lit['strehl']:.2f}; largest: "
-                    + ", ".join(f"{k} {v:+.3f}" for k, v in big)
+        out.append(("aberrations over the lit pupil", f"{lit['rms_waves'] * k_units:{fmt}} {label} RMS, "
+                    f"Strehl {lit['strehl']:.2f}; largest: "
+                    + ", ".join(f"{k} {v * k_units:+{fmt}}" for k, v in big) + f" {label}"
                     + (f" (from {beam_from})" if beam_from else "")))
     um = pupil_um(row)
     k = row.get("slm_to_bfp", 4.0)
@@ -965,6 +1000,9 @@ def key_numbers(row: dict) -> List[Tuple[str, str]]:
         out.append(("half-moon phase step and step line's direction (0° along the scan's x)",
                     f"{pm(m['alpha'], sd.get('m_alpha', 0), '.2f')} π{held('mask_alpha')}, "
                     f"{np.degrees(m.get('rotation', 0.0)):+.1f}°{held('mask_rotation_deg')}"))
+        if "delta" in m:
+            out.append(("phase of the half without the step",
+                        f"{pm(m['delta'] / np.pi, sd.get('m_delta', 0) / np.pi, '+.3f')} π{held('mask_delta')}"))
     if "balance" in m:
         out.append(("SLM balance, step region over the other", f"{m['balance']:.3f} in field, "
                     f"{m['balance'] ** 2:.3f} in intensity"))
@@ -1004,7 +1042,7 @@ def _retarder_numbers(row: dict, pm, held) -> List[Tuple[str, str]]:
     after = ", HWP after" if r.get("hwp_after") else ""
     out = [(f"vortex retarder (m = {r['order']}{after}): rotation, retardance",
              f"{pm(r['rotation_deg'], retarder_rotation_sd(row), '.1f')}°{held('retarder_rotation_deg')}{phase}, "
-             f"{pm(r['retardance'], w_sd, '.3f')} waves{held('retarder_retardance')}"),
+             f"{pm(2 * r['retardance'], 2 * w_sd, '.3f')} π{held('retarder_retardance')}"),
             ("the retarder's centre vs the objective's axis (x, y)",
              ", ".join(f"{v * um:+.0f} ± {max(e * um, 1):.0f}" for v, e in offset(row, "r_centre"))
              + " µm at the back aperture" + held("retarder_centre")),

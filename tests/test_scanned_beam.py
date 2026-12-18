@@ -180,6 +180,48 @@ def test_every_fit_appends_one_line_to_the_log(tmp_path):
     assert lines[0]["microscope"] is None and "beam_vs_axis_um" in lines[0]["numbers"]
 
 
+def test_the_photons_are_a_bleaching_curve_by_default_or_constant_or_free_per_slice():
+    from smappy.plugins.scanned_beam import BLEACH_ORDER, scan_options
+    pytest.importorskip("torch")
+    s = ScannedBeamSettings()
+    assert s.fit.photons == "bleaching"
+    for choice, per_plane, order in (("bleaching", False, BLEACH_ORDER), ("constant", False, 0),
+                                     ("per plane", True, None)):
+        s.fit.photons = choice
+        options = scan_options(s, "off", "gauss.tif")
+        assert options.per_plane is per_plane
+        if order is not None:
+            assert options.bleach_order == order
+
+
+def _row_with_aberrations() -> dict:
+    return {"half_deviance": 100.0, "pixels": 100, "na": 1.2, "xyz": [0.0, 0.0, 0.0], "excitation_nm": 640.0,
+            "mask": "half-moon", "iris_centre": [0.0, 0.0], "objective_na": 1.45,
+            "mask_params": {"alpha": 1.0, "rotation": 0.0, "delta": np.pi / 4, "offset": 0.0},
+            "lit": {"rms_waves": 0.05, "pv_waves": 0.2, "strehl": 0.9,
+                    "modes_waves": {"astig 0": 0.04, "coma x": -0.02, "spherical": 0.01}}}
+
+
+def test_the_aberrations_are_in_nm_by_default_and_phase_steps_in_pi():
+    pytest.importorskip("torch")
+    from smappy.plugins.scanned_beam import key_numbers
+    said = dict(key_numbers(_row_with_aberrations()))
+    assert said["aberrations over the lit pupil"].startswith("32 nm RMS")      # 0.05 waves of 640 nm
+    assert "astig 0 +26 nm" not in said["aberrations over the lit pupil"]       # each mode, then the unit once
+    assert "astig 0 +26" in said["aberrations over the lit pupil"]
+    assert said["phase of the half without the step"] == "+0.250 π"
+    waves = dict(key_numbers(_row_with_aberrations(), "waves"))
+    assert waves["aberrations over the lit pupil"].startswith("0.050 waves RMS")
+    rad = dict(key_numbers(_row_with_aberrations(), "rad"))
+    assert rad["aberrations over the lit pupil"].startswith(f"{0.05 * 2 * np.pi:.3f} rad RMS")
+
+
+def test_the_units_change_what_is_shown_never_what_is_logged_as_fitted():
+    from smappy.plugins.scanned_beam import changed_settings, settings_hash
+    s, t = ScannedBeamSettings(), ScannedBeamSettings(units="waves")
+    assert settings_hash(s) == settings_hash(t) and changed_settings(t) == []
+
+
 def _pdf_pages(path) -> int:
     """A PDF's page count, without a PDF library: matplotlib writes one page object per page."""
     import re
@@ -199,6 +241,9 @@ def _quick(path) -> ScannedBeamSettings:
     s = ScannedBeamSettings(path=str(path))
     s.beam.iris, s.detector.diameter_um = "disc", 0.0
     s.fit.grid, s.fit.iterations = 32, 60
+    # free per slice: in 60 iterations a bleaching curve's fit stops short of its optimum, and its Hessian then
+    # gives the NA no error (at the default 300 the three photon models agree, 2026-12-18)
+    s.fit.photons = "per plane"
     return s
 
 
@@ -223,6 +268,32 @@ def test_a_scan_is_fitted_saved_and_drawn_again_from_its_file(tmp_path):
     again = open_saved(done.saved)
     assert np.allclose(again.fit.mu, done.fit.mu, rtol=1e-6)
     assert again.fit.row["na"] == row["na"]
+
+
+@pytest.mark.slow
+def test_a_scan_of_constant_brightness_is_fitted_with_one_photon_count_and_drawn_on_one_contrast(tmp_path):
+    pytest.importorskip("torch")
+    from matplotlib.figure import Figure
+
+    from smappy.plugins.scanned_beam import SAME_CONTRAST, _plot, fit_one, open_saved
+    path = _simulated_tophat(tmp_path)
+    s = _quick(path)
+    s.fit.photons, s.report = "constant", False
+    done = fit_one(s)
+    row = done.fit.row
+    assert len(row["photons"]) == 1 and row["photons"][0] == pytest.approx(3e5, rel=0.02)
+    assert row["na"] == pytest.approx(1.2, abs=0.01)
+    assert np.allclose(open_saved(done.saved).fit.mu, done.fit.mu, rtol=1e-6)
+    plot = _plot(done.fit, "planes")
+    assert plot.switches == {SAME_CONTRAST: False}
+    for same in (False, True):
+        figure = Figure()
+        plot.draw_into(figure, {SAME_CONTRAST: same})
+        tops = {ax.images[0].get_clim()[1] for ax in figure.axes[:len(figure.axes) // 3]}
+        assert (len(tops) == 1) == same
+    figure = Figure()
+    _plot(done.fit, "pupil", "nm").draw_into(figure)
+    assert "nm" in figure.axes[2].get_title() and "π" in figure.axes[1].get_title()
 
 
 @pytest.mark.slow

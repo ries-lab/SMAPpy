@@ -80,6 +80,14 @@ another fit's.
 ### Planes
 Data, model and residual, plane by plane.  Residuals that repeat across
 planes are something the model misses; stripes along lines are background.
+Data and model of a plane share one scale; *global contrast* above the
+figure puts every plane on the brightest's, which shows how the light falls
+off with z and whether the bead's brightness jumps between planes.
+
+### global contrast
+Above *Planes* and *Sections*: off, each plane (or section) on its own
+contrast, so that its shape shows; on, one for all.  Only a redraw: nothing
+is fitted again.
 
 ### Sections
 Slices through the bead along z, in x and in y.
@@ -89,9 +97,11 @@ How far the focus moves sideways with z, in the data and in the model, and
 the fit's deviance per plane.
 
 ### Pupil
-The excitation pupil's magnitude (the iris, the fill, γ) and its phase,
-the SLM pattern shown in the phase only; then the aberration over the lit
-disc with its Zernike modes.
+The excitation pupil's magnitude (the iris, the fill, γ) and its phase in
+π, the SLM pattern shown in the phase only; then the aberration over the lit
+disc with its Zernike modes, in the form's *aberration units* (nm of
+wavefront by default).  Changing the units redraws this page and *Numbers*,
+and the next *Save report...* uses them; nothing is fitted again.
 
 ### Alignment
 Where the iris and the SLM pattern sit in the objective's back aperture, in

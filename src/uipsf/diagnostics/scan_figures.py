@@ -14,6 +14,14 @@ import torch
 from ..workflows.scan_beads import NOLL, ScanFit, lit_disc, offset, overfilled, pupil_um
 
 
+def wave_factor(wavelength_nm: float, units: str = "nm") -> tuple[float, str]:
+    """(factor, label) that turn waves (what `lit_disc` gives) into ``units`` (`figures.PHASE_UNITS`) at the
+    excitation's ``wavelength_nm``."""
+    from .figures import phase_factor
+    factor, label = phase_factor(wavelength_nm, units)
+    return factor * 2 * np.pi, label
+
+
 def residuals(fit: ScanFit) -> np.ndarray:
     """(data − μ)/√μ, 0 where the fit did not look."""
     return np.where(fit.keep, (fit.stack - fit.mu) / np.sqrt(np.maximum(fit.mu, 1)), 0.0)
@@ -26,16 +34,18 @@ def plane_deviance(fit: ScanFit) -> np.ndarray:
     return (d * fit.keep).sum((1, 2)) / np.maximum(fit.keep.sum((1, 2)), 1)
 
 
-def draw_planes(figure, fit: ScanFit, every: int = 0) -> None:
-    """Data, model and residual of every ``every``-th plane (0: as many as about 12 columns), each plane on its
-    own scale."""
+def draw_planes(figure, fit: ScanFit, every: int = 0, same_contrast: bool = False) -> None:
+    """Data, model and residual of every ``every``-th plane (0: as many as about 12 columns), data and model of
+    a plane on one scale: each plane its own, so that its shape shows, or with ``same_contrast`` one for every
+    plane, the brightest's, so that how the light falls off away from focus shows."""
     K = fit.stack.shape[0]
     every = every or max(1, int(np.ceil(K / 12)))
     planes = list(range(0, K, every))
     res = residuals(fit)
     axes = figure.subplots(3, len(planes), squeeze=False)
+    whole = max(float(fit.stack[planes].max()), float(fit.mu[planes].max()))
     for j, k in enumerate(planes):
-        vmax = max(fit.stack[k].max(), fit.mu[k].max())
+        vmax = whole if same_contrast else max(fit.stack[k].max(), fit.mu[k].max())
         axes[0, j].imshow(fit.stack[k], cmap="magma", vmin=0, vmax=vmax)
         axes[1, j].imshow(fit.mu[k], cmap="magma", vmin=0, vmax=vmax)
         axes[2, j].imshow(res[k], cmap="RdBu_r", vmin=-6, vmax=6)
@@ -45,11 +55,14 @@ def draw_planes(figure, fit: ScanFit, every: int = 0) -> None:
             a.set_yticks([])
     for a, t in zip(axes[:, 0], ("data", "model", "(d − μ)/√μ"), strict=True):
         a.set_ylabel(t, fontsize=8)
-    figure.suptitle("columns: stage z in µm; each plane its own scale; residuals ±6", fontsize=8)
+    scale = "one scale for every plane" if same_contrast else "each plane its own scale"
+    figure.suptitle(f"columns: stage z in µm; data and model on {scale}; residuals ±6", fontsize=8)
 
 
-def draw_sections(figure, fit: ScanFit) -> None:
-    """The xz and yz sections through the model's peak in the middle plane: data, model, residual."""
+def draw_sections(figure, fit: ScanFit, same_contrast: bool = False) -> None:
+    """The xz and yz sections through the model's peak in the middle plane: data, model, residual.  Data and
+    model of a section on one scale, √ of the counts: the section's data peak, or with ``same_contrast`` the
+    brighter section's for both."""
     K, Y, X = fit.stack.shape
     res = residuals(fit)
     cy, cx = np.unravel_index(np.argmax(fit.mu[K // 2]), (Y, X))
@@ -57,10 +70,11 @@ def draw_sections(figure, fit: ScanFit) -> None:
     z0, z1 = fit.z_nm[0] / 1000, fit.z_nm[-1] / 1000
     sections = (("xz", fit.stack[:, cy, :], fit.mu[:, cy, :], res[:, cy, :], fit.step_nm[0], X),
                 ("yz", fit.stack[:, :, cx], fit.mu[:, :, cx], res[:, :, cx], fit.step_nm[1], Y))
+    whole = max(float(s[1].max()) for s in sections)
     for r, (name, d, m, e, step, n) in enumerate(sections):
         half = n * step / 2000
         ext = [-half, half, z1, z0]
-        vmax = max(float(d.max()), 1e-9) ** 0.5
+        vmax = max(whole if same_contrast else float(d.max()), 1e-9) ** 0.5
         a3 = axes[3 * r: 3 * r + 3]
         a3[0].imshow(np.sqrt(np.maximum(d, 0)), cmap="magma", extent=ext, vmax=vmax, interpolation="nearest")
         a3[1].imshow(np.sqrt(np.maximum(m, 0)), cmap="magma", extent=ext, vmax=vmax, interpolation="nearest")
@@ -110,9 +124,11 @@ def draw_tilt(figure, fit: ScanFit, deviance: bool = True) -> None:
         axes[-1, i].set_xlabel("stage z, µm")
 
 
-def draw_pupil(figure, fit: ScanFit) -> None:
-    """The excitation pupil's magnitude without the mask, its phase with it (shadow included), and the
-    aberration over the lit disc without the shadow's phase, with its Zernikes.
+def draw_pupil(figure, fit: ScanFit, units: str = "nm") -> None:
+    """The excitation pupil's magnitude without the mask, its phase with it (shadow included), in units of π,
+    and the aberration over the lit disc without the shadow's phase, with its Zernikes, in ``units``
+    (`figures.PHASE_UNITS`: nm of wavefront at the excitation wavelength, waves or rad).  A phase step is read
+    in π (a half-moon's 1 π), an aberration in nm, as the PSF calibration window gives it (Jonas, 2026-12-18).
 
     The magnitude leaves the mask out because the mask's magnitude is not the beam's: a pupil pixel its step
     crosses holds the mean of exp(iαΦ) over the pixel (`model.mask`, ``supersample``), near 0 where the step
@@ -132,25 +148,28 @@ def draw_pupil(figure, fit: ScanFit) -> None:
     axes[0].set_title("excitation pupil magnitude:\niris × fill × γ", fontsize=9)
     figure.colorbar(im, ax=axes[0])
     lit_any = mag > 0.05 * mag.max()
-    im = axes[1].imshow(np.where(lit_any, np.angle(field), np.nan), cmap="twilight", vmin=-np.pi, vmax=np.pi)
-    axes[1].set_title("excitation pupil phase, mask included\n(rad, wrapped)", fontsize=9)
+    im = axes[1].imshow(np.where(lit_any, np.angle(field) / np.pi, np.nan), cmap="twilight", vmin=-1, vmax=1)
+    axes[1].set_title("excitation pupil phase, mask included\n(π, wrapped)", fontsize=9)
     figure.colorbar(im, ax=axes[1])
     if lit_shown:
-        coef, res, lit = lit_disc(psf, p)
+        coef, res, lit = lit_disc(psf, p)                # in waves
+        k, label = wave_factor(fit.row.get("excitation_nm", 640.0), units)
         rows, cols = np.where(lit.any(1))[0], np.where(lit.any(0))[0]
         sl = (slice(rows[0], rows[-1] + 1), slice(cols[0], cols[-1] + 1))
-        lim = np.nanmax(np.abs(res))
-        im = axes[2].imshow(res[sl], cmap="RdBu_r", vmin=-lim, vmax=lim)
+        lim = np.nanmax(np.abs(res)) * k
+        im = axes[2].imshow(res[sl] * k, cmap="RdBu_r", vmin=-lim, vmax=lim)
         lz = fit.row.get("lit", {})
-        axes[2].set_title(f"aberration over the lit disc, waves (tilt, defocus removed)\n"
-                          f"RMS {lz.get('rms_waves', np.nan):.3f} waves, P-V {lz.get('pv_waves', np.nan):.2f},"
+        digits = 0 if label == "nm" else 3
+        axes[2].set_title(f"aberration over the lit disc, {label} (tilt, defocus removed)\n"
+                          f"RMS {lz.get('rms_waves', np.nan) * k:.{digits}f} {label}, "
+                          f"P-V {lz.get('pv_waves', np.nan) * k:.{max(digits - 1, 0)}f},"
                           f" Strehl ≈ {lz.get('strehl', np.nan):.2f}", fontsize=9)
         figure.colorbar(im, ax=axes[2])
         names = [NOLL[j] for j in range(5, 12)]
-        axes[3].barh(names, [coef[j] for j in range(5, 12)], color="C0")
+        axes[3].barh(names, [coef[j] * k for j in range(5, 12)], color="C0")
         axes[3].axvline(0, color="k", lw=0.5)
         axes[3].invert_yaxis()
-        axes[3].set_xlabel("waves RMS (Noll over the lit disc)")
+        axes[3].set_xlabel(f"{label} RMS (Noll over the lit disc)")
         axes[3].xaxis.set_major_locator(MaxNLocator(4))
         axes[3].set_title("Zernike coefficients over the lit disc", fontsize=9)
     for a in axes[:3]:

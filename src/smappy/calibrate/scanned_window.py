@@ -31,6 +31,7 @@ from PySide6.QtCore import QObject, Qt, QThread, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QFileDialog,
     QHBoxLayout,
     QLabel,
@@ -55,9 +56,12 @@ from ..gui.widgets import CollapsibleSection
 from ..plugins.scanned_beam import (
     BEAM_FILTER,
     COLUMNS,
+    CONTRASTED,
     FIGURES,
+    SAME_CONTRAST,
     TIFF_FILTER,
     ScannedBeamSettings,
+    key_numbers,
     table_row,
 )
 
@@ -97,6 +101,7 @@ class ScannedBeamWindow(QMainWindow):
         self.results: Dict[str, object] = {}       # path -> `scanned_beam.Fitted`, in the order fitted
         self.shown: Optional[str] = None           # the fit whose pages are shown
         self.drawn: Dict[str, bool] = {}           # page -> drawn for the fit shown
+        self.units = "nm"                          # the aberrations' units the pages are drawn in
         self.busy = False
         self._thread = None
         self._cancel = threading.Event()
@@ -120,6 +125,7 @@ class ScannedBeamWindow(QMainWindow):
         self.numbers = QPlainTextEdit(readOnly=True)
         self.tabs.addTab(self.numbers, "Numbers")
         self.canvases = {}
+        self.same_contrast: Dict[str, QCheckBox] = {}   # page -> its tick, on the pages of data beside model
         from matplotlib.figure import Figure
 
         from ..gui.canvas import canvas_class, toolbar_class
@@ -130,6 +136,14 @@ class ScannedBeamWindow(QMainWindow):
             lay = QVBoxLayout(holder)
             lay.setContentsMargins(0, 0, 0, 0)
             lay.setSpacing(0)
+            if name in CONTRASTED:
+                tick = QCheckBox(SAME_CONTRAST)
+                tick.setToolTip("off: data and model of each plane on that plane's own contrast, so that its "
+                                "shape shows; on: one contrast for all, so that how the light falls off with z "
+                                "shows")
+                tick.toggled.connect(lambda _, name=name: self._redraw_page(name))
+                self.same_contrast[name] = tick
+                lay.addWidget(tick)
             lay.addWidget(toolbar_class()(canvas, holder))
             lay.addWidget(canvas, 1)
             self.canvases[name] = (figure, canvas)
@@ -228,6 +242,7 @@ class ScannedBeamWindow(QMainWindow):
         self.form = SettingsForm(ScannedBeamSettings)
         self.form.set_shown({"path": False})
         self.form.changed.connect(self._describe)
+        self.form.changed.connect(self._units_changed)
         layout.addWidget(self.form)
         self.notice = QLabel(wordWrap=True)
         from ..gui.widgets import note_style
@@ -540,7 +555,7 @@ class ScannedBeamWindow(QMainWindow):
                 return None
         from ..plugins.scanned_beam import write_report
         try:
-            written = write_report(chosen, path)
+            written = write_report(chosen, path, units=self.units)
         except Exception as error:                       # said, never fatal
             self.error(error)
             return None
@@ -572,8 +587,7 @@ class ScannedBeamWindow(QMainWindow):
         self.shown = path
         self.drawn = {}
         fitted = self.results[path]
-        warnings = "".join(f"\n⚠ {w}" for w in fitted.warnings)
-        self.numbers.setPlainText(f"{fitted.name}\n\n{fitted.text}" + (f"\n{warnings}" if warnings else ""))
+        self._show_numbers(fitted)
         if self.tabs.currentIndex() == 0:
             self.tabs.setCurrentIndex(1)
         order = list(self.results)
@@ -581,6 +595,32 @@ class ScannedBeamWindow(QMainWindow):
         self.table.selectRow(order.index(path))
         self.table.blockSignals(False)
         self._update_buttons()
+        self.redraw()
+
+    def _show_numbers(self, fitted) -> None:
+        """The fit's text on *Numbers*, its key numbers in the units the form asks (the rest as the fit said)."""
+        lines = fitted.text.split("\n")
+        n = len(key_numbers(fitted.fit.row, fitted.settings.units))
+        lines = [f"{what}: {value}" for what, value in key_numbers(fitted.fit.row, self.units)] + lines[n:]
+        warnings = "".join(f"\n⚠ {w}" for w in fitted.warnings)
+        self.numbers.setPlainText(f"{fitted.name}\n\n" + "\n".join(lines) + (f"\n{warnings}" if warnings else ""))
+
+    def _units_changed(self) -> None:
+        """*aberration units* changed: the numbers and the pupil page in them, no fit."""
+        try:
+            units = self.form.value().units
+        except Exception:                                # noqa: BLE001 -- a field mid-edit
+            return
+        if units == self.units:
+            return
+        self.units = units
+        if self.shown is not None:
+            self._show_numbers(self.results[self.shown])
+        self._redraw_page("pupil")
+
+    def _redraw_page(self, name: str) -> None:
+        """``name``'s page drawn again for the fit shown, now if it is in front, else when it comes to be."""
+        self.drawn.pop(name, None)
         self.redraw()
 
     def redraw(self) -> None:
@@ -593,7 +633,8 @@ class ScannedBeamWindow(QMainWindow):
         figure, canvas = self.canvases[name]
         try:
             figure.clear()
-            _DRAW[name](figure, fit)
+            tick = self.same_contrast.get(name)
+            _DRAW[name](figure, fit, same_contrast=tick is not None and tick.isChecked(), units=self.units)
         except Exception as error:
             self.status_bar.showMessage(f"could not draw {name}: {type(error).__name__}: {error}")
             return
