@@ -23,8 +23,7 @@ pattern parameter is a field: empty, learnt; typed, held (`ScanOptions.fixed`). 
 SLM label (a half-moon's rotation starts at 0° for `1Dx`, 90° for `1Dy`; its centre is the offset across the
 step line, which replaced `--hold m_centre:0=0`).  *Beam from* (the window's *Hold this beam in the others*)
 holds a Gaussian scan's NA, iris, fill and aberrations in the pattern scans' fits.  A vortex half-wave retarder
-(Thorlabs WPV10L, m = 1; WPV10, m = 2; on the PhaseFLUX an m = 1 plate (WPV10L-633 or AWPV10L-550, to be
-looked up) in a rotation mount in the SLM's bypass after a PBS passing H -- *setup* linear in, the light's angle known -- the plate removable for the
+(Thorlabs WPV10L, m = 1; WPV10, m = 2; on the PhaseFLUX an m = 1 plate, a WPV10L-633, in a rotation mount in the SLM's bypass after a PBS passing H -- *setup* linear in, the light's angle known -- the plate removable for the
 bypass's Gaussian scan, *SLM pattern* none) is the form's *vortex retarder* part (`ScanOptions.retarder`,
 not in the scripts): its rotation, retardance and centre learnt, and the result says how much of the light is
 azimuthal -- circular light through an m = 1 plate is half radial, its zero filled by E_z.  Its *setup* is

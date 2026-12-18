@@ -74,8 +74,8 @@ gives the plain Gaussian).
 - **PBS** passing H.
 - **Manual iris**, ~20 mm before the plate; its diameter only estimated, so the bypass Gaussian's NA (~0.95) is
   its own, not the SLM branch's.
-- **Vortex plate**, m = 1 (a q-plate, q = ½): a Thorlabs WPV10L-633 or AWPV10L-550, **still to be looked up**,
-  in a rotation mount, in a plane conjugate to the back focal plane (as the SLM is); taken out for a Gaussian
+- **Vortex plate**, m = 1 (a q-plate, q = ½): a **Thorlabs WPV10L-633** (Jonas, 2026-12-18; designed for 633 nm,
+  so at 640 nm its leakage floor is ≈ 8×10⁻⁴, §3 D2), in a rotation mount, in a plane conjugate to the back focal plane (as the SLM is); taken out for a Gaussian
   scan.
 - It joins the SLM branch after the SLM's PBS, before the f250, so both share the f250, the f500 and everything
   after.
@@ -199,7 +199,7 @@ spare PBS and half-wave plate.
   - D1: four lobes in a square is the mirror class -- switch θ1 ↔ θ2, nothing else; a round donut, keep.
   - D2: turn the plate in steps ≤ 0.5°, re-centring, to the darkest zero: only the plate's rotation fills it (the
     model's fill 5×10⁻² at 5°, ~5×10⁻⁴ at 0.5°; 5° errors of the half-wave plate or EOM 2 leave it dark); the
-    floor of a 633 nm plate at 640 nm ≈ 8×10⁻⁴, a slight tilt of the plate tuning its retardance.
+    floor of the 633 nm plate (the PhaseFLUX's WPV10L-633) at 640 nm ≈ 8×10⁻⁴, a slight tilt of the plate tuning its retardance.
   - D3: a slightly square donut with a dark zero is s/p retardance between the plate and EOM 2 (silver mirrors,
     the combiner) -- if it matters, an optional quarter-wave plate after the plate, with a small vortex-only
     trim of V_x.
@@ -224,7 +224,7 @@ NPBS's and dichroic's diattenuation, scanner folds with axes other than H/V, the
 Settled against the summary and the protocol (Jonas, 2026-12-18), where they differ from the instrument: the
 scanner is an xy piezo scanner, not galvos; the vortex branch is PBS (H), iris, plate (the protocol's drawing
 adds an optional quarter-wave plate after the plate, D3); the Glan-Taylor polariser at 45° and the half-wave
-plate before the spatial filter, which they leave out, are there.
+plate before the spatial filter, which they leave out, are there.  The plate is the protocol's, a WPV10L-633.
 
 ## 4. What the bead scans said about the instrument
 
@@ -296,8 +296,6 @@ says whether the astigmatism is the SLM's at all.
 
 ## 6. Open
 
-- Which vortex plate: WPV10L-633 (the protocol's, leakage floor ≈ 8×10⁻⁴ at 640 nm) or AWPV10L-550 -- Jonas
-  looks it up.
 - Why the APD acts as 3.6 µm; patx's NA 1.10 against the top-hats' 1.21; patx's x tilt, which no alignment in
   the model explains; the halo at the field's edge (the scan's distortion at the edge, or the shadow's detail); the
   2026-11-27 scans' detector (the 200 µm pinhole).
