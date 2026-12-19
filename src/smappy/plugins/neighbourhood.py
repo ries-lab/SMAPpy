@@ -816,6 +816,13 @@ class Neighbourhood(Plugin):
         if finite.any():
             data.update(median=float(np.median(values[finite])),
                         mean=float(np.mean(values[finite])))
+        # the share with any neighbour: with two layers, the fraction of A
+        # that has B near it -- the colocalisation a user asks for, which
+        # otherwise took a filter and a count (usage logs, 2026-12).  Not
+        # under a Gaussian weight, whose sum is above 0 out to 3 radii.
+        counted = settings.quantity == "count" and not settings.gaussian
+        if counted and finite.any():
+            data["share_with_neighbours"] = float(np.mean(values[finite] > 0))
         what = {"count": {"count": "neighbours", "local_l": "local L (nm)",
                           "relative": "density relative to the mean"}[settings.express_as],
                 "statistic": settings.statistic,
@@ -823,6 +830,8 @@ class Neighbourhood(Plugin):
         text = (f"{name}: {what} for {data['n']} "
                 + ("blinks" if grouped else "localizations")
                 + (f", median {data['median']:.4g}" if finite.any() else "")
+                + (f", {100 * data['share_with_neighbours']:.1f} % with at least one"
+                   if "share_with_neighbours" in data else "")
                 + "; NaN elsewhere")
         xy = np.column_stack([np.asarray(ta["x_nm"], float), np.asarray(ta["y_nm"], float)])
         shown = values

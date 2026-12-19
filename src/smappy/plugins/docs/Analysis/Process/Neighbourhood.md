@@ -40,7 +40,24 @@ without [merged blinks](plugin:Panels/Glossary) -- so what is counted is
 decided where it always is, in the layer.  The same layer twice is the
 ordinary local density.  Two layers -- two colour channels -- give a
 **cross-density**: how many of channel B lie around each localization of
-channel A, which is a measure of colocalization.
+channel A.
+
+**Colocalisation.**  The cross-density is a measure of
+[colocalisation](plugin:Panels/Glossary) (colocalization) localization by
+localization: is there B near this A?  The share of A's localizations with
+a count above 0 -- at least one B within *r* -- is the fraction of A that
+has the other label near it, and the result's line gives it.  Filter on the
+count above 0 to see those localizations, or colour by it.  Three cautions.
+In SMLM a molecule blinks and is localized many times, so count on layers
+that merge blinks, or the share is of localizations rather than of
+molecules.  Choose *r* from the precision of both channels and how far apart
+the two labels can truly be (a few times the localization precision), not
+larger.  And a share alone does not say the labels go together: at a high
+density B lies within *r* of A by chance as well.  *Relative to the mean
+density* says how many times more B there is around A than at random, and
+[Spatial statistics](plugin:Analysis/Measure/Spatial statistics)' cross
+pair correlation measures the same over every distance, with an envelope of
+what chance gives.
 
 **Local L and relative density.**  A count of 12 means little until it is
 compared with what the mean density would put in the circle.  *Relative to
@@ -319,7 +336,10 @@ same name replaces the attribute; an attribute of the localizations' own (such a
 The new attribute on the localizations (`local_l_r50`, `density_rel_r50`
 when expressed), and a figure: the *around*
 localizations coloured by the value, and its histogram.  The result's line
-says how many localizations got a value and their median.
+says how many localizations got a value and their median, and for a count
+without *Gaussian weight* the share with at least one neighbour -- with two
+layers, the fraction of the *around* layer's localizations that have the
+other layer near them.
 
 A count of 0 on most localizations means the radius is small for the
 density; a histogram with one broad peak and no tail is a uniform

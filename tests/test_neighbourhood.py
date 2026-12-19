@@ -269,3 +269,33 @@ def test_a_run_reports_its_progress_and_a_stop_writes_nothing(monkeypatch, quant
     with pytest.raises(Stopped, match="nothing written"):
         Neighbourhood().run(ctx, settings)
     assert not any(name.startswith(("density", "voronoi")) for name in session.locs.keys())
+
+
+def test_a_cross_count_says_the_share_of_a_with_b_near_it():
+    """Colocalisation: half of A has a B partner 10 nm away, the rest of B
+    is scattered; the share with at least one B within r is that half, and
+    a little more from B near A by chance."""
+    rng = np.random.default_rng(3)
+    n = 1000
+    a = rng.uniform(0, SIDE, (n, 2))
+    partners = a[: n // 2] + rng.normal(0, 10, (n // 2, 2))
+    b = np.vstack([partners, rng.uniform(0, SIDE, (n // 2, 2))])
+    xy = np.vstack([a, b])
+    channel = np.repeat([1, 2], [n, n])
+    locs = Localizations({"x_nm": xy[:, 0], "y_nm": xy[:, 1],
+                          "frame": np.arange(2 * n, dtype=np.int64),
+                          "channel": channel}, {})
+    session = Session(locs)
+    session.add_layer()
+    for i in (0, 1):
+        session.show_grouped(i, False)
+        session.layers[i].set_bound("channel", i + 1, i + 1)
+    result = session.run(Neighbourhood(), Neighbourhood.Settings(
+        around=1, neighbours_from=2, radius_nm=50))
+    chance = n / SIDE ** 2 * np.pi * 50 ** 2
+    expected = 0.5 + 0.5 * chance
+    assert result.data["share_with_neighbours"] == pytest.approx(expected, abs=0.03)
+    assert "% with at least one" in result.text
+    gauss = session.run(Neighbourhood(), Neighbourhood.Settings(
+        around=1, neighbours_from=2, radius_nm=50, gaussian=True))
+    assert "share_with_neighbours" not in gauss.data

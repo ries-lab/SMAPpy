@@ -57,6 +57,17 @@ correlation of [Veatch et al. 2012](https://doi.org/10.1371/journal.pone.0031457
 and PC-PALM ([Sengupta et al. 2011](https://doi.org/10.1038/nmeth.1704)),
 counted without a picture.
 
+**Colocalisation.**  The cross-correlation is how to ask whether two labels
+are [colocalised](plugin:Panels/Glossary) (colocalized) in SMLM data: above
+1 at small *r* when B is found near A more often than chance puts it there,
+1 when the two are independent, below 1 when they avoid each other -- and
+at which distances, which a share of overlapping pixels cannot say.  Its
+envelope keeps A where it is and places B at random, so a curve above the
+band is colocalisation beyond what the two densities give by chance.  For
+which localizations of A have B near them -- a value per localization to
+filter or colour by, and the share of A that has a partner -- use
+[Neighbourhood](plugin:Analysis/Process/Neighbourhood) with two layers.
+
 **Blinking is clustering.**  One molecule seen ten times is ten
 localizations within a few tens of nm of each other: g is far above 1 at
 small *r* even for molecules placed at random.  Either measure a layer
