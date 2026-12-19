@@ -1446,8 +1446,8 @@
       }
     },
     {
-      "name": "Abberior MINFLUX",
-      "comment": "An Abberior MINFLUX (Imspector m2410) whose confocal bead z stacks are .msr files, identified by its SLM's serial (Hamamatsu, LSH0804199) in Imspector's tree. The file gives the laser, the detection band, the pinhole and the objective (UPLXAPO100XO, NA 1.4) and the pinhole's magnification (the objective's x100 times Imspector's system magnification, 1.5 -- though its Airy units need x130 at 640 nm: open). Its SLM works in the first order, so only the area its grating covers reaches the sample: what sets the NA is a disc in a pupil plane, no iris before it. Read by Scanned beam calibration.",
+      "name": "Abberior MINFLUX Vienna",
+      "comment": "The Abberior MINFLUX in Vienna (Imspector m2410) whose confocal bead z stacks are .msr files, identified by its SLM's serial (Hamamatsu, LSH0804199) in Imspector's tree. The file gives the laser, the detection band, the pinhole and the objective (UPLXAPO100XO, NA 1.4) and the pinhole's magnification (the objective's x100 times Imspector's system magnification, 1.5 -- though its Airy units need x130 at 640 nm: open). Its SLM works in the first order, so only the area its grating covers reaches the sample: what sets the NA is a disc in a pupil plane, no iris before it. Read by Scanned beam calibration.",
       "identify": {
         "imspector/hwr/SLM640/slm/serial": "LSH0804199"
       },

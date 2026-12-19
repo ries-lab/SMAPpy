@@ -18,7 +18,7 @@ this file when it is wrong.
 *Localize > Scanned beam calibration* (`src/smappy/plugins/scanned_beam.py`) runs the same fit as
 `confocal_gauss_stack.py` (both call `uipsf.workflows.scan_beads`).  What the files do not say -- scanner,
 detector, iris, relays, objective -- is the microscope's entry in SMAPpy's microscope database
-(`src/smappy/data/microscopes.json`, *PhaseFLUX* and *Abberior MINFLUX*; the microscope manager), the file's
+(`src/smappy/data/microscopes.json`, *PhaseFLUX* and *Abberior MINFLUX Vienna*; the microscope manager), the file's
 microscope found by its SLM's serial (`KopinSLM-Device` 001368904 in every PhaseFLUX TIFF); a TIFF of another
 microscope is not fitted with the PhaseFLUX's numbers.  A change to the instrument (a new pinhole, the iris
 moved) is a change of that entry, and of `docs/phaseflux.md`.  Its

@@ -440,7 +440,7 @@ again before fitting another day's Gaussian scan.
 On *auto* the microscope's (`na_set_by` in its entry).  The PhaseFLUX's is
 *iris, shadow* -- its iris stands 65 mm before the SLM, and its shadow
 fitted clearly better than a disc -- and only the PhaseFLUX's scans are
-fitted with it.  The Abberior MINFLUX's is *iris, disc*: its SLM works in
+fitted with it.  The Abberior MINFLUX Vienna's is *iris, disc*: its SLM works in
 its first order, so only the area its grating covers reaches the sample, a
 hard edge in a plane conjugate to the pupil with no iris before it; a
 microscope not known is fitted with a disc too.  The hint beside the field says which.  When
@@ -525,7 +525,7 @@ fitted with an open detector.
 
 ### detector.magnification
 On *auto* an `.msr`'s objective's magnification times Imspector's system
-magnification (×100 × 1.5 = ×150 on the Abberior MINFLUX the first files came
+magnification (×100 × 1.5 = ×150 on the Abberior MINFLUX Vienna, which the first files came
 from), else the microscope's (the PhaseFLUX: ×25).  What matters is the pinhole's size in the sample, diameter
 over magnification: 0.4 µm for a 60 µm pinhole at ×150.
 

@@ -388,10 +388,9 @@ completed by hand, checked against the bead stacks of 260105, 260821, 260829, 26
   the iris 65 mm before the SLM (`na_set_by: shadow`), the SLM ×4 to the pupil, an Olympus
   100× NA 1.45 (f 1.8 mm); `docs/phaseflux.md`.  No devices: its pattern is read from the
   SLM's label by the plugin, not as a state here.
-* **Abberior MINFLUX** (2026-12-19), recognised by its SLM's serial in Imspector's tree
+* **Abberior MINFLUX Vienna** (2026-12-19), recognised by its SLM's serial in Imspector's tree
   (`imspector/hwr/SLM640/slm/serial` LSH0804199): `na_set_by: disc` (its SLM, in the first
-  order, sets its own area) and f 1.8 mm; the rest its files say.  Which instrument it is,
-  by the lab's name, is to be confirmed.
+  order, sets its own area) and f 1.8 mm; the rest its files say.
 
 ## Two controls, two states, one value
 

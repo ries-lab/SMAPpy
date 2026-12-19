@@ -479,12 +479,12 @@ def test_an_msrs_optics_are_the_fits_on_auto_and_its_scans_are_saved_by_stack_an
     assert {k: values[k] for k in ("na", "excitation_nm", "emission_nm", "apd_um", "pinhole_mag", "iris")} == \
         {"na": 1.4, "excitation_nm": 640.0, "emission_nm": 667.5, "apd_um": 60.0, "pinhole_mag": 100.0,
          "iris": "disc"}
-    assert origin["na"] == "the file" and origin["pinhole_mag"] == "typed" and origin["iris"] == "Abberior MINFLUX"
+    assert origin["na"] == "the file" and origin["pinhole_mag"] == "typed" and origin["iris"] == "Abberior MINFLUX Vienna"
     options = scan_options(s, said=said)
     assert (options.na, options.apd_um, options.pinhole_mag) == (1.4, 60.0, 100.0)
     assert options.iris_z_mm == 0.0                              # the SLM's own area: a disc, no shadow
     state = ScannedBeamCalibration().describe(None, s)
-    assert state.hints["microscope"] == "Abberior MINFLUX" and state.notice.text.startswith("Abberior MINFLUX")
+    assert state.hints["microscope"] == "Abberior MINFLUX Vienna" and state.notice.text.startswith("Abberior MINFLUX Vienna")
     assert state.hints["objective.na"] == "1.4 (the file)" and "detector.magnification" not in state.hints
     assert state.hints["beam.iris"] == "iris, disc" and not state.active["beam.iris_mm"]
     assert state.shown["stack"] and ("Ch1 {7}", "Ch1 {7}") in state.choices["stack"]
