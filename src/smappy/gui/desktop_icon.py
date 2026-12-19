@@ -7,9 +7,14 @@ config's ``desktop_icon_offered`` -- and Preferences > General has the
 button for later.  Not on a window handed over from another (*Open in a new
 window*), nor on the offscreen platform the tests run on, and not while
 another window is asking something: it waits for that to be answered.
+
+Every start also renews an icon whose Python no longer runs SMAPpy
+(`start_repair`, `smappy.shortcut.repair`), on a thread of its own: it may
+ask another Python a question, and the window waits for nothing.
 """
 from __future__ import annotations
 
+import threading
 from typing import Optional
 
 from PySide6.QtCore import QObject, QTimer
@@ -26,6 +31,26 @@ TRIES = 20
 
 def due() -> bool:
     return not config.get(OFFERED, False) and not shortcut.exists()
+
+
+def repair_quietly() -> None:
+    """`shortcut.repair`, said in the output (the Mac launcher's log) and never raised: a
+    thread's exception would only be printed anyway, without saying whose it was."""
+    try:
+        renewed = shortcut.repair()
+        if renewed is not None:
+            print(f"desktop icon renewed for this SMAPpy, its Python was gone: {renewed}")
+    except Exception as error:
+        print(f"desktop icon not renewed: {error}")
+
+
+def start_repair() -> Optional[threading.Thread]:
+    """Not on the offscreen platform, where the tests run: they write no desktop."""
+    if QGuiApplication.platformName() == "offscreen":
+        return None
+    thread = threading.Thread(target=repair_quietly, name="desktop icon", daemon=True)
+    thread.start()
+    return thread
 
 
 def make_icon(parent: Optional[QWidget]) -> Optional[str]:

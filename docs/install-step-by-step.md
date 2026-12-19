@@ -115,6 +115,12 @@ Terminal window; what SMAPpy would have printed there goes to
 `~/Library/Logs/SMAPpy/gui.log` instead. Drag it into the Dock, or into your
 *Applications* folder, to have it there too.
 
+The icon keeps working when SMAPpy's Python changes under it -- a conda
+update to a new Python, an environment made again, another installation. If
+the Python it was made with is gone, it starts the `smappy-gui` your Terminal
+would start, and that SMAPpy renews the icon. If it finds none, it says so in
+a window: install SMAPpy again and run `smappy-gui --desktop-icon` once more.
+
 If you made a `SMAPpy.command` on the desktop with an earlier version of this
 guide, you can delete it: it is the same, with Terminal's icon.
 
@@ -199,6 +205,10 @@ one of the same name is replaced). Double-clicking it opens a black
 window and SMAPpy beside it; as before, keep the black window open while you
 work. Right-click the shortcut and choose *Pin to Start* or *Pin to taskbar*
 to have it there too (on Windows 11, under *Show more options*).
+
+If the Python the shortcut was made with goes away -- an environment made
+again, another installation -- the next start of SMAPpy, from PowerShell,
+renews it.
 
 ## Updating, and removing
 
