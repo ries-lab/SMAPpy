@@ -92,6 +92,15 @@ def preferences() -> Dict:
     return {**DEFAULTS, **(saved if isinstance(saved, dict) else {})}
 
 
+def working_folder() -> Path:
+    """The folder the assistant works in: the one chosen in *Start assistant*
+    (the preference ``folder``), else `launch.default_folder`.  Read each
+    time, so the server follows a folder chosen later."""
+    from ..assistant import launch
+    folder = preferences()["folder"]
+    return Path(folder).expanduser() if folder else launch.default_folder()
+
+
 def save_preferences(values: Dict) -> None:
     from .. import config
     config.set("assistant", {**preferences(), **values})
@@ -284,8 +293,7 @@ class AssistantControls(QObject):
             return
         # a folder of its own, the same each time; the data's beside it
         # (`launch`, "It works in a folder of its own")
-        folder = Path(prefs["folder"]).expanduser() if prefs["folder"] \
-            else launch.default_folder()
+        folder = working_folder()
         client = launch.CLIENTS[prefs["client"]]
         if prefs["client"] == "manual":
             # SMAPpy listens; the user starts theirs with what the settings copy

@@ -233,7 +233,12 @@ view, the batch window, the calibrations, the help.  In *act* mode it changes th
 each change is in *Edit > Undo* as one from a panel is.  The assistant
 cannot switch between the two; only you can.
 
-Files are written only under the folder after *writes under*.
+A try may write files into the assistant's own folder -- the one chosen in
+*Start assistant*, where its scripts and figures go -- so that a step whose
+file the next one needs, a bead registration say, can be tried in *suggest*
+mode too.  A file anywhere else is written only when you run the proposal,
+and a file already there is replaced only when you say so in SMAPpy's own
+dialog.
 
 **In act mode you see it work.**  A plugin it runs on the data opens where
 you would run it -- its section in its tab, or its own window -- with the

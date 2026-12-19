@@ -50,7 +50,7 @@ import time
 import traceback
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Optional, Sequence, Union
 
 import numpy as np
 
@@ -574,6 +574,11 @@ class Assistant:
         self.session = session
         self.mode = mode
         self.output = Path(output or Path.cwd()).expanduser()
+        # the folder the assistant works in (`assistant_pane.working_folder`), or a
+        # function giving it, read at each call; None headless.  A trial on a
+        # copy that writes only there is a trial in suggest mode too
+        # (`_trial_writes`)
+        self.own_folder: Optional[Union[Path, Callable[[], Path]]] = None
         # the files this assistant had written, which it writes again without
         # asking (`_settle_writes`): resolved paths
         self._wrote: set = set()
@@ -868,6 +873,26 @@ class Assistant:
     def _writes(self, cls, settings, relative: bool = True) -> List[Path]:
         return [path for _, path in self._write_fields(cls, settings, relative)]
 
+    def _trial_writes(self, writes: Sequence[Path]) -> bool:
+        """Whether a run on a copy that writes ``writes`` is still a trial in
+        suggest mode: every file inside the assistant's own folder.
+
+        A trial that wrote anything used to become a proposal, so a bead fit
+        whose registration file the next step needed could not be tried; the
+        assistant then imported SMAPpy's functions into a script of its own,
+        which suggest mode did not see and the session's history did not keep
+        (usage logs, 2026-12).  Its own folder is its scratch: nothing the
+        user's session reads is written there.  Anywhere else stays the
+        user's to agree to."""
+        folder = self._own_folder()
+        if folder is None or not writes:
+            return False
+        return all(_within(path, folder) for path in writes)
+
+    def _own_folder(self) -> Optional[Path]:
+        folder = self.own_folder() if callable(self.own_folder) else self.own_folder
+        return None if folder is None else Path(folder).expanduser()
+
     def _settle_writes(self, cls, settings, relative: bool = True):
         """Before a run that writes: ``(settings, notes)`` with every file that is
         there already either overwritten -- the user said so in SMAPpy's own
@@ -1101,6 +1126,8 @@ class Assistant:
                     "y_nm": [round(y0, 1), round(y1, 1)], "pixel_nm": round(pixel, 3)}
         return {
             "mode": self.mode, "output_folder": str(self.output),
+            # where a try on a copy may write files in suggest mode too
+            "own_folder": str(self._own_folder()) if self._own_folder() else None,
             # the code that runs, wherever it was installed: read and grep it
             "smappy": {"version": _version(), "source": str(source_folder())},
             "files": [{"number": n, "name": f.name, "path": f.path, "n": f.n,
@@ -1506,7 +1533,9 @@ class Assistant:
     @tool("Run a plugin.  apply=false (the default) tries it on a copy of the "
           "session: you get its text, numbers and figures and nothing "
           "changes.  apply=true runs it on the session -- in act mode; in "
-          "suggest mode it becomes a proposal for the user.  If the plugin "
+          "suggest mode it becomes a proposal for the user, and so does a try "
+          "that writes a file outside own_folder (session_state) -- never get "
+          "round one by running SMAPpy from a script.  If the plugin "
           "has a question before it runs (a long run, say) you get the "
           "question: put it to the user, then call again with confirm=true.",
           path={"type": "string", "description": "the plugin's path"},
@@ -1529,7 +1558,9 @@ class Assistant:
         values = self._settings(cls, self._in_output(cls, settings))
         self._layer(layer)
         writes = self._writes(cls, values)
-        if (apply or writes or path.startswith("File/Export/")) and not self._changing():
+        trial = not apply and self._trial_writes(writes)
+        writing = bool(writes) or path.startswith("File/Export/")
+        if (apply or (writing and not trial)) and not self._changing():
             self._checkable(check)
             return self._propose("run_plugin", {"path": path, "settings": settings or {},
                                                 "layer": layer, "apply": apply}, reason,
@@ -1666,7 +1697,8 @@ class Assistant:
             raise ToolError("the chain does not validate:\n" + "\n".join(errors))
         cls = chain_class(spec)
         writes = self._writes(cls, cls.Settings(), relative=False)
-        if (apply or writes) and not self._changing():
+        trial = not apply and self._trial_writes(writes)
+        if (apply or (writes and not trial)) and not self._changing():
             self._checkable(check)
             return self._propose("run_chain", {"chain": chain, "apply": apply}, reason,
                                  look=look, check=check)

@@ -34,6 +34,13 @@ found again whichever dataset is open.  The data is not here.
   number.  When a script's result goes into what you
   tell the user, say which part SMAPpy's plugins did and which your code
   did, and `record_own_code` it: the user then sees it in the history.
+* **Suggest mode covers your scripts too.**  In suggest mode a plugin run
+  that would change the session or write outside this folder is a proposal
+  for the user.  Try a run on a copy with `run_plugin` (`apply` false) and
+  name the files it writes inside this folder: that runs at once, in either
+  mode.  Never import SMAPpy's plugins or functions into a script to get
+  round a proposal -- the user chose to decide, and a script's run is in
+  no history.
 * **A plugin of the user's own** goes in their plugin folder,
   @@PLUGINS@@, not here; that folder has its own AGENTS.md on how to write one.
   Offer to turn a script worth keeping into one; write it only on a yes.

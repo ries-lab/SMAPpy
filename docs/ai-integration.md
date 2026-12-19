@@ -325,8 +325,13 @@ One switch, `mode`:
 
 * **suggest** -- reading and trying are allowed; a change is not made but
   recorded as a proposal (`proposals`), which the GUI shows with the
-  plugin's panel filled in for the user to run.  Exports, which write files
-  even on a copy, are proposals too.  In the GUI the changes to what is
+  plugin's panel filled in for the user to run.  Exports and other tries
+  that write files even on a copy are proposals too -- unless every file
+  is inside the assistant's own folder (`own_folder`, `gui/assistant_pane.working_folder`:
+  its scratch, which the session never reads), where a try runs at once,
+  so that a step whose file the next needs can be tried (2026-12: a bead
+  registration it could not try was run from a script instead, where suggest
+  mode could not see it).  In the GUI the changes to what is
   shown rather than to the data -- `set_filter`, `set_grouped`,
   `set_layer`, `show`, an action that only shows, `set_gui` on a form or
   the Render tab -- are made at once: the user sees them, and a proposal to look somewhere

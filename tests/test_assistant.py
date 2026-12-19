@@ -773,3 +773,33 @@ def test_read_values_counts_the_clusters_in_the_drawn_roi(tmp_path):
     expected = np.unique(ids[inside]).size
     assert expected > 1
     assert read["columns"]["cluster_id"]["n_unique"] == expected
+
+
+def test_a_try_that_writes_only_into_its_own_folder_runs_in_suggest_mode(tmp_path):
+    """A try whose files a next step needs became a proposal, and the
+    assistant ran SMAPpy's functions from a script of its own instead, where
+    suggest mode could not see it (usage logs, 2026-12).  Its own folder is
+    its scratch; a file anywhere else, or an applied run, stays a proposal."""
+    a = simulated(tmp_path, mode="suggest")
+    own = tmp_path / "assistant"
+    assert a.call("session_state")["own_folder"] is None
+    # no folder of its own (headless): a try that writes is proposed
+    answer = a.call("run_plugin", {"path": "File/Export/Image",
+                                   "settings": {"path": str(own / "view.png")}})
+    assert "proposed" in answer and not (own / "view.png").exists()
+    a.own_folder = lambda: own              # as the GUI's server sets it
+    assert a.call("session_state")["own_folder"] == str(own)
+    answer = a.call("run_plugin", {"path": "File/Export/Image",
+                                   "settings": {"path": str(own / "view.png")}})
+    assert "proposed" not in answer and (own / "view.png").is_file()
+    elsewhere = tmp_path / "data" / "view.png"
+    answer = a.call("run_plugin", {"path": "File/Export/Image",
+                                   "settings": {"path": str(elsewhere)}})
+    assert "proposed" in answer and not elsewhere.exists()
+    answer = a.call("run_plugin", {"path": "File/Export/Image", "apply": True,
+                                   "settings": {"path": str(own / "applied.png")}})
+    assert "proposed" in answer and not (own / "applied.png").exists()
+    chain = "steps:\n  - plugin: File/Export/Image\n    values: {path: %s}\n"
+    a.call("run_chain", {"chain": chain % (own / "chain.png")})
+    assert (own / "chain.png").is_file()
+    assert "proposed" in a.call("run_chain", {"chain": chain % (tmp_path / "chain.png")})

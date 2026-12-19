@@ -123,6 +123,9 @@ class AssistantServer(QObject):
         # a file a run would replace is asked about here, in SMAPpy's own window: the
         # user's click, never the model's word (`Assistant._settle_writes`)
         self.assistant.ask_overwrite = self.ask_overwrite
+        # its own folder, where a trial on a copy may write in suggest mode too
+        from .assistant_pane import working_folder
+        self.assistant.own_folder = working_folder
         # the output folder follows the first open file until the user sets one
         self.output_pinned = False
         self._follow_output()
