@@ -518,8 +518,25 @@ def connect(x, y, frame, dx: float = 50.0, dt: int = 1,
 
 
 def _inverse_variance(values) -> np.ndarray:
-    w = 1.0 / np.asarray(values, np.float64) ** 2
-    return np.where(np.isfinite(w), w, 1.0)           # SMAP: infinite weight -> 1
+    """``1 / precision^2``, a precision that says nothing weighing as a typical one.
+
+    A precision of 0, NaN or infinity (a fitter's failed error, a simulated or
+    imported table) has no usable weight.  SMAP gave it 1, which has units: 1 nm,
+    so next to neighbours of 5 nm a zero counted 25 times as much as each of them.
+    An infinite precision gave 0 here, and a blink made only of such rows had a
+    mean of 0/0, NaN (usage logs, 2026-12).  So such a row weighs the median of
+    the usable weights -- the table's typical precision -- and every weight is
+    positive, so no group's sum is 0.  With no usable precision at all, every
+    row weighs 1: the plain mean.
+    """
+    v = np.asarray(values, np.float64)
+    with np.errstate(divide="ignore", over="ignore", invalid="ignore"):
+        w = 1.0 / v ** 2
+    usable = np.isfinite(w) & (w > 0)               # neither 0, NaN nor infinite
+    if usable.all():
+        return w
+    typical = float(np.median(w[usable])) if usable.any() else 1.0
+    return np.where(usable, w, typical)
 
 
 def _weights(locs: Localizations) -> np.ndarray:

@@ -734,7 +734,9 @@ precision of the candidate and of the running position are used, and the
 bounds clamp $r$ itself rather than each $k \sigma$.  Files and channels
 are linked separately.  Each blink
 then becomes one row: positions weighted by $1/\sigma^2$ (x by `x_err_nm`,
-y by `y_err_nm`, z by `z_err_nm` where the table has them), photons and
+y by `y_err_nm`, z by `z_err_nm` where the table has them; a precision of
+0, NaN or infinity weighs as the median of the others, where SMAP gave it
+the weight of 1 nm), photons and
 background summed, precisions combined as $1/\sqrt{\sum_i 1/\sigma_i^2}$,
 the error of a summed quantity as $\sqrt{\sum_i \sigma_i^2}$, `logl_rel` the
 best, `frame` the first.  `n_in_group`, the number of frames the blink was

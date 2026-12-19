@@ -629,3 +629,25 @@ def test_rows_with_group_use_zero_are_in_no_group_and_the_rest_merge_without_the
     assert list(locs["group_id"]) == [g if g else -1 for g in group_index]   # -1: none
     assert list(locs["n_in_group"]) == [0, 0, 3, 3, 3, 0, 0, 2, 2, 0, 0]
     assert len(locs) == 11
+
+
+def test_a_precision_that_says_nothing_weighs_as_a_typical_one():
+    """A precision of 0, NaN or infinity is no weight: it counts as the
+    table's median, not as 1 nm (SMAP's 1, 25 times a 5 nm neighbour), and a
+    blink made only of such rows still has a mean rather than 0/0."""
+    import warnings
+    locs = Localizations({
+        "x_nm": np.array([0.0, 10.0, 100.0, 200.0, 300.0, 400.0], np.float32),
+        "y_nm": np.zeros(6, np.float32),
+        # group 1: one row of 5 nm, one of 0; group 2: all infinite; group 3: 5 and NaN
+        "x_err_nm": np.array([5.0, 0.0, np.inf, np.inf, 5.0, np.nan], np.float32),
+        "frame": np.arange(6, dtype=np.int64),
+    }, {"units": "nm"})
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        grouped = combine(locs, np.array([1, 1, 2, 2, 3, 3], np.int64))
+    x = np.asarray(grouped["x_nm"], np.float64)
+    # every usable precision is 5 nm, so the unusable rows weigh the same:
+    # each group's plain mean
+    assert x == pytest.approx([5.0, 150.0, 350.0], abs=1e-3)
+    assert np.isfinite(x).all()
