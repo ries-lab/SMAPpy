@@ -46,6 +46,13 @@ QUESTIONS = [
      "File/Export/Stack", ""),
     (["merge localizations in consecutive frames", "merge blinks grouping"],
      ("Panels/Render tab", "Analysis/Process/Layers"), ""),
+    # colocalisation, either spelling (the usage logs, 2026-12: a dual-colour
+    # origami test, whose question found neither)
+    (["colocalisation of two colours"],
+     ("Analysis/Process/Neighbourhood", "Analysis/Measure/Spatial statistics"), "log"),
+    (["are the two labels colocalized"],
+     ("Analysis/Process/Neighbourhood", "Analysis/Measure/Spatial statistics"), ""),
+    (["cross pair correlation colocalization"], "Analysis/Measure/Spatial statistics", ""),
 ]
 TOP = 5
 
@@ -76,6 +83,15 @@ def test_a_mode_named_only_in_a_setting_is_found():
 def test_word_forms_are_one_word():
     assert index.words("correction corrected correcting") == ["correct"] * 3
     assert index.words("process focus drifts") == ["process", "focus", "drift"]
+
+
+def test_british_and_american_spellings_are_one_word():
+    for british, american in [("colocalisation", "colocalization"),
+                              ("neighbourhood", "neighborhood"), ("colours", "colors"),
+                              ("analysed", "analyzed"), ("labelling", "labeling"),
+                              ("normalise", "normalize"), ("grey", "gray")]:
+        assert index.words(british) == index.words(american), british
+    assert index.words("analysis process focus") == ["analysi", "process", "focus"]
 
 
 def test_a_glossary_entry_searches_its_other_names():

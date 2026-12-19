@@ -102,11 +102,38 @@ def purpose(body: str, paragraphs: int = 2) -> str:
     return plain(" ".join(found[:paragraphs]))
 
 
+# British spellings onto American ones, so that either finds the other: the
+# pages are written in both (the module's spelling), and so are questions --
+# "colocalisation" found neither Neighbourhood nor Spatial statistics, whose
+# pages say "colocalization", nor "neighborhood" Neighbourhood (usage logs,
+# 2026-12).  Page and query are folded alike, so a word folded that has no
+# American twin ("noise" to "noize") still matches itself.
+_AMERICAN = (
+    (re.compile(r"(?<=\w\w)is(e|ed|es|ing|ation|ations|er|ers)$"), r"iz\1"),
+    (re.compile(r"(?<=l)ys(e|ed|ing)$"), r"yz\1"),                       # analyse
+    (re.compile(r"(col|neighb|behavi|fav|flav|hon|hum|lab|vap)our"), r"\1or"),
+    (re.compile(r"^(cent|fib|lit|met)re(s?)$"), r"\1er\2"),
+    (re.compile(r"^(cent|fib)red$"), r"\1ered"),
+    (re.compile(r"^(model|label|cancel|travel|signal|channel|level|pixel|total)"
+                r"l(ed|ing|er|ers)$"), r"\1\2"),
+    (re.compile(r"^grey"), "gray"),
+)
+
+
+def american(word: str) -> str:
+    """``word`` (lower case) in American spelling, where it is one of the
+    common British forms: -ise / -isation, -yse, -our, -re, a doubled l."""
+    for pattern, replacement in _AMERICAN:
+        word = pattern.sub(replacement, word)
+    return word
+
+
 def stem(word: str) -> str:
     """A word without its ending, crudely and the same way for page and query.
 
     Not English morphology -- "cluster" and "clusters" both become "clust",
-    which is all a match needs."""
+    which is all a match needs.  The spelling is American first (`american`)."""
+    word = american(word)
     for suffix in _SUFFIXES:
         if word.endswith(suffix) and len(word) - len(suffix) >= _STEM:
             return word[:-len(suffix)]

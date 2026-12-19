@@ -265,6 +265,14 @@ papers and in other software.
   0 for random positions.
 * **local density**: how many localizations lie within a radius of a
   localization -- a number per localization, not a region.
+* **colocalisation** (also called colocalization, cross-correlation, cross
+  pair correlation, or coordinate-based colocalisation): how much two labels
+  -- two colours, or two layers -- are found at the same places.  In SMLM it
+  is measured on the localizations rather than on pixels: as the cross pair
+  correlation of the two (*Spatial statistics*), or as the number of the
+  other label's localizations within a radius of each localization
+  (*Neighbourhood*), whose share above 0 is the fraction that has the other
+  label near it.
 * **Voronoi tessellation** (also called a Voronoi diagram): the division of
   the plane into one cell per localization, the part of the plane closer to
   it than to any other; a small cell means a dense neighbourhood.
