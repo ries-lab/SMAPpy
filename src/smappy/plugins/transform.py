@@ -322,9 +322,9 @@ def image_centre(image) -> tuple:
 
 def drift_of(path):
     """The drift curve a corrected file keeps: the ``/drift`` group of a
-    ``_driftc.hdf5`` (`drift.save_drift_corrected`), or what COMET or RCC
-    left in a file the session saved (`KeepsDrift`) -- run on their own, by
-    a chain, or by a fitter's *after the fit* (`kept_drift`)."""
+    ``_driftc.hdf5`` (`drift.save_drift_corrected`), or what a drift
+    correction left in a file the session saved (`KeepsDrift`) -- run on its
+    own, by a chain, or by a fitter's *after the fit* (`kept_drift`)."""
     import h5py
     from ..drift import Drift, load_drift
     from ..io.hdf5 import load_results
@@ -341,18 +341,20 @@ def drift_of(path):
     found = kept_drift(load_results(path))
     if found is not None:
         return Drift.from_dict(found)
-    raise ValueError(f"{path.name} keeps no drift curve: correct its drift with "
-                     "COMET or RCC and save it, or use its _driftc file")
+    raise ValueError(f"{path.name} keeps no drift curve: correct its drift (COMET, RCC, "
+                     "Fiducials, MBM) and save it, or use its _driftc file")
 
 
-DRIFT_PLUGINS = ("Analysis/Drift/COMET", "Analysis/Drift/RCC")
+# every plugin that keeps the drift curve it subtracted (`drift_result.KeepsDrift`)
+DRIFT_PLUGINS = ("Analysis/Drift/COMET", "Analysis/Drift/RCC", "Analysis/Drift/Fiducials",
+                 "Analysis/Drift/MBM")
 
 
 def kept_drift(saved: dict):
     """The drift curve among a file's kept results (`io.hdf5.load_results`), as plain data, or
-    None: COMET's or RCC's own entry, or one kept inside another's -- a fitter's *after the fit*
+    None: a drift correction's own entry, or one kept inside another's -- a fitter's *after the fit*
     or a chain keeps its steps' as ``{label: {"plugin", "label", "data"}}``
-    (`chain.restore_kept`).  COMET's or RCC's own entry first: it is the last run of that tool on
+    (`chain.restore_kept`).  A correction's own entry first: it is the last run of that tool on
     this table, made after the fit that finished it."""
     for plugin in DRIFT_PLUGINS:
         data = (saved.get(plugin) or {}).get("data") or {}

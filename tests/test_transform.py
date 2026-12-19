@@ -535,3 +535,22 @@ def test_a_frame_is_read_exactly_on_whole_pixels_bilinearly_between_and_filled_o
     assert exact.tolist() == [[0.0, 11.0]]
     between = sample_frames(stack, np.array([[0.5, 0.0], [1.0, 0.5], [9.0, 0.0]]), fill=-1.0)
     assert between.tolist() == [[0.5, 3.0, -1.0]]
+
+
+def test_the_drift_a_file_keeps_is_found_whichever_correction_left_it():
+    """COMET and RCC, and since 2026-12 Fiducials and MBM: on their own, or
+    inside a fitter's *after the fit* or a chain, the correction's own entry
+    first."""
+    from smappy.plugins.transform import kept_drift
+    curve = {"frames": [0, 10], "x": [0.0, 1.0]}
+    later = {"frames": [0, 10], "x": [0.0, 2.0]}
+    for plugin in ("Analysis/Drift/Fiducials", "Analysis/Drift/MBM", "Analysis/Drift/RCC"):
+        assert kept_drift({plugin: {"data": {"drift": curve}}}) == curve
+        nested = {"Localize/Gaussian 2D": {"data": {
+            "Drift": {"plugin": plugin, "label": "Drift", "data": {"drift": curve}}}}}
+        assert kept_drift(nested) == curve
+    both = {"Localize/Gaussian 2D": {"data": {
+        "Drift": {"plugin": "Analysis/Drift/COMET", "label": "Drift", "data": {"drift": curve}}}},
+            "Analysis/Drift/Fiducials": {"data": {"drift": later}}}
+    assert kept_drift(both) == later
+    assert kept_drift({"Analysis/Measure/Statistics": {"data": {"n": 3}}}) is None
