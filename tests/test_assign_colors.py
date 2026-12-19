@@ -429,3 +429,35 @@ def test_a_minflux_tables_detection_channel_ratio_is_its_photon_split():
     channel = np.asarray(result.locs["channel"])
     assigned = channel > 0
     assert assigned.mean() > 0.9 and (channel[assigned] == truth[assigned]).mean() > 0.99
+
+
+def test_the_colour_histogram_is_kept_as_numbers_and_drawn_again_from_them():
+    """The table keeps the colours, not where the cuts were: `keep` saves the
+    binned histogram, the modes and the settings -- plain data a file holds,
+    never a value per localization -- and `restore` draws the same figure."""
+    import json
+
+    import matplotlib
+    matplotlib.use("Agg")
+    from matplotlib.figure import Figure
+    locs, _ = simulate(n=20000, seed=7, **OVERLAP)
+    plugin = plugins.get("Analysis/After fit/Assign colours")()
+    for settings in (AssignColorSettings(mode="minima", exclusion=0.05),
+                     AssignColorSettings(mode="probabilistic")):
+        result = plugin(locs, Selection.all(len(locs)), settings)
+        saved = json.loads(json.dumps(plugin.keep(result)))    # what a file holds
+        histogram = saved["histogram"]
+        assert len(histogram["all"]) == settings.bins == len(histogram["edges"]) - 1
+        assert sum(histogram["all"]) == np.isfinite(result.locs["color_ratio"]).sum()
+        for k, counts in enumerate(histogram["colours"], 1):
+            assert sum(counts) == (result.locs["channel"] == k).sum()
+        assert histogram["modes"]["minima"] == pytest.approx(
+            list(result.data["modes"].minima))
+        again = plugin.restore(saved)
+        assert again.settings.mode == settings.mode
+        fresh, drawn = Figure(), Figure()
+        result.plot(fresh.subplots())
+        again.plot(drawn.subplots())
+        assert drawn.axes[0].get_title() == fresh.axes[0].get_title()
+        assert drawn.axes[0].get_xlim() == fresh.axes[0].get_xlim()
+    assert plugin.restore({"histogram": {"edges": [0, 1]}}) is None   # another version's

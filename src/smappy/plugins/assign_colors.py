@@ -42,8 +42,8 @@ there is open (docs/NOTES.md).
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Dict, Optional, Sequence, Tuple
+from dataclasses import asdict, dataclass, fields, is_dataclass
+from typing import Any, Dict, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -785,18 +785,43 @@ class AssignColors(Plugin):
 
         text = self._summary(values, modes, channel, probability, settings, seen)
         ctx.report(text.splitlines()[0])
+        histogram = colour_histogram(values, modes, channel, settings, seen)
         return Result(locs=locs if apply else None, text=text,
-                      plot=_plotter(values, modes, channel, settings, seen),
+                      plot=lambda ax: draw_colour_histogram(ax, histogram, settings),
                       plots={"intensities":
                              _intensity_plotter(values, modes, settings, seen)},
                       data={"modes": modes, "ratios": values, "channel": channel,
                             "probability": probability, "sigma": sigma,
-                            "posteriors": per_colour},
+                            "posteriors": per_colour, "histogram": histogram},
                       recipe=ColourRecipe(modes, settings),
                       settings=settings)
 
     def column_recipe_for(self, settings: AssignColorSettings) -> bool:
         return True               # the modes, then every block (`ColourRecipe`)
+
+    def keep(self, result: Result) -> Optional[Dict[str, Any]]:
+        """The colour histogram's numbers and the settings it was cut with: the
+        table keeps the colours (`channel`, `color_ratio`), not where the
+        cuts were or what the histogram looked like -- the first thing to look
+        at again when a colour seems wrong, run by hand or by *after the fit*."""
+        histogram = (result.data or {}).get("histogram")
+        if not histogram:
+            return None
+        settings = result.settings
+        return {"histogram": histogram,
+                "settings": asdict(settings) if is_dataclass(settings) else {}}
+
+    def restore(self, saved: Dict[str, Any]) -> Optional[Result]:
+        try:
+            names = {f.name for f in fields(AssignColorSettings)}
+            settings = AssignColorSettings(**{k: v for k, v in (saved.get("settings") or {}).items()
+                                              if k in names})
+            histogram = saved["histogram"]
+            modes_of(histogram)
+        except (KeyError, TypeError, ValueError):
+            return None              # another version's: no plot, never a failure
+        return Result(plot=lambda ax: draw_colour_histogram(ax, histogram, settings),
+                      settings=settings)
 
     def _summary(self, values: Ratios, modes: Modes, channel: np.ndarray,
                  probability: np.ndarray, settings: AssignColorSettings,
@@ -909,47 +934,73 @@ def _mode_width(modes: Modes, index: int, smoothing: float = 0.0) -> float:
     return float(np.sqrt(max(sigma ** 2 - (smoothing * step) ** 2, 0.0)))
 
 
-def _plotter(values: Ratios, modes: Modes, channel: np.ndarray,
-             settings: AssignColorSettings, seen: np.ndarray):
-    """A closure over the numbers, so the figure is drawn on the GUI thread."""
+def colour_histogram(values: Ratios, modes: Modes, channel: np.ndarray,
+                     settings: AssignColorSettings, seen: np.ndarray) -> Dict[str, Any]:
+    """The colour histogram as the few hundred numbers it is drawn from: r
+    binned over [-1, 1], all and per colour, the modes and the median
+    effective photons -- plain data, so that `AssignColors.keep` can save it
+    with the file and the figure is drawn again when the file is opened
+    (`draw_colour_histogram`).  The localizations' own r are in the table
+    already (`color_ratio`); this is what the figure needs without them."""
     r = values.r[seen]
     assigned = channel[seen]
-    n_eff = float(np.nanmedian(values.n_eff[seen]))
+    edges = np.linspace(-1, 1, settings.bins + 1)
+    low, high = np.nanpercentile(r, (0.1, 99.9))
+    return {
+        "edges": edges.tolist(),
+        "all": np.histogram(r, edges)[0].tolist(),
+        "colours": [np.histogram(r[assigned == k], edges)[0].tolist()
+                    for k in range(1, len(modes) + 1)],
+        "rejected": int((assigned == 0).sum()),
+        "n_eff": float(np.nanmedian(values.n_eff[seen])),
+        "view": [float(low), float(high)],
+        "modes": {name: np.asarray(getattr(modes, name), float).tolist()
+                  for name in ("maxima", "minima", "prior", "centers", "counts",
+                               "density")},
+    }
 
-    def plot(ax) -> None:
-        edges = np.linspace(-1, 1, settings.bins + 1)
-        ax.hist(r, bins=edges, color="0.85", label="all")
-        for k in range(1, len(modes) + 1):
-            part = r[assigned == k]
-            if len(part):
-                ax.hist(part, bins=edges, color=PALETTE[(k - 1) % len(PALETTE)],
-                        alpha=0.75, label=f"colour {k} ({len(part)})")
-        ax.plot(modes.centers, modes.density, color="0.35", lw=1)
-        for rho in modes.maxima:
-            ax.axvline(rho, color="0.2", ls=":", lw=1)
-        for m in modes.minima:
-            ax.axvline(m, color="k", lw=1.2)
-            if settings.mode == "minima" and settings.exclusion > 0:
-                ax.axvspan(m - settings.exclusion, m + settings.exclusion,
-                           color="k", alpha=0.10, lw=0)
-        if settings.mode == "probabilistic":
-            _draw_posteriors(ax, modes, n_eff, settings)
-        rejected = int((assigned == 0).sum())
-        ax.set_xlabel("r = (ch1 - ch2) / (ch1 + ch2)")
-        ax.set_ylabel("localizations")
-        ax.set_title(f"{settings.mode}: {len(r) - rejected} assigned, "
-                     f"{rejected} left at 0")
-        # r lives in [-1, 1] and the histogram is always binned over all of it,
-        # so that two runs are comparable; the view is where the data is
-        low, high = np.nanpercentile(r, (0.1, 99.9))
-        margin = max(0.1 * (high - low), 2 * (edges[1] - edges[0]))
-        ax.set_xlim(max(low - margin, -1), min(high + margin, 1))
-        # room above the tallest bar for the legend, which would otherwise sit
-        # on the posterior curves -- they run to 1 across the whole width
-        ax.set_ylim(0, ax.get_ylim()[1] * 1.28)
-        ax.legend(fontsize=8, loc="upper right", framealpha=0.9)
 
-    return plot
+def modes_of(kept: Dict[str, Any]) -> Modes:
+    """The `Modes` a kept histogram holds."""
+    return Modes(**{name: np.asarray(v, float) for name, v in kept["modes"].items()})
+
+
+def draw_colour_histogram(ax, kept: Dict[str, Any], settings: AssignColorSettings) -> None:
+    """The histogram of r with each colour's part, the smoothed density the
+    modes were read from, the modes and the boundaries -- from
+    `colour_histogram`'s numbers, the same figure fresh or restored."""
+    edges = np.asarray(kept["edges"], float)
+    modes = modes_of(kept)
+    ax.stairs(np.asarray(kept["all"]), edges, fill=True, color="0.85", label="all")
+    for k, counts in enumerate(kept["colours"], 1):
+        counts = np.asarray(counts)
+        if counts.any():
+            ax.stairs(counts, edges, fill=True, color=PALETTE[(k - 1) % len(PALETTE)],
+                      alpha=0.75, label=f"colour {k} ({int(counts.sum())})")
+    ax.plot(modes.centers, modes.density, color="0.35", lw=1)
+    for rho in modes.maxima:
+        ax.axvline(rho, color="0.2", ls=":", lw=1)
+    for m in modes.minima:
+        ax.axvline(m, color="k", lw=1.2)
+        if settings.mode == "minima" and settings.exclusion > 0:
+            ax.axvspan(m - settings.exclusion, m + settings.exclusion,
+                       color="k", alpha=0.10, lw=0)
+    if settings.mode == "probabilistic":
+        _draw_posteriors(ax, modes, kept["n_eff"], settings)
+    rejected = kept["rejected"]
+    ax.set_xlabel("r = (ch1 - ch2) / (ch1 + ch2)")
+    ax.set_ylabel("localizations")
+    ax.set_title(f"{settings.mode}: {int(np.sum(kept['all'])) - rejected} assigned, "
+                 f"{rejected} left at 0")
+    # r lives in [-1, 1] and the histogram is always binned over all of it,
+    # so that two runs are comparable; the view is where the data is
+    low, high = kept["view"]
+    margin = max(0.1 * (high - low), 2 * (edges[1] - edges[0]))
+    ax.set_xlim(max(low - margin, -1), min(high + margin, 1))
+    # room above the tallest bar for the legend, which would otherwise sit
+    # on the posterior curves -- they run to 1 across the whole width
+    ax.set_ylim(0, ax.get_ylim()[1] * 1.28)
+    ax.legend(fontsize=8, loc="upper right", framealpha=0.9)
 
 
 def _decide(first: np.ndarray, second: np.ndarray, modes: Modes,

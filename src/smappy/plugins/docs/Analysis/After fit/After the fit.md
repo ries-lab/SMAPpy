@@ -108,8 +108,11 @@ What a step keeps for its figure is kept in that file too: the drift curve
 above all.  A drift-corrected table no longer says what was subtracted, so
 the curve is what lets the correction be undone or applied to another file
 -- *Transform*'s source *another file's drift* reads it from the fitted file
-as from one corrected with RCC or COMET on its own.  Reopening the file, the
-fitter's *Show result* draws the steps' figures again.
+as from one corrected with RCC or COMET on its own.  *Assign colours* keeps
+its histogram -- the binned counts, the peaks, the boundaries and its
+settings -- since the table says which colour each localization was given
+but not where the cuts were.  Reopening the file, the fitter's *Show
+result* draws the steps' figures again.
 
 From the button, the steps get the session's localizations: all of them,
 every file, whatever the layers show.  Drift is estimated per file, as when

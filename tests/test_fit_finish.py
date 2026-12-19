@@ -300,6 +300,13 @@ def test_the_2c_fit_saves_the_table_with_its_colours_on_it(tmp_path):
     history = saved.metadata["history"]
     assert [entry["what"] for entry in history] == \
         ["Analysis/After fit/Assign colours"]
+    # and keeps the colour histogram, drawn again when the file is opened
+    from smappy.io.hdf5 import load_results
+    kept = load_results(out)[DualGaussianFit.path]["data"]
+    (entry,) = kept.values()
+    assert entry["plugin"] == "Analysis/After fit/Assign colours"
+    again = DualGaussianFit().restore(kept)
+    assert again is not None and any("Assign colours" in name for name in again.plots)
 
 
 def test_the_drift_curve_is_kept_and_undoes_the_correction():

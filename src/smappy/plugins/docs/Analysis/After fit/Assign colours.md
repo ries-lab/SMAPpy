@@ -1,6 +1,6 @@
 ---
 version: "3"
-covers: [smappy.plugins.assign_colors.ratios, smappy.plugins.assign_colors.find_modes, smappy.plugins.assign_colors.unclaimed_modes, smappy.plugins.assign_colors.assign_by_minima, smappy.plugins.assign_colors.log_likelihoods, smappy.plugins.assign_colors.variances, smappy.plugins.assign_colors.deviations, smappy.plugins.assign_colors.posteriors, smappy.plugins.assign_colors.assign_by_probability, smappy.plugins.assign_colors.region_polygons, smappy.plugins.assign_colors._mode_width, smappy.plugins.assign_colors.AssignColors, smappy.plugins.assign_colors.decide, smappy.plugins.assign_colors.ColourRecipe, smappy.plugins.assign_colors.photon_pair]
+covers: [smappy.plugins.assign_colors.ratios, smappy.plugins.assign_colors.colour_histogram, smappy.plugins.assign_colors.draw_colour_histogram, smappy.plugins.assign_colors.AssignColors.keep, smappy.plugins.assign_colors.find_modes, smappy.plugins.assign_colors.unclaimed_modes, smappy.plugins.assign_colors.assign_by_minima, smappy.plugins.assign_colors.log_likelihoods, smappy.plugins.assign_colors.variances, smappy.plugins.assign_colors.deviations, smappy.plugins.assign_colors.posteriors, smappy.plugins.assign_colors.assign_by_probability, smappy.plugins.assign_colors.region_polygons, smappy.plugins.assign_colors._mode_width, smappy.plugins.assign_colors.AssignColors, smappy.plugins.assign_colors.decide, smappy.plugins.assign_colors.ColourRecipe, smappy.plugins.assign_colors.photon_pair]
 ---
 
 ## What it does
@@ -75,7 +75,8 @@ from smappy.simulate import simulate
 from smappy.simulate.scene import two_colour_scene, with_components
 from smappy.simulate.settings import BlinkingSettings
 from smappy.plugins.assign_colors import (
-    AssignColorSettings, _intensity_plotter, _plotter, assign_by_minima,
+    AssignColorSettings, _intensity_plotter, assign_by_minima, colour_histogram,
+    draw_colour_histogram,
     assign_by_probability, find_modes, ratios)
 
 # the demo in two colours: its ring is dye 1, its lines and scattered points dye 2
@@ -135,8 +136,9 @@ boundaries is each colour's **share** of the sample.
 ```figure The histogram of $r$ for a simulated sample of two dyes ($\rho = -0.35$ and $+0.25$), as the plugin draws it.  Left: split at the minima.  The dotted lines are the peaks, the solid line the boundary, and the grey band around it is left undecided.  Right: probabilistic.  The dashed curves are the probability of each colour for a localization of median brightness, and the shaded stretches are what such a localization would not be given: the valley between the dyes, and the far tails.
 fig.set_size_inches(8.0, 3.4)
 left, right = fig.subplots(1, 2)
-_plotter(values, modes, by_minima, minima, seen)(left)
-_plotter(values, modes, by_probability, probabilistic, seen)(right)
+draw_colour_histogram(left, colour_histogram(values, modes, by_minima, minima, seen), minima)
+draw_colour_histogram(right, colour_histogram(values, modes, by_probability, probabilistic, seen),
+                      probabilistic)
 for ax in fig.axes:
     ax.tick_params(labelsize=7)
     ax.xaxis.label.set_fontsize(8); ax.yaxis.label.set_fontsize(8)
@@ -504,7 +506,11 @@ fit runs.
 Beside the table:
 
 * **The histogram of $r$** (the first figure above), coloured by what was
-  given.
+  given.  It is saved with the localization file -- the binned counts, the
+  peaks, the boundaries and the settings, a few hundred numbers -- so
+  reopening the file draws it again, also when the colours were assigned by
+  a fitter's *after the fit*.  The intensity plane needs every
+  localization's photons and is drawn only in the session that ran it.
 * **The intensity plane** (*intensities*, the second figure above).
 * **The text**: how many localizations were given a colour; each colour's
   ratio, count and share; the boundaries; for the probabilistic method the
