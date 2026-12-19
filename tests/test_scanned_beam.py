@@ -20,14 +20,16 @@ def app():
     return QApplication.instance() or QApplication([])
 
 
-def write_scan(path, stack, z_nm, label="1Dz29px", active="1"):
+def write_scan(path, stack, z_nm, label="1Dz29px", active="1", slm="001368904"):
     """``stack`` as the PhaseFLUX writes it: a Micro-Manager TIFF, each page's metadata its scan step in
-    volts, its SLM and its stage z."""
+    volts, its SLM (its serial ``slm``, which names the microscope: "" another's) and its stage z."""
     import tifffile
     with tifffile.TiffWriter(str(path)) as w:
         for plane, z in zip(stack, z_nm):
             md = {"Confocal-StepX": f"{STEP_V[0]:.6f}", "Confocal-StepY": f"{STEP_V[1]:.6f}",
                   "KopinSLM-Active": active, "KopinSLM-Label": label, "Event": json.dumps({"z_pos": z / 1000.0})}
+            if slm:
+                md["KopinSLM-Device"] = slm
             w.write(np.asarray(plane, np.uint16), extratags=[(51123, "s", 0, json.dumps(md), True)])
     return path
 
@@ -81,13 +83,13 @@ def test_the_form_shows_only_the_patterns_own_fields_and_what_an_empty_one_start
 def test_a_typed_value_is_held_and_auto_holds_a_half_moons_light_linear():
     pytest.importorskip("torch")
     from smappy.plugins.scanned_beam import scan_options
-    s = ScannedBeamSettings(pattern="half-moon")
+    s = ScannedBeamSettings(pattern="half-moon", microscope="PhaseFLUX")
     s.beam.na, s.beam.iris_x = 1.21, 0.0
     s.mask.step, s.mask.radius = 1.0, 0.6             # a radius is no half-moon's: not held
     options = scan_options(s, "1Dy")
     assert options.fixed == {"na": 1.21, "iris_centre": [0.0, None], "ellipticity_deg": 0.0, "mask_alpha": 1.0}
     assert options.mask_rotation_deg == 90.0 and options.polarisation == "linear"
-    s = ScannedBeamSettings(pattern="vortex")
+    s = ScannedBeamSettings(pattern="vortex", microscope="PhaseFLUX")
     s.beam.iris, s.beam.polarisation, s.mask.charge = "overfilled", "circular -", -1
     s.detector.offset = False
     options = scan_options(s)
@@ -177,7 +179,7 @@ def test_every_fit_appends_one_line_to_the_log(tmp_path):
     fit_one(s)
     lines = [json.loads(x) for x in (tmp_path / "lab" / "scanned_beam_log.jsonl").read_text().splitlines()]
     assert len(lines) == 2 and lines[0]["settings"] == lines[1]["settings"] and lines[0]["result"] is None
-    assert lines[0]["microscope"] is None and "beam_vs_axis_um" in lines[0]["numbers"]
+    assert lines[0]["microscope"] == "PhaseFLUX" and "beam_vs_axis_um" in lines[0]["numbers"]
 
 
 def test_the_photons_are_a_bleaching_curve_by_default_or_constant_or_free_per_slice():
@@ -376,7 +378,8 @@ def _imspector(lit: bool) -> str:
     laser = ("<item><active>1</active><id>MINFLUX640</id><power><calibrated>2</calibrated></power></item>"
              if lit else "")
     channel = ("Ch1", "DET4", 650e-9, 685e-9) if lit else ("Ch2", "PMT1", 500e-9, 550e-9)
-    slm = ("<SLM640><prop_driver>Hamamatsu SLM Driver</prop_driver><split_area>1</split_area><pattern_parameters>"
+    slm = ("<SLM640><prop_driver>Hamamatsu SLM Driver</prop_driver><slm><serial>LSH0804199</serial></slm>"
+           "<split_area>1</split_area><pattern_parameters>"
            "<beam_diameter>0.003</beam_diameter><radius>0.65 0.54</radius><phase_delay_vortex>-2 2</phase_delay_vortex>"
            "<offset><item><x>-1</x><y>-46</y></item><item><x>73</x><y>-79</y></item></offset>"
            "<aberrations><spherical>0</spherical><coma><x>0.05</x><y>-0.15</y></coma></aberrations>"
@@ -473,15 +476,15 @@ def test_an_msrs_optics_are_the_fits_on_auto_and_its_scans_are_saved_by_stack_an
     s = ScannedBeamSettings(path=str(path))
     s.detector.magnification = 100.0
     values, origin = optics(s, said)
-    assert values == {"na": 1.4, "excitation_nm": 640.0, "emission_nm": 667.5, "apd_um": 60.0, "pinhole_mag": 100.0}
-    assert origin["na"] == "the file" and origin["pinhole_mag"] == "typed"
+    assert {k: values[k] for k in ("na", "excitation_nm", "emission_nm", "apd_um", "pinhole_mag", "iris")} == \
+        {"na": 1.4, "excitation_nm": 640.0, "emission_nm": 667.5, "apd_um": 60.0, "pinhole_mag": 100.0,
+         "iris": "disc"}
+    assert origin["na"] == "the file" and origin["pinhole_mag"] == "typed" and origin["iris"] == "Abberior MINFLUX"
     options = scan_options(s, said=said)
     assert (options.na, options.apd_um, options.pinhole_mag) == (1.4, 60.0, 100.0)
     assert options.iris_z_mm == 0.0                              # the SLM's own area: a disc, no shadow
-    tiff = scan_options(ScannedBeamSettings())                  # a file that says nothing: PhaseFLUX's
-    assert (tiff.na, tiff.emission_nm, tiff.apd_um, tiff.pinhole_mag) == (1.45, 680.0, 90.0, 25.0)
-    assert tiff.iris_z_mm == 65.0                               # its iris's shadow, 65 mm before the SLM
     state = ScannedBeamCalibration().describe(None, s)
+    assert state.hints["microscope"] == "Abberior MINFLUX" and state.notice.text.startswith("Abberior MINFLUX")
     assert state.hints["objective.na"] == "1.4 (the file)" and "detector.magnification" not in state.hints
     assert state.hints["beam.iris"] == "iris, disc" and not state.active["beam.iris_mm"]
     assert state.shown["stack"] and ("Ch1 {7}", "Ch1 {7}") in state.choices["stack"]
@@ -491,6 +494,37 @@ def test_an_msrs_optics_are_the_fits_on_auto_and_its_scans_are_saved_by_stack_an
     assert entry_label(entries[1]) == "beads.msr  Ch1 {7}  bead 2"
     assert scan_entry(path) == str(path) and split_entry(str(path)) == (str(path), "", 0)
     assert result_path(path, "Ch1-7_b2") == tmp_path / "beads_Ch1-7_b2_beam.json"
+
+
+def test_the_microscope_is_the_one_the_file_names_and_a_tiff_of_another_is_not_a_phasefluxs(tmp_path):
+    from smappy.calibrate.scanned import read_scan, scan_microscope
+    from smappy.plugins.scanned_beam import microscope_of, optics, scan_options
+    stack, z = np.full((3, 8, 8), 5.0), np.array([-100.0, 0.0, 100.0])
+    ours = write_scan(tmp_path / "phaseflux.tif", stack, z)
+    other = write_scan(tmp_path / "other.tif", stack, z, slm="")
+    assert scan_microscope(ours).name == "PhaseFLUX" and scan_microscope(other).microscope is None
+    s = ScannedBeamSettings(path=str(ours))
+    values, origin = optics(s)
+    assert (values["iris"], values["iris_mm"], values["apd_um"], values["pinhole_mag"], values["slm_to_bfp"]) == \
+        ("shadow", 65.0, 90.0, 25.0, 4.0)
+    assert values["nm_per_v"] == (1324.0, 1907.0) and set(origin.values()) == {"PhaseFLUX"}
+    assert read_scan(ours).step_nm == pytest.approx((STEP_V[0] * 1324.0, STEP_V[1] * 1907.0), rel=1e-4)
+    assert scan_options(s, "1Dz29px").iris_z_mm == 65.0         # its iris's shadow, 65 mm before the SLM
+    # another microscope's TIFF: no shadow, an open detector, and its volts not read as the PhaseFLUX's
+    s = ScannedBeamSettings(path=str(other))
+    values, origin = optics(s)
+    assert (values["iris"], values["apd_um"], values["nm_per_v"]) == ("disc", 0.0, None)
+    assert scan_options(s, "1Dz29px").iris_z_mm == 0.0
+    with pytest.raises(ValueError, match="scanner is not known"):
+        read_scan(other)
+    state = ScannedBeamCalibration().describe(None, s)
+    assert state.hints["microscope"] == "not recognised" and state.notice.window == "microscope manager"
+    s.scan.nm_per_v_x = 1000.0                                   # one typed, the other the microscope's
+    s.microscope = "PhaseFLUX"
+    assert microscope_of(s)[0] == "PhaseFLUX" and optics(s)[0]["nm_per_v"] == (1000.0, 1907.0)
+    assert optics(s)[0]["iris"] == "shadow"
+    s.beam.iris = "disc"                                         # typed wins over the microscope's
+    assert optics(s)[1]["iris"] == "typed" and scan_options(s).iris_z_mm == 0.0
 
 
 @pytest.mark.slow

@@ -123,7 +123,10 @@ scans.
 
 Not recorded (from `PSF/20261127_meta.txt` and Jonas): the scanner's calibration, **1324 (x) / 1907 (y) nm per
 V**; the pinhole, **200 µm on 2026-11-27** (the SLM scans), **2 mm (open) on 2026-12-02 and 2026-12-03**; the
-iris's diameter; the objective; the flip mirror's position; the wave plates' settings.
+iris's diameter; the objective; the flip mirror's position; the wave plates' settings.  What SMAPpy's
+*Scanned beam calibration* needs of these is the PhaseFLUX's entry in the microscope database
+(`src/smappy/data/microscopes.json`, since 2026-12-19), recognised by the SLM's serial in every file
+(`KopinSLM-Device` 001368904): change it there (the microscope manager) when the instrument changes.
 
 ## 2. The SLM and the polarisation balance
 

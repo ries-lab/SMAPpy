@@ -8,9 +8,14 @@ enters the objective, the SLM pattern's place, step and size, the aberrations --
 holds one bead, no camera, no spline, and most of the window would be hidden for it.  As a plugin it runs in a
 chain, a batch and from the assistant as it does here.
 
-The defaults are the PhaseFLUX confocal's (the only scanning microscope with such scans yet): its scanner's
-calibration, the iris 65 mm before the SLM (measured), the SLM ×4 to the back aperture, the APD as a 90 µm disc behind ×25.
-How each was found: `.claude/skills/scanned-beads/SKILL.md`.  Torch is imported in `run` only.
+What is the microscope's -- its scanner's nm per volt, the objective, the detector and its magnification, what
+sets the excitation NA (the PhaseFLUX's iris 65 mm before its SLM, whose Fresnel shadow the pupil sees; an
+Abberior's SLM's own area), the relays -- is its entry in the microscope database (`microscope_db`, the
+microscope manager), found from the file (`calibrate.scanned.scan_microscope`) or named under *microscope*,
+never a constant here: until 2026-12-19 the PhaseFLUX's numbers were the defaults, and every TIFF was read as
+the PhaseFLUX's.  On *auto* a value is the one typed, else the file's (an .msr's optics), else the
+microscope's, else `GENERIC`'s.  How the PhaseFLUX's were found: `.claude/skills/scanned-beads/SKILL.md`.
+Torch is imported in `run` only.
 """
 from __future__ import annotations
 
@@ -53,24 +58,45 @@ HELD = "empty: learnt; a value: held at it"
 
 #: the optics a file does not say, the PhaseFLUX confocal's: the objective's NA, the laser, the beads' emission,
 #: the APD (90 µm behind ×25); the names `scan_beads.ScanOptions`'
-PHASEFLUX_OPTICS = {"na": 1.45, "excitation_nm": 640.0, "emission_nm": 680.0, "apd_um": 90.0, "pinhole_mag": 25.0}
-#: each optics value's field, and the key of what the file says (`calibrate.scanned.msr_optics`)
-OPTICS_FIELDS = {"na": ("objective.na", "na"), "excitation_nm": ("excitation_nm", "excitation_nm"),
-                 "emission_nm": ("detector.emission_nm", "emission_nm"),
-                 "apd_um": ("detector.diameter_um", "pinhole_um"),
-                 "pinhole_mag": ("detector.magnification", "magnification")}
+#: each value the fit takes from the microscope, by `ScanOptions`' names: its field (two for the scanner), the
+#: key of what an .msr says of it (`calibrate.scanned.msr_optics`), and its parameter in the microscope's entry
+SCOPE_VALUES = {
+    "na": (("objective.na",), "na", "NA"),
+    "excitation_nm": (("excitation_nm",), "excitation_nm", "excitation_nm"),
+    "emission_nm": (("detector.emission_nm",), "emission_nm", "emission_nm"),
+    "apd_um": (("detector.diameter_um",), "pinhole_um", "detector_um"),
+    "pinhole_mag": (("detector.magnification",), "magnification", "detector_magnification"),
+    "iris": (("beam.iris",), None, "na_set_by"),
+    "iris_mm": (("beam.iris_mm",), None, "iris_to_slm_mm"),
+    "slm_to_bfp": (("beam.slm_to_bfp",), None, "slm_to_pupil"),
+    "focal_mm": (("objective.focal_mm",), None, "focal_mm"),
+    "nm_per_v": (("scan.nm_per_v_x", "scan.nm_per_v_y"), None, "scanner_nm_per_v"),
+}
+#: what a microscope the database does not know is fitted with: an aperture in a pupil plane (no shadow: that
+#: is the PhaseFLUX's iris), an open detector, the relays 1:1 and no scanner calibration (the step typed)
+GENERIC = {"na": 1.4, "excitation_nm": 640.0, "emission_nm": 680.0, "apd_um": 0.0, "pinhole_mag": 1.0,
+           "iris": "disc", "iris_mm": 0.0, "slm_to_bfp": 1.0, "focal_mm": 1.8, "nm_per_v": None}
+#: an entry's ``na_set_by``, as *what sets the NA* names it
+NA_SET_BY = {"shadow": "shadow", "disc": "disc", "objective": "overfilled", "overfilled": "overfilled"}
 
 #: what `describe` read of a file, by (path, modification time): it is asked after every edit
 _SEEN: Dict[Tuple[str, float], dict] = {}
+#: the microscope a file was found to be from (`microscope_of`), by file, stack, name and database revision
+_SCOPES: Dict[tuple, tuple] = {}
+
+
+def _microscope_choices():
+    from ..microscope_db import choices
+    return choices()
 
 
 @dataclass
 class ScanPart:
-    nm_per_v_x: float = param(1324.0, label="scanner x", unit="nm/V", min=0.0,
-                              help="the scanner's calibration: what one volt of the scan moves the beam, in the "
-                                   "sample (PhaseFLUX: 1324 x, 1907 y)")
-    nm_per_v_y: float = param(1907.0, label="scanner y", unit="nm/V", min=0.0,
-                              help="the scanner's calibration in y")
+    nm_per_v_x: Optional[float] = param(None, label="scanner x", unit="nm/V", min=0.0,
+                                        help="the scanner's calibration: what one volt of the scan moves the beam, "
+                                             "in the sample; auto: the microscope's (PhaseFLUX: 1324 x, 1907 y)")
+    nm_per_v_y: Optional[float] = param(None, label="scanner y", unit="nm/V", min=0.0,
+                                        help="the scanner's calibration in y; auto: the microscope's")
     step_nm: Optional[float] = param(None, label="scan step", unit="nm", min=0.0,
                                      help="auto: the file's (a TIFF's Confocal-StepX/Y times the scanner's "
                                           "calibration, an .msr's axes); typed for a file that does not record it")
@@ -90,9 +116,10 @@ class ScanPart:
 class ObjectivePart:
     na: Optional[float] = param(None, label="NA", min=0.1, max=1.7,
                                 help="the objective's: the learnt NA's upper bound; auto: the file's objective, "
-                                     "else 1.45 (PhaseFLUX)")
-    focal_mm: float = param(1.8, label="focal length", unit="mm", min=0.1,
-                            help="the objective's: with the NA, the back aperture's radius")
+                                     "else the microscope's")
+    focal_mm: Optional[float] = param(None, label="focal length", unit="mm", min=0.1,
+                                      help="the objective's: with the NA, the back aperture's radius; auto: the "
+                                           "microscope's")
     n_imm: float = param(1.518, label="immersion index", min=1.0, max=2.0, advanced=True,
                          help="the immersion medium's refractive index")
     n_med: float = param(1.33, label="sample index", min=1.0, max=2.0,
@@ -108,11 +135,13 @@ class BeamPart:
     iris: str = param("auto", label="what sets the NA", choices=IRIS_CHOICES,
                       help="an overfilled iris sets the excitation NA: its Fresnel shadow (it stands before the SLM) or "
                            "a disc in a pupil plane; or the objective's aperture cuts a wide beam.  Auto: the "
-                           "PhaseFLUX's shadow for a TIFF, a disc for an Abberior .msr (the SLM's own area)")
-    iris_mm: float = param(65.0, label="iris to SLM", unit="mm", min=0.0,
-                           help="how far before the SLM the iris stands: its Fresnel shadow is what the pupil sees")
-    slm_to_bfp: float = param(4.0, label="SLM to pupil", unit="×", min=0.01,
-                              help="the relays' magnification from the SLM to the objective's back focal plane")
+                           "microscope's (the PhaseFLUX: a shadow; an Abberior: its SLM's own area, a disc)")
+    iris_mm: Optional[float] = param(None, label="iris to SLM", unit="mm", min=0.0,
+                                     help="how far before the SLM the iris stands: its Fresnel shadow is what the "
+                                          "pupil sees; auto: the microscope's (PhaseFLUX: 65)")
+    slm_to_bfp: Optional[float] = param(None, label="SLM to pupil", unit="×", min=0.01,
+                                        help="the relays' magnification from the SLM to the objective's back focal "
+                                             "plane; auto: the microscope's (PhaseFLUX: 4)")
     na: Optional[float] = param(None, label="excitation NA", min=0.5, max=1.7, help=HELD)
     na_start: Optional[float] = param(None, label="NA to start from", min=0.5, max=1.7, advanced=True,
                                       help="auto: 1.0 for a Gaussian beam, 1.2 with a pattern")
@@ -178,15 +207,15 @@ class RetarderPart:
 class DetectorPart:
     diameter_um: Optional[float] = param(None, label="detector", unit="µm", min=0.0,
                                          help="the detector's (or pinhole's) diameter where it is; 0 an open "
-                                              "detector; auto: an .msr's pinhole, else 90 (PhaseFLUX: the APD "
-                                              "acts as 90 µm behind ×25)")
+                                              "detector; auto: an .msr's pinhole, else the microscope's "
+                                              "(PhaseFLUX: the APD acts as 90 µm behind ×25)")
     magnification: Optional[float] = param(None, label="sample to detector", unit="×", min=0.01,
                                            help="the magnification from the sample to that plane; auto: an .msr's "
-                                                "objective times Imspector's system magnification, else ×25 "
-                                                "(PhaseFLUX: ×25 to the APD, ×83.3 to the pinhole)")
+                                                "objective times Imspector's system magnification, else the "
+                                                "microscope's (PhaseFLUX: ×25 to the APD, ×83.3 to the pinhole)")
     emission_nm: Optional[float] = param(None, label="emission", unit="nm", min=300.0, max=1200.0,
                                          help="the beads' emission, for the detection's PSF; auto: the middle of "
-                                              "an .msr's detection band, else 680")
+                                              "an .msr's detection band, else the microscope's")
     offset: bool = param(True, label="learn its offset",
                          help="the detector's offset from the beam, learnt; off: held centred")
 
@@ -220,12 +249,15 @@ class ScannedBeamSettings:
     bead: int = param(0, label="bead", min=0, beside=True,
                       help="which bead of the field, brightest first; 0: the whole field when it holds one bead, "
                            "the brightest when it holds more")
+    microscope: str = param("", label="microscope", choices=_microscope_choices,
+                            help="auto: the one the file names (the microscope database, the microscope manager); "
+                                 "what the file does not say -- scanner, detector, what sets the NA -- is its")
     pattern: str = param("auto", label="SLM pattern", choices=PATTERN_CHOICES,
                          help="auto: from the SLM's label, and none for a file named 'bypass' or 'gauss'; top-hat a z "
                               "donut, half-moon an x or y donut, vortex a 2-D donut")
     excitation_nm: Optional[float] = param(None, label="excitation", unit="nm", min=300.0, max=1200.0,
                                            help="the laser's wavelength; auto: an .msr's laser lit for the "
-                                                "channel, else 640")
+                                                "channel, else the microscope's")
     scan: ScanPart = param(default_factory=ScanPart, label="scan", collapsed=True)
     objective: ObjectivePart = param(default_factory=ObjectivePart, label="objective", collapsed=True)
     beam: BeamPart = param(default_factory=BeamPart, label="beam", collapsed=True)
@@ -289,7 +321,7 @@ class ScannedBeamCalibration(Plugin):
         if settings.path:
             s = settings.scan
             try:
-                seen = _seen(settings.path, (s.nm_per_v_x, s.nm_per_v_y), settings.stack)
+                seen = _seen(settings.path, optics(settings)[0]["nm_per_v"], settings.stack)
             except Exception as error:  # noqa: BLE001 -- any unreadable file: the form says why
                 problem = f"{Path(settings.path).name}: {error}"
         pattern = settings.pattern if settings.pattern != "auto" else seen.get("pattern", "none")
@@ -319,9 +351,21 @@ class ScannedBeamCalibration(Plugin):
             parts.insert(0, seen["stack"])
             parts.append("the beads are found and cut at the run")
         parts.append(f"pattern: {pattern}")
+        scope = microscope_of(settings)[0]
+        if scope:
+            parts.insert(0, scope)
         missing = [what for what, key, typed in (("scan step", "step_nm", s.step_nm),
                                                  ("z positions", "z_nm", s.z_step_nm))
                    if key not in seen and not typed]
+        if not scope:
+            unknown = (f"no microscope {settings.microscope!r} in the database" if settings.microscope else
+                       "the microscope is not recognised")
+            state.notice = Notice(f"{', '.join(parts)}; {unknown}: what the file does not say is generic -- an "
+                                  "aperture in the pupil, an open detector" + (", and the scan step must be typed"
+                                                                               if missing else "")
+                                  + ".  Choose it under microscope, or enter it in the microscope manager",
+                                  "Microscope manager...", "microscope manager", kind="warning")
+            return state
         if missing:
             state.notice = Notice(f"{', '.join(parts)}; the file does not record its {' or '.join(missing)}: type "
                                   "them under scan", kind="warning")
@@ -331,22 +375,86 @@ class ScannedBeamCalibration(Plugin):
         return state
 
 
-def optics(settings: ScannedBeamSettings, said: Optional[dict] = None) -> Tuple[dict, dict]:
-    """The optics the fit takes, by `ScanOptions`' names, and where each came from: typed, the file's
-    (``said``, `calibrate.scanned.msr_optics`), else the PhaseFLUX confocal's (`PHASEFLUX_OPTICS`)."""
+def microscope_of(settings: ScannedBeamSettings) -> Tuple[str, Dict[str, object], Optional[str]]:
+    """The microscope of ``settings.path`` -- the one *microscope* names, else the one its tags identify
+    (`calibrate.scanned.scan_microscope`) -- its name ("" none), what its entry gives of `SCOPE_VALUES` by
+    their names here, and the entry's version.  Read once per file, stack, name and database revision: the form
+    asks after every edit, and the microscope manager's save is a new revision."""
+    from ..calibrate.scanned import scan_microscope
+    from ..microscope_db import database, revision
+    database()
+    path = settings.path or ""
+    try:
+        mtime = Path(path).stat().st_mtime if path else 0.0
+    except OSError:
+        mtime = 0.0
+    key = (path, mtime, settings.stack, settings.microscope, revision())
+    if key not in _SCOPES:
+        found = scan_microscope(path, settings.stack, settings.microscope)
+        given: Dict[str, object] = {}
+        for name, (_, _, parameter) in SCOPE_VALUES.items():
+            value = found.values.get(parameter) if found.microscope is not None else None
+            if value in (None, ""):
+                continue
+            try:
+                if name == "iris":
+                    value = NA_SET_BY.get(str(value).strip().lower())
+                elif name == "nm_per_v":
+                    value = tuple(float(v) for v in value) if isinstance(value, (list, tuple)) else (float(value),) * 2
+                else:
+                    value = float(value)
+            except (TypeError, ValueError):
+                value = None
+            if value is not None:
+                given[name] = value
+        _SCOPES[key] = (found.name, given, found.version)
+    return _SCOPES[key]
+
+
+def _typed(settings, dotted: str):
+    value = settings
+    for part in dotted.split("."):
+        value = getattr(value, part)
+    return None if value == "auto" else value
+
+
+def optics(settings: ScannedBeamSettings, said: Optional[dict] = None,
+           scope: Optional[tuple] = None) -> Tuple[dict, dict]:
+    """What the fit takes of the microscope, by `ScanOptions`' names (`SCOPE_VALUES`), and where each came
+    from: typed, else what the file says (``said``, `calibrate.scanned.msr_optics`), else the microscope's
+    entry (its name), else `GENERIC`'s ("default").  The scanner's x and y each typed or not; ``scope`` is
+    `microscope_of`'s, found when not given."""
     said = said or {}
-    values, origin = {}, {}
-    for name, (where, key) in OPTICS_FIELDS.items():
-        typed = settings
-        for part in where.split("."):
-            typed = getattr(typed, part)
-        if typed is not None:
-            values[name], origin[name] = float(typed), "typed"
-        elif said.get(key) is not None:
-            values[name], origin[name] = float(said[key]), "the file"
+    name, given, _ = scope if scope is not None else microscope_of(settings)
+    values: Dict[str, object] = {}
+    origin: Dict[str, str] = {}
+    for key, (fields, file_key, _) in SCOPE_VALUES.items():
+        typed = [_typed(settings, f) for f in fields]
+        if key == "nm_per_v":
+            entry = given.get(key) or (None, None)
+            pair = tuple(float(t) if t is not None else e for t, e in zip(typed, entry))
+            if any(t is not None for t in typed):
+                values[key], origin[key] = (pair if None not in pair else None), "typed"
+            elif key in given:
+                values[key], origin[key] = tuple(given[key]), name
+            else:
+                values[key], origin[key] = None, "default"
+            continue
+        if typed[0] is not None:
+            values[key], origin[key] = (typed[0] if key == "iris" else float(typed[0])), "typed"
+        elif file_key and said.get(file_key) is not None:
+            values[key], origin[key] = float(said[file_key]), "the file"
+        elif key in given:
+            values[key], origin[key] = given[key], name
         else:
-            values[name], origin[name] = PHASEFLUX_OPTICS[name], "PhaseFLUX"
+            values[key], origin[key] = GENERIC[key], "default"
     return values, origin
+
+
+def _hint(value, origin: str) -> str:
+    """A field's hint on *auto*: its value and, where it is not the microscope's own, whose."""
+    text = dict(IRIS_CHOICES).get(value, value) if isinstance(value, str) else f"{value:g}"
+    return text + {"the file": " (the file)", "default": " (no microscope)"}.get(origin, "")
 
 
 def _form_state(settings: ScannedBeamSettings, pattern: str, slm: str, said: Optional[dict] = None) -> FormState:
@@ -371,12 +479,20 @@ def _form_state(settings: ScannedBeamSettings, pattern: str, slm: str, said: Opt
               "beam.iris_x": not over, "beam.iris_y": not over, "mask.radius_start": m.radius is None,
               "detector.offset": optics(settings, said)[0]["apd_um"] > 0}
     hints = {}
-    if b.iris == "auto":
-        hints["beam.iris"] = dict(IRIS_CHOICES)[iris]
     values, origin = optics(settings, said)
-    for name, (where, _) in OPTICS_FIELDS.items():
-        if origin[name] != "typed":
-            hints[where] = f"{values[name]:g}" + (" (the file)" if origin[name] == "the file" else "")
+    for name, (fields, _, _) in SCOPE_VALUES.items():
+        if origin[name] == "typed" and name != "nm_per_v":
+            continue
+        if name == "nm_per_v":
+            for k, where in enumerate(fields):
+                if _typed(settings, where) is None:
+                    hints[where] = (_hint(values[name][k], origin[name]) if values[name] is not None
+                                    else "not known: type it, or the scan step")
+            continue
+        hints[fields[0]] = _hint(values[name], origin[name])
+    if not settings.microscope:
+        scope = microscope_of(settings)[0]
+        hints["microscope"] = scope or ("not recognised" if settings.path else "from the file")
     for key, value in (("beam.na", f"from {_na_start(pattern, b):g}"), ("beam.iris_x", "from 0"),
                        ("beam.iris_y", "from 0"), ("beam.fill_width", "from 1"), ("beam.fall_off", "from 0.1"),
                        ("beam.angle_deg", "from 0"), ("mask.centre_x", "from 0"), ("mask.centre_y", "from 0"),
@@ -447,7 +563,7 @@ def fit_one(settings: ScannedBeamSettings, progress=None, cancel=None, report=No
 
     from ..calibrate.scanned import read_scan
     s = settings.scan
-    scan = read_scan(settings.path, (s.nm_per_v_x, s.nm_per_v_y), s.step_nm, s.z_step_nm, settings.stack,
+    scan = read_scan(settings.path, optics(settings)[0]["nm_per_v"], s.step_nm, s.z_step_nm, settings.stack,
                      settings.bead, s.box_um)
     options = scan_options(settings, scan.slm, scan.name, scan.optics)
     if report is not None:
@@ -501,7 +617,7 @@ def open_saved(path, scan_path=None) -> Fitted:
         raise FileNotFoundError(f"the scan of {Path(path).name} is not where it was fitted ({settings.path})")
     settings = dataclasses.replace(settings, path=str(found))
     s = settings.scan
-    scan = read_scan(found, (s.nm_per_v_x, s.nm_per_v_y), s.step_nm, s.z_step_nm,
+    scan = read_scan(found, optics(settings)[0]["nm_per_v"], s.step_nm, s.z_step_nm,
                      entry["result"].get("stack", settings.stack), entry["result"].get("bead", settings.bead),
                      s.box_um)
     options = scan_options(settings, scan.slm, scan.name, scan.optics)
@@ -569,7 +685,7 @@ def _rotation_start(mask: PatternPart, slm: str) -> float:
 
 def scan_options(settings: ScannedBeamSettings, slm: str = "", name: str = "", said: Optional[dict] = None):
     """The settings as `uipsf.workflows.scan_beads.ScanOptions`: the pattern resolved from the file, the optics
-    on *auto* from what the file says (``said``) else the PhaseFLUX confocal's (`optics`), every value field
+    on *auto* from what the file says (``said``) else the microscope's (`optics`), every value field
     typed held (`ScanOptions.fixed`), an overfilled objective as the skill fits it (the iris held open and
     centred, a flat fill), and the beam held at another fit's with *beam from*."""
     import dataclasses
@@ -579,9 +695,9 @@ def scan_options(settings: ScannedBeamSettings, slm: str = "", name: str = "", s
     from ..calibrate.scanned import pattern_of
     pattern = settings.pattern if settings.pattern != "auto" else pattern_of(slm, name)
     b, m, o, d, f, s = settings.beam, settings.mask, settings.objective, settings.detector, settings.fit, settings.scan
-    iris = iris_of(settings)
-    overfilled = iris == "overfilled"
     seen, _ = optics(settings, said)
+    iris = seen["iris"]
+    overfilled = iris == "overfilled"
     fixed: Dict[str, object] = {}
     same: Dict[str, object] = {}
     if b.beam_from:
@@ -633,8 +749,8 @@ def scan_options(settings: ScannedBeamSettings, slm: str = "", name: str = "", s
         na=seen["na"], n_imm=o.n_imm, n_med=o.n_med, excitation_nm=seen["excitation_nm"],
         emission_nm=seen["emission_nm"],
         bead_radius_nm=o.bead_nm / 2, flip=s.flip, z_max_um=s.z_range_um, modes=parse_modes(b.modes),
-        na_start=_na_start(pattern, b), fill=fill, iris=True, iris_z_mm=b.iris_mm if iris == "shadow" else 0.0,
-        f_obj_mm=o.focal_mm, slm_to_bfp=b.slm_to_bfp, polarisation="linear" if chi == 0.0 else "elliptical",
+        na_start=_na_start(pattern, b), fill=fill, iris=True, iris_z_mm=seen["iris_mm"] if iris == "shadow" else 0.0,
+        f_obj_mm=seen["focal_mm"], slm_to_bfp=seen["slm_to_bfp"], polarisation="linear" if chi == 0.0 else "elliptical",
         mask=pattern, mask_radius=m.radius_start, mask_rotation_deg=_rotation_start(m, slm), mask_charge=m.charge,
         balance=m.balance and pattern in ("top-hat", "half-moon"), retarder=order,
         retarder_rotation_deg=r.rotation_deg or 0.0, retarder_hwp=bool(order) and r.setup == "circular + HWP",
@@ -674,21 +790,20 @@ def _seen(path: str, nm_per_v, stack: str = "") -> dict:
 
 
 def iris_of(settings: "ScannedBeamSettings") -> str:
-    """*what sets the NA* as the fit takes it.  On *auto* the PhaseFLUX's iris, which stands 65 mm before its
-    SLM and casts a Fresnel shadow, for a TIFF; for an Abberior .msr a disc in the pupil plane -- there the SLM
-    works in its first order, so only the area its grating covers reaches the sample, a hard edge on a plane
-    conjugate to the pupil, and no iris stands before it."""
-    from ..calibrate.scanned import is_msr
-    if settings.beam.iris != "auto":
-        return settings.beam.iris
-    return "disc" if settings.path and is_msr(settings.path) else "shadow"
+    """*what sets the NA* as the fit takes it: on *auto* the microscope's -- the PhaseFLUX's iris, which stands
+    65 mm before its SLM and casts a Fresnel shadow; an Abberior's SLM, used in its first order, so only the
+    area its grating covers reaches the sample, a hard edge in a plane conjugate to the pupil (a disc) -- and
+    for a microscope not known, a disc."""
+    return str(optics(settings)[0]["iris"])
 
 
 def _scan_record(scan, settings: ScannedBeamSettings) -> dict:
     """What the result line keeps of where the scan came from: an .msr's stack, the bead cut out of the field
     and its box, how many beads the field held, and the optics as the fit took them and from where."""
-    values, origin = optics(settings, scan.optics)
-    out = {"optics": values, "optics_from": origin}
+    scope = microscope_of(settings)
+    values, origin = optics(settings, scan.optics, scope)
+    out = {"optics": values, "optics_from": origin, "microscope": scope[0] or None,
+           "microscope_version": scope[2]}
     if scan.stack_name:
         out["stack"] = scan.stack_name
     if scan.bead:
@@ -699,7 +814,7 @@ def _scan_record(scan, settings: ScannedBeamSettings) -> dict:
         out["file_optics"] = {k: v for k, v in scan.optics.items() if k != "lasers"}
     if scan.slm_settings:
         out["slm_settings"] = scan.slm_settings
-    out["iris"] = iris_of(settings)
+    out["iris"] = values["iris"]
     return out
 
 
@@ -1060,15 +1175,15 @@ def log_numbers(row: dict) -> Dict[str, object]:
 
 def log_fit(fitted: "Fitted") -> Path:
     """One line appended to the log (`log_path`) for a fit: when, which scan (and stack), where its result
-    went, its key numbers (`log_numbers`) and the settings' hash.  ``microscope`` and its database entry's
-    ``version`` stay None until the optical path (§8a step 1) names them, so lines written now read alike
-    later."""
+    went, its key numbers (`log_numbers`) and the settings' hash, and the microscope and its database entry's
+    ``version`` (None: the current entry) -- None for a microscope not known."""
     row = fitted.fit.row
     entry = {"date": row.get("fitted") or datetime.now().isoformat(timespec="seconds"),
              "scan": str(fitted.path), "stack": row.get("stack"), "bead": row.get("bead"),
              "result": str(fitted.saved) if fitted.saved is not None else None,
              "numbers": log_numbers(row), "settings": settings_hash(fitted.settings),
-             "plugin_version": ScannedBeamCalibration.version, "microscope": None, "microscope_version": None}
+             "plugin_version": ScannedBeamCalibration.version, "microscope": row.get("microscope"),
+             "microscope_version": row.get("microscope_version")}
     path = log_path(fitted.settings)
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "a", encoding="utf-8") as f:

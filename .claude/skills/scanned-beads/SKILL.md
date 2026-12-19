@@ -16,7 +16,12 @@ this file when it is wrong.
 ## In SMAPpy: the plugin and its window
 
 *Localize > Scanned beam calibration* (`src/smappy/plugins/scanned_beam.py`) runs the same fit as
-`confocal_gauss_stack.py` (both call `uipsf.workflows.scan_beads`), its defaults the PhaseFLUX's below.  Its
+`confocal_gauss_stack.py` (both call `uipsf.workflows.scan_beads`).  What the files do not say -- scanner,
+detector, iris, relays, objective -- is the microscope's entry in SMAPpy's microscope database
+(`src/smappy/data/microscopes.json`, *PhaseFLUX* and *Abberior MINFLUX*; the microscope manager), the file's
+microscope found by its SLM's serial (`KopinSLM-Device` 001368904 in every PhaseFLUX TIFF); a TIFF of another
+microscope is not fitted with the PhaseFLUX's numbers.  A change to the instrument (a new pinhole, the iris
+moved) is a change of that entry, and of `docs/phaseflux.md`.  Its
 button opens a window (`calibrate/scanned_window.py`): the day's scans in a list, fitted only on *Fit*, a table
 of their numbers, *Browse stacks*, *Open result* (a saved `<scan>_beam.json` drawn again).  Each beam and
 pattern parameter is a field: empty, learnt; typed, held (`ScanOptions.fixed`).  The pattern comes from the
@@ -73,7 +78,7 @@ What a fit needs from it, in short:
   to pinhole ×83.3, sample to APD ×25.  Pupil coordinates in the fits are **objective pupil radii** (1 = NA
   1.45): × 2610 µm at the back aperture, ÷ 4 at the SLM.
 - **Not in the files**: the scanner's calibration, **1324 (x) / 1907 (y) nm per V** (`NM_PER_V` in the fit
-  script); the pinhole, **200 µm on 2026-11-27**, **2 mm (open) on 2026-12-02 and 2026-12-03**; the iris's
+  script, `scanner_nm_per_v` in the PhaseFLUX's database entry); the pinhole, **200 µm on 2026-11-27**, **2 mm (open) on 2026-12-02 and 2026-12-03**; the iris's
   diameter; **the flip mirror's position** -- the SLM's label stays at the last pattern, so take the branch
   from the file name ("Bypass", "gauss") or ask; **the compensating half-wave plate's setting** -- of its two,
   one gives a vortex a round donut, the other four lobes (the model's ``hwp_after``), so ask which was set

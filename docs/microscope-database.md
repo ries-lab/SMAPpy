@@ -287,6 +287,12 @@ a camera now, and `CameraMetadata.pixelsize_um` takes the pair it already accept
   a fit, and in situ learning, warn when the data's differ -- the 3D lens out where the
   beads had it in, another filter.  The camera's EM port is checked this way already.
 * **The fit**: the pixel per axis, without a field per file.
+* **Scanned beam calibration** (2026-12-19): a scanning microscope's scanner (nm per volt),
+  detector and its magnification, what sets the excitation NA and the relays, as parameters
+  of its entry (`scanned_beam.SCOPE_VALUES`), the file's microscope found by the same
+  `identify` (`calibrate.scanned.scan_microscope`; an .msr's Imspector tree flattened to
+  ``imspector/<path>`` tags by `scan_metadata`).  Until then the PhaseFLUX's numbers were the
+  plugin's defaults and every TIFF was read as the PhaseFLUX's.
 
 ## Filling it in
 
@@ -376,6 +382,16 @@ completed by hand, checked against the bead stacks of 260105, 260821, 260829, 26
   3D lens is EMU's *3D*, the ELL20 stage (in at 0 µm, out at 50000); it does not change
   the pixel, which is the camera's.  Two filter wheels, the transmitted arm's on top in
   EMU; the sides of the split are not known.
+
+* **PhaseFLUX** (2026-12-19), recognised by its SLM's serial (`KopinSLM-Device` 001368904, in
+  every scan since 2026-11-27): the scanner's 1324 × 1907 nm/V, the APD as 90 µm behind ×25,
+  the iris 65 mm before the SLM (`na_set_by: shadow`), the SLM ×4 to the pupil, an Olympus
+  100× NA 1.45 (f 1.8 mm); `docs/phaseflux.md`.  No devices: its pattern is read from the
+  SLM's label by the plugin, not as a state here.
+* **Abberior MINFLUX** (2026-12-19), recognised by its SLM's serial in Imspector's tree
+  (`imspector/hwr/SLM640/slm/serial` LSH0804199): `na_set_by: disc` (its SLM, in the first
+  order, sets its own area) and f 1.8 mm; the rest its files say.  Which instrument it is,
+  by the lab's name, is to be confirmed.
 
 ## Two controls, two states, one value
 

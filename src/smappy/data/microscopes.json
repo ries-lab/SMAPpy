@@ -1416,6 +1416,52 @@
       },
       "channels": {},
       "camera": "uiPSF 4Pi example camera"
+    },
+    {
+      "name": "PhaseFLUX",
+      "comment": "The Ries lab's custom confocal for PhaseFLUX in Vienna (docs/phaseflux.md): Micro-Manager TIFFs, identified by its SLM's serial (Kopin SXGA, KopinSLM-Device 001368904). An xy piezo scanner whose step the files give in volts (Confocal-StepX/Y), so its nm per volt is here (the data folder's meta file, 2026-11-27). A motorised iris 65 mm before the SLM sets the excitation NA: its Fresnel shadow, not a disc, is what the pupil sees. SLM x4 to the back aperture (f250-f500, f100-f200). The APD acts as a 90 um disc behind x25 (its 83.3x pinhole is wider). Olympus 100x oil, NA 1.45, on a 180 mm tube-lens system: f 1.8 mm. Read by Scanned beam calibration.",
+      "identify": {
+        "KopinSLM-Device": "001368904"
+      },
+      "objective": {
+        "name": "Olympus 100x NA1.45 oil",
+        "NA": 1.45,
+        "immersion": "oil",
+        "n_immersion": 1.518
+      },
+      "devices": {},
+      "parameters": {
+        "scanner_nm_per_v": [
+          1324.0,
+          1907.0
+        ],
+        "excitation_nm": 640.0,
+        "emission_nm": 680.0,
+        "detector_um": 90.0,
+        "detector_magnification": 25.0,
+        "na_set_by": "shadow",
+        "iris_to_slm_mm": 65.0,
+        "slm_to_pupil": 4.0,
+        "focal_mm": 1.8
+      }
+    },
+    {
+      "name": "Abberior MINFLUX",
+      "comment": "An Abberior MINFLUX (Imspector m2410) whose confocal bead z stacks are .msr files, identified by its SLM's serial (Hamamatsu, LSH0804199) in Imspector's tree. The file gives the laser, the detection band, the pinhole and the objective (UPLXAPO100XO, NA 1.4) and the pinhole's magnification (the objective's x100 times Imspector's system magnification, 1.5 -- though its Airy units need x130 at 640 nm: open). Its SLM works in the first order, so only the area its grating covers reaches the sample: what sets the NA is a disc in a pupil plane, no iris before it. Read by Scanned beam calibration.",
+      "identify": {
+        "imspector/hwr/SLM640/slm/serial": "LSH0804199"
+      },
+      "objective": {
+        "name": "Olympus UPLXAPO100XO",
+        "NA": 1.4,
+        "immersion": "oil",
+        "n_immersion": 1.518
+      },
+      "devices": {},
+      "parameters": {
+        "na_set_by": "disc",
+        "focal_mm": 1.8
+      }
     }
   ]
 }

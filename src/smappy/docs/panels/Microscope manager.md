@@ -148,6 +148,13 @@ model of the microscope, per state of the 3D lens (`on: 62; off: 0`).  Its sign
 is what decides which way is up, so a camera mounted turned by 90 degrees has
 the other.  *follows* a
 device: `state: value; ...`, or `from the name` for a filter.
+A scanning microscope has its own: `scanner_nm_per_v` (x y), `excitation_nm`,
+`emission_nm`, `detector_um` and `detector_magnification` (the pinhole or
+detector, and the magnification from the sample to it), `na_set_by`
+(`shadow`, `disc` or `objective`: what sets the excitation NA),
+`iris_to_slm_mm`, `slm_to_pupil` and `focal_mm` -- what
+[Scanned beam calibration](plugin:Localize/Scanned beam calibration) takes
+on *auto* for a file of that microscope.
 
 
 ### filters

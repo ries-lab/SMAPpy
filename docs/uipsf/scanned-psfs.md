@@ -558,6 +558,12 @@ localisation from raster scans.
    re-alignment.  Worth having only if it does not slow the work: it is the first step because the numbers
    above check it (×4, 0.45 mm per NA, ×83.3, ×25), and the rest does not wait for it.
    *The PhaseFLUX's path* is in `docs/phaseflux.md` §1, from the lab's sheet "Beam Path - Optical Components".
+   *The effective numbers in the entry (2026-12-19)*, before any path: the PhaseFLUX and the Abberior
+   MINFLUX are microscopes of the database, recognised from their files by their SLMs' serials, their
+   scanner, detector and its magnification, what sets the NA (the PhaseFLUX's iris shadow, the Abberior's
+   disc), the relays and the objective parameters there (`scanned_beam.SCOPE_VALUES`), which the plugin takes
+   on *auto*; until then they were its defaults, and every TIFF was fitted as the PhaseFLUX's.  A path, when
+   it comes, computes the same parameters.
    What it settled for the model: the iris **65 mm before the SLM, measured** (45 mm was an estimate, and the
    fits' default); each branch its own iris (so the bypass Gaussian's NA is not the SLM branch's); the scanner
    conjugate to the back focal plane (one pupil for every scan position).  What it adds to this proposal: the
@@ -611,8 +617,8 @@ localisation from raster scans.
    shows before a measurement suffers.  *Built, light (2026-12-09)*: every fit appends a line to
    `scanned_beam_log.jsonl` (`scanned_beam.log_fit`) -- date, scan and stack, result file, the key numbers
    as numbers (`log_numbers`), a 12-character hash of the settings -- in the configuration directory or a
-   shared *log folder*.  No viewer yet; `microscope` and `microscope_version` are written as null until
-   step 1's database entry names them.
+   shared *log folder*.  No viewer yet; `microscope` and `microscope_version` are the database entry's
+   (2026-12-19), null for a microscope not known.
 6. **Export**: a model file as the widefield one (`export/model_file.py`) with a modality field, the beam's
    parameters and the path; SimuFLUX reads it later.  *Built (2026-12-09)* without the path (step 1's):
    `uipsf/export/scanned_model.py`, model-file version 8 with ``modality = "scanned beam"`` -- the

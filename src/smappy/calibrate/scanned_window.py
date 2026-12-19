@@ -349,14 +349,18 @@ class ScannedBeamWindow(QMainWindow):
         if key not in self._fields:
             from . import scanned
             from .input import BeadStack
-            box = self.form.value().scan.box_um
+            import dataclasses
+
+            from ..plugins.scanned_beam import optics
+            settings = dataclasses.replace(self.form.value(), path=path, stack=stack)
+            box = settings.scan.box_um
             if scanned.is_msr(path):
                 scan = scanned._read_msr(path, None, None, stack)
             else:                                        # a TIFF that does not say its step is still shown
                 try:
-                    scan = scanned._read_tiff(path, scanned.PHASEFLUX_NM_PER_V, None, None)
+                    scan = scanned._read_tiff(path, optics(settings)[0]["nm_per_v"], None, None)
                 except ValueError:
-                    scan = scanned._read_tiff(path, scanned.PHASEFLUX_NM_PER_V, 1.0, 1.0)
+                    scan = scanned._read_tiff(path, None, 1.0, 1.0)
             beads = scanned.find_beads(scan.stack, scan.step_nm, box)
             self._fields[key] = (BeadStack(scan.stack, np.asarray(scan.z_nm, float)), beads)
         return self._fields[key]

@@ -17,6 +17,13 @@ the detector's band, the pinhole and the objective (`msr_optics`), so a fit take
 Such a stack is a field of several beads, where the fit takes one: `find_beads` finds them on the stack's sum
 over z, brightest first, and `read_scan` cuts one out, its box kept clear of its neighbours.
 
+What the file does not say is the microscope's: its entry in the microscope database (`microscope_db`), found
+from the file as every other file's is -- a tag that stays with the instrument, the PhaseFLUX's SLM serial
+(``KopinSLM-Device``), an Abberior's SLM serial in Imspector's tree (`scan_metadata` flattens it to
+``imspector/hwr/SLM640/slm/serial``) -- or named (`scan_microscope`).  The scanner's nm per volt, the detector,
+what sets the excitation NA and the relays are its parameters there, never a constant here: a TIFF of another
+microscope is not read as a PhaseFLUX's.
+
 No torch here, and no Qt: the form's notice reads a file through `describe_scan` after every edit.
 """
 from __future__ import annotations
@@ -25,14 +32,15 @@ import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence
 
 import numpy as np
 
 #: the Micro-Manager per-frame metadata's TIFF tag
 MM_TAG = 51123
-#: the PhaseFLUX confocal's scanner, nm per volt (x, y): the data folder's meta file, 2026-11-27
-PHASEFLUX_NM_PER_V = (1324.0, 1907.0)
+#: the microscope entry's parameter holding its scanner's nm per volt (x, y) -- the PhaseFLUX's 1324 x 1907,
+#: from its data folder's meta file, 2026-11-27
+SCANNER_PARAMETER = "scanner_nm_per_v"
 #: Imspector's files
 MSR_SUFFIXES = (".msr", ".obf")
 #: a bead's light that must stay out of a neighbour's box: its core's radius, µm (a confocal spot's
@@ -100,7 +108,7 @@ def scan_step(first: dict, nm_per_v: Sequence[float]) -> Optional[tuple]:
     try:
         return (float(first["Confocal-StepX"]) * float(nm_per_v[0]),
                 float(first["Confocal-StepY"]) * float(nm_per_v[1]))
-    except (KeyError, TypeError, ValueError):
+    except (KeyError, TypeError, ValueError, IndexError):
         return None
 
 
@@ -409,15 +417,67 @@ def cut(stack, bead: Bead) -> tuple:
     return np.asarray(stack)[:, y0:y1, x0:x1], (x0, y0, x1 - x0, y1 - y0)
 
 
-def read_scan(path, nm_per_v: Sequence[float] = PHASEFLUX_NM_PER_V, step_nm: Optional[float] = None,
+def scan_metadata(path, stack: str = "") -> Dict[str, Any]:
+    """The file's tags, flat, for the microscope database to recognise its microscope by: a Micro-Manager
+    TIFF's device properties (`io.tiff.camera_tags`, ``KopinSLM-Device``); an .msr's Imspector tree, of the
+    stack ``stack`` names, as ``imspector/<path>`` (``imspector/hwr/SLM640/slm/serial``), each leaf's text, the
+    first of a repeated path kept."""
+    if is_msr(path):
+        from ..io import obf
+        s = choose_stack(msr_stacks(path), stack)
+        root = _imspector(obf.stacks(path)[s.index])
+        out: Dict[str, Any] = {}
+        if root is None:
+            return out
+
+        def walk(node, where):
+            children = list(node)
+            if not children:
+                text = (node.text or "").strip()
+                if text and where not in out:
+                    out[where] = text
+            for child in children:
+                walk(child, f"{where}/{child.tag}")
+        for child in root:
+            walk(child, f"imspector/{child.tag}")
+        return out
+    from ..io.tiff import camera_tags, open_stack
+    return camera_tags(open_stack(path))
+
+
+def scan_microscope(path, stack: str = "", name: str = ""):
+    """The microscope database's resolution for a scan (`microscope_db.MicroscopeResolution`): the microscope
+    ``name`` names, else the one the file's tags identify; its ``microscope`` None when neither is known.  A
+    file that cannot be read is no file to recognise: nothing is."""
+    from ..microscope_db import database
+    try:
+        tags = scan_metadata(path, stack) if path else {}
+    except (OSError, ValueError, KeyError):
+        tags = {}
+    return database().resolve(tags, microscope=name)
+
+
+def scanner_of(path, stack: str = "", name: str = "") -> Optional[tuple]:
+    """The scanner's nm per volt (x, y) the microscope's entry gives, None without one."""
+    value = scan_microscope(path, stack, name).values.get(SCANNER_PARAMETER)
+    try:
+        return (float(value[0]), float(value[-1])) if isinstance(value, (list, tuple)) else (float(value),) * 2
+    except (TypeError, ValueError, IndexError):
+        return None
+
+
+def read_scan(path, nm_per_v: Optional[Sequence[float]] = None, step_nm: Optional[float] = None,
               z_step_nm: Optional[float] = None, stack: str = "", bead: int = 0, box_um: float = 1.0) -> Scan:
     """A bead scan: its planes, its step from the metadata (or ``step_nm``, typed, which wins), its planes' z
-    from the metadata (or ``z_step_nm``, typed, the planes centred on 0).  An .msr's stack is ``stack``
+    from the metadata (or ``z_step_nm``, typed, the planes centred on 0).  A TIFF's step is in volts: times
+    ``nm_per_v``, else the scanner of the file's microscope (`scanner_of`).  An .msr's stack is ``stack``
     (`choose_stack`).  ``bead`` k cuts the k-th brightest bead of the field out (`find_beads`, `cut`); 0 is
     the whole field when it holds one bead, the brightest cut out when it holds more."""
     if is_msr(path):
         scan = _read_msr(path, step_nm, z_step_nm, stack)
     else:
+        if nm_per_v is None and not step_nm:
+            nm_per_v = scanner_of(path)
         scan = _read_tiff(path, nm_per_v, step_nm, z_step_nm)
     return _with_bead(scan, int(bead or 0), box_um)
 
@@ -472,7 +532,10 @@ def _read_tiff(path, nm_per_v, step_nm, z_step_nm) -> Scan:
     if step_nm:
         step, step_from = (float(step_nm), float(step_nm)), "typed"
     else:
-        step = scan_step(first, nm_per_v)
+        step = scan_step(first, nm_per_v) if nm_per_v is not None else None
+        if step is None and nm_per_v is None and "Confocal-StepX" in first:
+            raise ValueError(f"{Path(path).name} records its scan step in volts and its microscope's scanner is not "
+                             "known: name the microscope, or type the scanner's nm per volt or the scan step")
         if step is None:
             raise ValueError(f"{Path(path).name} does not record its scan step: type it (*scan step*)")
         step_from = (f"Confocal-StepX/Y {float(first['Confocal-StepX']):g} / {float(first['Confocal-StepY']):g} V "
@@ -488,7 +551,7 @@ def _read_tiff(path, nm_per_v, step_nm, z_step_nm) -> Scan:
     return Scan(stack, step, np.asarray(z, float), slm_label(first), Path(path).name, step_from, z_from)
 
 
-def describe_scan(path, nm_per_v: Sequence[float] = PHASEFLUX_NM_PER_V, stack: str = "") -> dict:
+def describe_scan(path, nm_per_v: Optional[Sequence[float]] = None, stack: str = "") -> dict:
     """What the form says about a file before a run, without reading its pixels: the planes, the step, the z
     range and the SLM pattern -- and of an .msr its lit z stacks (``stacks``), the one ``stack`` names
     (``stack``) and its optics; ``{}`` keys left out where the file does not say."""
@@ -506,7 +569,7 @@ def describe_scan(path, nm_per_v: Sequence[float] = PHASEFLUX_NM_PER_V, stack: s
     frames = frame_metadata(path)
     if frames:
         first = frames[0]
-        step = scan_step(first, nm_per_v)
+        step = scan_step(first, nm_per_v) if nm_per_v is not None else None
         if step is not None:
             out["step_nm"] = step
         z = stage_z(frames)

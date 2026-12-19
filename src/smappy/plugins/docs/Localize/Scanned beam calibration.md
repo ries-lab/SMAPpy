@@ -1,6 +1,6 @@
 ---
 version: "3"
-covers: [uipsf.workflows.scan_beads.fit_scan, uipsf.workflows.scan_beads.fit_best, uipsf.workflows.scan_beads.build, uipsf.workflows.scan_beads.tilt, uipsf.workflows.scan_beads.lit_disc, uipsf.workflows.scan_beads.correlations, uipsf.workflows.scan_beads.simulate_scan, uipsf.model.iris.FresnelIris, uipsf.model.iris.IrisPupil, uipsf.diagnostics.scan_figures.draw_alignment, smappy.calibrate.scanned.read_scan, smappy.calibrate.scanned.pattern_of, smappy.calibrate.scanned.msr_stacks, smappy.calibrate.scanned.msr_optics, smappy.calibrate.scanned.find_beads, smappy.calibrate.scanned.cut, smappy.plugins.scanned_beam.optics, smappy.plugins.scanned_beam.entries_of, smappy.plugins.scanned_beam.scan_options, smappy.plugins.scanned_beam.key_numbers, smappy.plugins.scanned_beam.judge, smappy.plugins.scanned_beam.fit_one, smappy.plugins.scanned_beam.save_result, smappy.plugins.scanned_beam.write_report, smappy.plugins.scanned_beam.changed_settings, smappy.plugins.scanned_beam.log_fit, smappy.plugins.scanned_beam.export_model, uipsf.export.scanned_model.save_scanned_model, smappy.plugins.scanned_beam.log_numbers, uipsf.workflows.scan_beads.beam_of, uipsf.workflows.scan_beads.fixed_coordinates, uipsf.workflows.scan_beads.pattern_offset, smappy.calibrate.scanned.pattern_rotation, uipsf.model.excitation.ExcitationBeam.retarded, uipsf.model.excitation.ExcitationBeam.azimuthal_share, uipsf.model.excitation.ExcitationBeam.zero_fill, uipsf.workflows.scan_beads.retarder_row, uipsf.workflows.scan_beads.canonical_ellipse, uipsf.workflows.scan_beads.handedness_starts]
+covers: [uipsf.workflows.scan_beads.fit_scan, uipsf.workflows.scan_beads.fit_best, uipsf.workflows.scan_beads.build, uipsf.workflows.scan_beads.tilt, uipsf.workflows.scan_beads.lit_disc, uipsf.workflows.scan_beads.correlations, uipsf.workflows.scan_beads.simulate_scan, uipsf.model.iris.FresnelIris, uipsf.model.iris.IrisPupil, uipsf.diagnostics.scan_figures.draw_alignment, smappy.calibrate.scanned.read_scan, smappy.calibrate.scanned.pattern_of, smappy.calibrate.scanned.msr_stacks, smappy.calibrate.scanned.msr_optics, smappy.calibrate.scanned.find_beads, smappy.calibrate.scanned.cut, smappy.plugins.scanned_beam.optics, smappy.plugins.scanned_beam.microscope_of, smappy.calibrate.scanned.scan_microscope, smappy.calibrate.scanned.scan_metadata, smappy.plugins.scanned_beam.entries_of, smappy.plugins.scanned_beam.scan_options, smappy.plugins.scanned_beam.key_numbers, smappy.plugins.scanned_beam.judge, smappy.plugins.scanned_beam.fit_one, smappy.plugins.scanned_beam.save_result, smappy.plugins.scanned_beam.write_report, smappy.plugins.scanned_beam.changed_settings, smappy.plugins.scanned_beam.log_fit, smappy.plugins.scanned_beam.export_model, uipsf.export.scanned_model.save_scanned_model, smappy.plugins.scanned_beam.log_numbers, uipsf.workflows.scan_beads.beam_of, uipsf.workflows.scan_beads.fixed_coordinates, uipsf.workflows.scan_beads.pattern_offset, smappy.calibrate.scanned.pattern_rotation, uipsf.model.excitation.ExcitationBeam.retarded, uipsf.model.excitation.ExcitationBeam.azimuthal_share, uipsf.model.excitation.ExcitationBeam.zero_fill, uipsf.workflows.scan_beads.retarder_row, uipsf.workflows.scan_beads.canonical_ellipse, uipsf.workflows.scan_beads.handedness_starts]
 ---
 
 ## What it does
@@ -30,8 +30,16 @@ scan step and the planes' z are read from a Micro-Manager TIFF that records
 them (the PhaseFLUX confocal writes `Confocal-StepX/Y` in volts and each
 plane's `z_pos`); for any other file they are typed under *scan*.  What no
 file records -- the scanner's nanometres per volt, the iris, the relays'
-magnification, the detector -- is set in the form; the defaults are the
-PhaseFLUX confocal's.
+magnification, the detector -- is the microscope's: its entry in the
+microscope database, kept in the
+[microscope manager](plugin:Panels/Microscope manager) like every other
+microscope's.  The plugin finds the entry from the file, by a tag that stays
+with the instrument (the PhaseFLUX's SLM serial, `KopinSLM-Device`; an
+Abberior's SLM serial in Imspector's settings), or takes the one *microscope*
+names.  A TIFF from a microscope not in the database is not read as the
+PhaseFLUX's: the form says it is not recognised, the scanner's volts are not
+turned into nanometres (type the step), and the fit takes an aperture in the
+pupil and an open detector until the microscope is entered or chosen.
 
 An Abberior instrument's `.msr` is read too.  One file holds every image of
 a session, each with Imspector's settings; the plugin offers its z stacks
@@ -374,6 +382,18 @@ bound: real scans are about twice as noisy, so each σ is about √2 too small.
 The PhaseFLUX's SLM keeps its label when the bypass mirror is in, so for a
 Gaussian scan whose file is not named "bypass" or "gauss", choose *none*.
 
+### microscope
+The hint says which one *auto* found.  Choose one for a file whose
+microscope the database cannot recognise; enter a new microscope in the
+[microscope manager](plugin:Panels/Microscope manager), with the parameters
+`scanner_nm_per_v` (x, y), `excitation_nm`, `emission_nm`, `detector_um`,
+`detector_magnification`, `na_set_by` (*shadow*, *disc* or *objective*),
+`iris_to_slm_mm`, `slm_to_pupil` and `focal_mm`, the objective's NA in its
+objective, and under *identify* a tag of the file's that only this
+microscope writes.  Every field on *auto* below then takes its value; a
+field typed in the form wins over it, and what an `.msr` says (laser,
+detector, pinhole, objective) wins over the entry.
+
 ### scan.nm_per_v_x
 A wrong calibration scales every distance in the sample and the NA with it;
 *scan step* overrides it for a file that records no volts.
@@ -400,11 +420,12 @@ and a donut over ±1 µm in z.  Smaller boxes fit faster but cut the model's
 tails, which it reads as background.
 
 ### excitation_nm
-On *auto* an `.msr`'s laser, else 640 nm, the PhaseFLUX's.
+On *auto* an `.msr`'s laser, else the microscope's (the PhaseFLUX: 640 nm).
 
 ### objective.na
 The NA learnt for the beam stays below this.  On *auto* an `.msr`'s
-objective's, read from its name, else 1.45.
+objective's, read from its name, else the microscope's objective's (the
+PhaseFLUX: 1.45).
 
 ### objective.bead_nm
 The bead blurs the beam, a donut's zero most; a wrong size is read as
@@ -416,11 +437,13 @@ here; in the window *Hold this beam in the others* fills it in.  Empty it
 again before fitting another day's Gaussian scan.
 
 ### beam.iris
-On *auto* a TIFF is fitted with *iris, shadow*, the PhaseFLUX's -- its
-shadow fitted clearly better than a disc -- and an Abberior `.msr` with
-*iris, disc*: there the SLM works in its first order, so only the area its
-grating covers reaches the sample, a hard edge in a plane conjugate to the
-pupil with no iris before it.  The hint beside the field says which.  When
+On *auto* the microscope's (`na_set_by` in its entry).  The PhaseFLUX's is
+*iris, shadow* -- its iris stands 65 mm before the SLM, and its shadow
+fitted clearly better than a disc -- and only the PhaseFLUX's scans are
+fitted with it.  The Abberior MINFLUX's is *iris, disc*: its SLM works in
+its first order, so only the area its grating covers reaches the sample, a
+hard edge in a plane conjugate to the pupil with no iris before it; a
+microscope not known is fitted with a disc too.  The hint beside the field says which.  When
 the fitted NA comes out at the objective's own (1.41 for an NA 1.4 oil
 objective, as on the first Abberior scans) the SLM's area is wider than the
 pupil and the objective sets the NA; choose *objective* when no iris or
@@ -497,17 +520,18 @@ plane; off, it is held centred.
 A pinhole smaller than the detector's image is the one that counts: the
 PhaseFLUX's 200 µm pinhole at ×83.3 (2.4 µm in the sample) is smaller than
 its APD at ×25 (3.6 µm effective).  On *auto* an `.msr`'s pinhole, else
-90 µm, the PhaseFLUX's APD.
+the microscope's (the PhaseFLUX: 90 µm, its APD); a microscope not known is
+fitted with an open detector.
 
 ### detector.magnification
 On *auto* an `.msr`'s objective's magnification times Imspector's system
 magnification (×100 × 1.5 = ×150 on the Abberior MINFLUX the first files came
-from), else ×25.  What matters is the pinhole's size in the sample, diameter
+from), else the microscope's (the PhaseFLUX: ×25).  What matters is the pinhole's size in the sample, diameter
 over magnification: 0.4 µm for a 60 µm pinhole at ×150.
 
 ### detector.emission_nm
 On *auto* the middle of an `.msr`'s detection band (650-685 nm: 667.5 nm),
-else 680 nm.
+else the microscope's (the PhaseFLUX: 680 nm).
 
 ### report
 A report takes a few seconds beside a fit of minutes, so it is on by
@@ -557,8 +581,9 @@ the scan -- for one of an `.msr`'s beads `<file>_<stack>_b<bead>_beam.json`,
 `Zstacks_Ch1-13_b2_beam.json` for bead 2 of stack *Ch1 {13}*, and the report
 and model file alike.  The result keeps which stack and bead it was, the box
 it was cut with, how many beads the field held, and the optics the fit took
-with where each came from (typed, the file or the PhaseFLUX's), and what
-set the NA.  For an `.msr` it also keeps each SLM's settings as Imspector set
+with where each came from (typed, the file, the microscope by its name, or
+the default for a microscope not known), the microscope and its entry's
+version, and what set the NA.  For an `.msr` it also keeps each SLM's settings as Imspector set
 them (`slm_settings`): its pattern generator's modes, one per half of a
 split SLM, the beam's diameter on it, the pattern's radius, grating and
 offsets, the vortex's charge, and the aberrations it corrected -- the coma
@@ -566,8 +591,8 @@ or astigmatism the fit finds is what is left after those corrections, in
 Imspector's units, which the file does not name.  With *report* ticked, every fit -- from the window, a chain or a
 script -- also writes `<scan>_beam.pdf` beside it: a page with the scan's
 name, when it was fitted, the key numbers below, the warnings and the
-settings changed from the defaults (by their labels here; the rest are the
-PhaseFLUX's defaults), then the five figures, drawn as the window draws
+settings changed from the defaults (by their labels here; the rest are on
+*auto*, the microscope's), then the five figures, drawn as the window draws
 them.  The window's *Save report...* puts several fits in one PDF, their
 comparison table first.
 
