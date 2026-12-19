@@ -1,6 +1,6 @@
 ---
-version: "2"
-covers: [smappy.transformation.typed, smappy.transformation.transform_table, smappy.transformation.from_channel_transform, smappy.transformation.check_same_frames, smappy.transformation.save_transformation, smappy.transformation.load_transformation, smappy.transformation.transform_image, smappy.transformation.channel_regions, smappy.transformation.region_nm, smappy.plugins.transform.recorded_moves, smappy.plugins.transform.recorded_transformation, smappy.plugins.transform.channel_rects, smappy.drift.Drift.apply, smappy.drift.Drift.referenced, smappy.plugins.transform.Transform.run, smappy.plugins.transform.drift_of, smappy.plugins.transform.layer_target, smappy.plugins.register_layers.measure_layers]
+version: "3"
+covers: [smappy.transformation.typed, smappy.transformation.transform_table, smappy.transformation.from_channel_transform, smappy.transformation.check_same_frames, smappy.transformation.save_transformation, smappy.transformation.load_transformation, smappy.transformation.transform_image, smappy.transformation.sample_frames, smappy.transformation.covered, smappy.transformation.image_coverage, smappy.plugins.transform._both_see, smappy.transformation.channel_regions, smappy.transformation.region_nm, smappy.plugins.transform.recorded_moves, smappy.plugins.transform.recorded_transformation, smappy.plugins.transform.channel_rects, smappy.drift.Drift.apply, smappy.drift.Drift.referenced, smappy.plugins.transform.Transform.run, smappy.plugins.transform.drift_of, smappy.plugins.transform.layer_target, smappy.plugins.register_layers.measure_layers]
 ---
 
 ## What it does
@@ -17,6 +17,11 @@ layer, so that it lies where it should.  Some typical cases:
 * a widefield image of a split chip should lie under the localizations of
   a two-channel fit: its second half moved onto the first by the same map
   that moved the localizations;
+* a two-colour image or short movie from a
+  [splitter](plugin:Panels/Glossary) (dual view) is to be seen as one
+  picture, both colours on top of each other: open it as an image layer and
+  move its second half onto the first with the bead registration (a
+  `_2ct.h5`) -- no fit needed;
 * a widefield or transmitted-light image was taken on another camera or with
   the stage moved, and should sit under the localizations;
 * two cameras recorded at the same time, and the
@@ -167,6 +172,16 @@ measured), or else from what the loaded two-channel fit recorded.  An image
 of the secondary half alone gives the moved image only.  Typed values move
 the whole image.
 
+**Where both halves see.**  The halves of a split camera are rarely level
+-- on one microscope the far-red half is 42 pixels lower -- so part
+of the main half has no partner in the other, and a picture of both would
+show a band of one colour's black there.  With *where both see* (on by
+default) both new images are cut to the rows and columns where both halves
+see the sample, and keep their place on the chip, so they still lie under
+the localizations.  It is the same cut, and the same reading of the frames,
+as [Tracking summary](plugin:Analysis/Tracking/Tracking summary)'s movie of
+a two-colour tracking.
+
 ```figure A split chip: squares in the main half (left) and their partners in the secondary half (right), turned and shifted as a bead map says.  The moved secondary half (magenta) lands on the main squares (green), which turn white where they meet.
 from smappy.transformation import transform_image, Transformation, region_nm
 from smappy.calibrate.dual import map_points
@@ -250,8 +265,8 @@ frames (at least 10 frames) of the curve's last: the last frames of a movie
 may hold no localizations in one channel, but anything more is another
 acquisition.
 
-**Images.**  The new image has the original's corner `x0`, `y0`, pixel size
-and planes.  For the centre $\mathbf{p}$ of each of its pixels the source
+**Images.**  The new image has the original's pixel size and planes, and
+its corner `x0`, `y0` unless it is cut (below).  For the centre $\mathbf{p}$ of each of its pixels the source
 point is $T^{-1}(\mathbf{p})$, with $T$ the transformation (for a polynomial
 map, the polynomial fitted the other way); the original is read there by
 bilinear interpolation, every plane of a stack alike.  A source point
@@ -260,6 +275,15 @@ chip rectangle of $w \times h$ pixels starting at pixel $(x, y)$ covers
 $(x - \frac{1}{2})\,p_x$ to $(x + w - \frac{1}{2})\,p_x$ in x, pixel $i$
 centred on $i\,p_x$ as a localization's `x_nm` is, with $p_x$ the camera
 pixel of the table (else of the image).
+
+**The cut.**  With *where both see*, a pixel counts as seen by both when
+the main channel's image and the moved one are both read there, not filled
+with 0.  The cut is the box around those pixels, less its rows and columns
+that are seen by both for no more than half their length -- the rule
+Tracking summary cuts its movie by (`transformation.covered`), applied
+within the main half, since on the whole chip no row is more than half
+inside.  A map that sends no part of the main half into the secondary is
+refused: it is not this camera's.
 
 **What is recorded.**  The table's metadata gets a line in
 `transformations` for every move: when, the name, which rows and how many,
@@ -288,6 +312,11 @@ image's movie was overlaid in another session and the table was not kept.
 *the whole image* for an image of one camera, or of a secondary half alone
 when the map keeps no chip rectangles; the default needs them, from the map
 or from the loaded fit.
+
+### crop
+Off to keep both images the size of the whole chip, for an image that a
+step after this expects at that size; a picture of the two colours wants
+it on.
 
 ### image_to
 The TIFF holds the moved image only, with its pixel size; its corner is not

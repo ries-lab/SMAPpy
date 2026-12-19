@@ -302,28 +302,60 @@ def region_nm(region, pixelsize_nm: Tuple[float, float]) -> Tuple[float, float, 
 
 
 # ---------------------------------------------------------------- an image
-def transform_image(data: np.ndarray, grid: np.ndarray, transformation: Transformation,
-                    inside: Optional[Tuple[float, float, float, float]] = None,
-                    out_grid: Optional[np.ndarray] = None,
-                    out_shape: Optional[Tuple[int, int]] = None) -> np.ndarray:
-    """``data`` -- one plane (ny, nx) or a stack (n, ny, nx) -- moved by
-    ``transformation`` and resampled on its own pixel grid.
+# One overlay of a split camera's halves, for an image layer (*Transform*) and
+# for a tracking movie (*Tracking summary*, `track_summary.colour_images`):
+# both read the frames at pixel positions a map gives (`sample_frames`) and
+# cut to where both halves see the sample (`covered`).  They were written
+# twice until 2026-12, the same bilinear read with two conventions for its
+# edge, and only the movie was cut.
 
-    ``grid`` is the 3x3 from pixel (column, row), the outer edge of pixel
-    (0, 0) at (0, 0), to nm (`ImageData.grid`).  Each output pixel's centre is
-    taken back through the inverse map and the input read there, bilinearly;
-    a point that lands outside the image, or outside ``inside`` (x0, y0, x1,
-    y1 in nm: the part of the image that moves), is zero.  ``out_grid`` and
-    ``out_shape`` (ny, nx) are the output's grid and size, by default the
-    input's.  Resampled, as
-    SMAP's ApplyTransform did, so that every kind of map can move an image:
-    a projective or polynomial map bends the pixel grid.  A polynomial's
-    inverse is the one fitted the other way (`Transformation.inverse`).
-    """
+def sample_frames(stack: np.ndarray, where: np.ndarray, fill: float = np.nan,
+                  valid: Optional[np.ndarray] = None) -> np.ndarray:
+    """Each plane of ``stack`` (n, h, w) read at ``where`` ((m, 2): column,
+    row, pixel i centred on i), bilinearly: (n, m).
+
+    A position off the frame -- beyond the outer half pixel -- or where
+    ``valid`` (m,) is False gets ``fill``; within that half pixel the edge's
+    value is read ("nearest"), which a constant would darken.  Positions on
+    whole pixels with nothing off are read as they are: the first half of a
+    split camera is its own pixels, a cut."""
     from scipy.ndimage import map_coordinates
-    data = np.asarray(data)
-    planes = data if data.ndim == 3 else data[None]
-    ny, nx = planes.shape[-2:]
+    planes = np.asarray(stack)
+    n, h, w = planes.shape
+    x, y = where[:, 0], where[:, 1]
+    on = (x >= -0.5) & (x <= w - 0.5) & (y >= -0.5) & (y <= h - 0.5)
+    if valid is not None:
+        on &= valid
+    if on.all() and np.allclose(where, np.round(where)):
+        ix, iy = np.round(x).astype(np.int64), np.round(y).astype(np.int64)
+        return np.asarray(planes[:, iy, ix], np.float32)
+    out = np.full((n, len(where)), fill, np.float32)
+    if on.any():
+        at = [y[on], x[on]]
+        for k in range(n):
+            out[k, on] = map_coordinates(np.asarray(planes[k], np.float32), at,
+                                         order=1, mode="nearest")
+    return out
+
+
+def covered(inside: np.ndarray) -> Tuple[slice, slice]:
+    """The rows and columns of ``inside`` (a 2D mask: where both halves see)
+    that are inside for more than half their length.  The halves of a split
+    camera are rarely level -- on M5 the far-red one is 42 pixels lower --
+    and a strip only one colour sees shows as a band of the other's black."""
+    rows = np.flatnonzero(inside.mean(axis=1) > 0.5)
+    cols = np.flatnonzero(inside.mean(axis=0) > 0.5)
+    if not len(rows) or not len(cols):
+        raise ValueError("the channel map sends no part of the main half into the "
+                         "secondary: is it this camera's map?")
+    return slice(int(rows[0]), int(rows[-1]) + 1), slice(int(cols[0]), int(cols[-1]) + 1)
+
+
+def _source_pixels(shape: Tuple[int, int], grid: np.ndarray, transformation: Transformation,
+                   inside, out_grid, out_shape):
+    """For each output pixel, where it is read in the input (column, row) and
+    whether it is read at all: on the input and, with ``inside``, within it."""
+    ny, nx = shape
     my, mx = (ny, nx) if out_shape is None else (int(out_shape[0]), int(out_shape[1]))
     grid = np.asarray(grid, np.float64)
     out = grid if out_grid is None else np.asarray(out_grid, np.float64)
@@ -336,20 +368,48 @@ def transform_image(data: np.ndarray, grid: np.ndarray, transformation: Transfor
     # the input's pixel indices, pixel i centred on i
     cu = back[0, 0] * sx + back[0, 1] * sy + back[0, 2] - 0.5
     cv = back[1, 0] * sx + back[1, 1] * sy + back[1, 2] - 0.5
-    keep = (cu > -0.5) & (cu < nx - 0.5) & (cv > -0.5) & (cv < ny - 0.5)
+    keep = (cu >= -0.5) & (cu <= nx - 0.5) & (cv >= -0.5) & (cv <= ny - 0.5)
     if inside is not None:
         x0, y0, x1, y1 = inside
         keep &= (sx >= x0) & (sx < x1) & (sy >= y0) & (sy < y1)
-    moved = np.zeros((len(planes), my * mx), np.float32)
-    if keep.any():
-        where = [cv[keep], cu[keep]]
-        for k, plane in enumerate(planes):
-            # "nearest" only for the half pixel at the edge, which a constant
-            # zero would darken; beyond it `keep` already says zero
-            moved[k, keep] = map_coordinates(np.asarray(plane, np.float32), where,
-                                             order=1, mode="nearest")
-    moved = moved.reshape(len(planes), my, mx)
+    return np.c_[cu, cv], keep, (my, mx)
+
+
+def transform_image(data: np.ndarray, grid: np.ndarray, transformation: Transformation,
+                    inside: Optional[Tuple[float, float, float, float]] = None,
+                    out_grid: Optional[np.ndarray] = None,
+                    out_shape: Optional[Tuple[int, int]] = None) -> np.ndarray:
+    """``data`` -- one plane (ny, nx) or a stack (n, ny, nx) -- moved by
+    ``transformation`` and resampled on its own pixel grid.
+
+    ``grid`` is the 3x3 from pixel (column, row), the outer edge of pixel
+    (0, 0) at (0, 0), to nm (`ImageData.grid`).  Each output pixel's centre is
+    taken back through the inverse map and the input read there, bilinearly
+    (`sample_frames`); a point that lands outside the image, or outside
+    ``inside`` (x0, y0, x1, y1 in nm: the part of the image that moves), is
+    zero.  ``out_grid`` and ``out_shape`` (ny, nx) are the output's grid and
+    size, by default the input's.  Resampled, as
+    SMAP's ApplyTransform did, so that every kind of map can move an image:
+    a projective or polynomial map bends the pixel grid.  A polynomial's
+    inverse is the one fitted the other way (`Transformation.inverse`).
+    """
+    data = np.asarray(data)
+    planes = data if data.ndim == 3 else data[None]
+    where, keep, (my, mx) = _source_pixels(planes.shape[-2:], grid, transformation,
+                                           inside, out_grid, out_shape)
+    moved = sample_frames(planes, where, fill=0.0, valid=keep).reshape(len(planes), my, mx)
     return moved if data.ndim == 3 else moved[0]
+
+
+def image_coverage(shape: Tuple[int, int], grid: np.ndarray, transformation: Transformation,
+                   inside: Optional[Tuple[float, float, float, float]] = None,
+                   out_grid: Optional[np.ndarray] = None,
+                   out_shape: Optional[Tuple[int, int]] = None) -> np.ndarray:
+    """Which pixels of `transform_image`'s output are read from the input
+    (the rest are its zeros), as a mask (ny, nx): what `covered` cuts to."""
+    _, keep, (my, mx) = _source_pixels(shape, grid, transformation, inside, out_grid,
+                                       out_shape)
+    return keep.reshape(my, mx)
 
 
 # ------------------------------------------------------------- the table

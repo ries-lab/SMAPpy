@@ -367,7 +367,9 @@ papers and in other software.
 
 * **splitter** (also called a dual-view or image splitter): optics that put
   two copies of the image, filtered differently, side by side on one camera
-  chip -- the two halves of a split frame.
+  chip -- the two halves of a split frame.  A bead registration puts the
+  second half onto the first: the localizations by *Overlay channels*, an
+  image of the chip by *Transform*.
 * **ratiometric**: telling dyes apart by how their photons divide between
   the two halves, rather than by exciting them one at a time.
 * **alternating excitation** (also called ALEX, or frame-interleaved

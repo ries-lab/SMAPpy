@@ -495,3 +495,43 @@ def test_keep_as_stores_the_measured_shift_as_a_named_transformation():
     kept = session.transformations["two onto one"]
     x, y, _ = kept.apply([37.0], [-21.0])
     np.testing.assert_allclose([x[0], y[0]], (0.0, 0.0), atol=2.0)
+
+
+def test_the_two_channels_of_an_image_are_cut_to_where_both_halves_see(tmp_path):
+    """A split camera's halves are rarely level (M5's far-red one is 42 pixels
+    lower): the secondary half here lands 10 rows down, so the main half's
+    top 10 rows have no partner and are cut from both images, which keep
+    their place on the chip -- as Tracking summary cuts its movie."""
+    from smappy.calibrate.dual import ChannelTransform
+    from smappy.calibrate.transform import save_channel_transform
+    h = np.array([[1.0, 0.0, -64.0], [0.0, 1.0, 10.0], [0.0, 0.0, 1.0]])
+    path = tmp_path / "level_2ct.h5"
+    regions = [[0, 0, 64, 64], [64, 0, 64, 64]]
+    save_channel_transform(path, ChannelTransform(h, {"channels": {"regions": regions}}, {}))
+    stack = np.random.default_rng(0).uniform(1, 2, (3, 64, 128)).astype(np.float32)
+    image = ImageData(stack, 100.0, x0=-50.0, y0=-50.0, name="snap")
+    session = Session(points())
+    session.add_image(image)
+    session.run(plugins.get(PATH)(), TransformSettings(target=2, source="file",
+                                                       path=str(path)))
+    moved = session.layers[1].image
+    kept = next(im for im in session.images if im.name == "snap_main")
+    assert moved.data.shape == kept.data.shape == (3, 54, 64)   # every frame moved
+    assert moved.bounds == kept.bounds == pytest.approx((-50.0, 950.0, 6350.0, 6350.0))
+    assert (moved.data > 0).all() and (kept.data > 0).all()     # no band of black
+    # the secondary pixel (64 + c, r) is now at (c, r + 10)
+    assert moved.data[:, 0, :] == pytest.approx(stack[:, 0, 64:128])
+    uncut = Session(points())
+    uncut.add_image(image)
+    uncut.run(plugins.get(PATH)(), TransformSettings(target=2, source="file",
+                                                     path=str(path), crop=False))
+    assert uncut.layers[1].image.data.shape == (3, 64, 128)
+
+
+def test_a_frame_is_read_exactly_on_whole_pixels_bilinearly_between_and_filled_off_it():
+    from smappy.transformation import sample_frames
+    stack = np.arange(12, dtype=np.float32).reshape(1, 3, 4)
+    exact = sample_frames(stack, np.array([[0.0, 0.0], [3.0, 2.0]]))
+    assert exact.tolist() == [[0.0, 11.0]]
+    between = sample_frames(stack, np.array([[0.5, 0.0], [1.0, 0.5], [9.0, 0.0]]), fill=-1.0)
+    assert between.tolist() == [[0.5, 3.0, -1.0]]

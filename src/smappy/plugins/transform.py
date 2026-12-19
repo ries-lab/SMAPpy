@@ -203,6 +203,9 @@ class TransformSettings:
                       advanced=True,
                       help="of an image: its secondary channel, cut by the "
                            "chip regions the map or the fit records, or all")
+    crop: bool = param(True, label="where both see", advanced=True,
+                       help="of an image's two channels: both cut to where "
+                            "both halves see the sample")
     image_to: str = param("", label="save image", kind="save_file",
                           file_filter="TIFF (*.tif *.tiff)", advanced=True,
                           help="the moved image as a TIFF too (SMAP's _T.tif)")
@@ -410,7 +413,8 @@ class Transform(Plugin):
     transformation file or another file's drift."""
 
     description = ("Move a file's localizations (or one channel of them), or "
-                   "resample an image into a new one, <name>_T: typed shift, "
+                   "resample an image into a new one, <name>_T -- a split camera's "
+                   "two halves overlaid by its bead map: typed shift, "
                    "rotation, scale and mirror, a named transformation, a move "
                    "a loaded file records (a two-channel fit's overlay), a "
                    "transformation file, or the drift of another file recorded "
@@ -420,7 +424,7 @@ class Transform(Plugin):
     changes_locs = True
     # every localization of the file moves, whatever the layer merges
     grouping = "ungrouped"
-    version = "2"
+    version = "3"
     preview_help = ("draw the target before (pale) and after (strong) over "
                     "the rest, or the moved image under the localizations, "
                     "without moving anything")
@@ -453,6 +457,8 @@ class Transform(Plugin):
             "keep_as": source in ("typed", "recorded", "file", "measured"),
             "write_to": source != "drift",
             "part": image and source in ("named", "recorded", "file"),
+            "crop": (image and source in ("named", "recorded", "file")
+                     and settings.part == "secondary"),
             "image_to": image,
             "typed.shift_z_nm": not image,
             "typed.centre_x_nm": typed and settings.typed.centre == "given",
@@ -698,7 +704,7 @@ class Transform(Plugin):
 
     def _move_image(self, ctx: Context, settings: TransformSettings, apply: bool,
                     measured=None):
-        from ..transformation import Transformation, transform_image
+        from ..transformation import Transformation, image_coverage, transform_image
         session = ctx.session
         index = int(settings.target) - 1
         if session is None or not 0 <= index < len(session.layers) \
@@ -720,17 +726,28 @@ class Transform(Plugin):
         made = []
         if secondary:
             main, other = channel_rects(ctx, transformation, image, locs)
-            if _overlaps(main, image.bounds):
-                # the main channel stays where it is, cut out beside the moved
-                # one: the two channels as two layers, as the localizations are
-                made.append(_image_like(image, transform_image(
-                    image.data, image.grid, Transformation(), main),
-                    _named(image, "_main"), None, "main"))
-            moved = _image_like(image, transform_image(
-                image.data, image.grid, transformation, other),
-                _named(image, "_T"), transformation, "secondary")
+            has_main = _overlaps(main, image.bounds)
+            # the main channel stays where it is, cut out beside the moved
+            # one: the two channels as two layers, as the localizations are
+            main_data = transform_image(image.data, image.grid, Transformation(), main) \
+                if has_main else None
+            moved_data = transform_image(image.data, image.grid, transformation, other)
+            cut = None
+            if settings.crop:
+                # where both see: the moved half's pixels that land on the
+                # main half, as Tracking summary's movie is cut
+                both = image_coverage(image.shape, image.grid, transformation, other)
+                if has_main:
+                    both &= image_coverage(image.shape, image.grid, Transformation(), main)
+                cut = _both_see(both)
+            if has_main:
+                made.append(_image_like(image, main_data, _named(image, "_main"), None,
+                                        "main", cut))
+            moved = _image_like(image, moved_data, _named(image, "_T"), transformation,
+                                "secondary", cut)
             what = "secondary channel moved onto the main" + (
-                ", the main cut beside it" if made else "")
+                ", the main cut beside it" if made else "") + (
+                ", both cut to where both halves see" if cut else "")
         else:
             moved = _image_like(image, transform_image(
                 image.data, image.grid, transformation),
@@ -820,15 +837,40 @@ def _named(image, suffix: str) -> str:
     return f"{name.stem}{suffix}{name.suffix}"
 
 
-def _image_like(image, data, name: str, transformation, part: str):
-    """A new image on ``image``'s grid holding ``data``."""
+def _both_see(both: np.ndarray):
+    """``(rows, columns)`` of the whole chip's image where both halves see:
+    the box around the pixels both are read at, less its rows and columns
+    that are mostly outside (`transformation.covered`, measured, as
+    Tracking summary's, on the main half's own extent -- on the whole chip
+    each row is at most half inside)."""
+    from ..transformation import covered
+    rows, cols = np.flatnonzero(both.any(axis=1)), np.flatnonzero(both.any(axis=0))
+    if not len(rows):
+        raise ValueError("the channel map sends no part of the main half into the "
+                         "secondary: is it this camera's map?")
+    r0, c0 = int(rows[0]), int(cols[0])
+    inner_rows, inner_cols = covered(both[r0:int(rows[-1]) + 1, c0:int(cols[-1]) + 1])
+    return (slice(r0 + inner_rows.start, r0 + inner_rows.stop),
+            slice(c0 + inner_cols.start, c0 + inner_cols.stop))
+
+
+def _image_like(image, data, name: str, transformation, part: str, cut=None):
+    """A new image on ``image``'s grid holding ``data``; with ``cut`` (rows,
+    columns: `transformation.covered`) only that part of it, placed where it
+    was."""
     from ..images import ImageData
     metadata = dict(image.metadata)
     metadata["transformed"] = {
         "from": image.name, "part": part,
         "transformation": None if transformation is None else transformation.to_dict()}
+    x0, y0 = image.x0, image.y0
+    if cut is not None:
+        rows, cols = cut
+        data = np.asarray(data)[..., rows, cols]
+        px, py = image.pixelsize_xy
+        x0, y0 = x0 + cols.start * px, y0 + rows.start * py
     return ImageData(np.ascontiguousarray(data, np.float32), image.pixelsize,
-                     image.x0, image.y0, name=name, frame=image.frame,
+                     x0, y0, name=name, frame=image.frame,
                      metadata=metadata, pixelsize_y=image.pixelsize_y,
                      frames=None if image.frames is None else np.array(image.frames))
 

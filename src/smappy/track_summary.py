@@ -99,43 +99,27 @@ def colour_images(stack: np.ndarray, grid: tuple[np.ndarray, np.ndarray],
     out and the movie shows black.  The first half of a split
     camera is its own pixels (``to_frame`` a shift by whole pixels: a cut);
     the second is read where the bead map sends the first half's pixels
-    (`raw_offset.ChipMap.to_secondary`)."""
-    from scipy.ndimage import map_coordinates
+    (`raw_offset.ChipMap.to_secondary`).  The read is Transform's for an
+    image layer, `transformation.sample_frames`."""
+    from .transformation import sample_frames
     xs, ys = grid
     where = to_frame(np.c_[xs.ravel(), ys.ravel()].astype(np.float64))
-    n, h, w = stack.shape
-    off = ((where[:, 0] < -0.5) | (where[:, 0] > w - 0.5)
-           | (where[:, 1] < -0.5) | (where[:, 1] > h - 0.5))
-    if not off.any() and np.allclose(where, np.round(where)):
-        ix, iy = np.round(where[:, 0]).astype(np.int64), np.round(where[:, 1]).astype(np.int64)
-        return np.asarray(stack[:, iy, ix], np.float32).reshape((n,) + xs.shape)
-    out = np.empty((n,) + xs.shape, np.float32)
-    for i in range(n):
-        v = map_coordinates(np.asarray(stack[i], np.float32), [where[:, 1], where[:, 0]],
-                            order=1, mode="nearest")
-        v[off] = np.nan
-        out[i] = v.reshape(xs.shape)
-    return out
+    return sample_frames(stack, where).reshape((len(stack),) + xs.shape)
 
 
 def overlap(grid: tuple[np.ndarray, np.ndarray], to_frame: Callable, shape: tuple[int, int]
             ) -> tuple[slice, slice]:
     """The rows and columns of the grid that ``to_frame`` sends into a frame
     of ``shape`` (h, w) for most of their length: where the second half sees
-    the sample too.  The halves of a split camera are rarely level -- on M5
-    the far-red one is 42 pixels lower -- and a strip only one colour sees
-    would show as a band of the other's black."""
+    the sample too (`transformation.covered`, which Transform's image overlay
+    cuts with as well)."""
+    from .transformation import covered
     xs, ys = grid
     where = to_frame(np.c_[xs.ravel(), ys.ravel()].astype(np.float64)).reshape(xs.shape + (2,))
     h, w = shape
     inside = ((where[..., 0] >= -0.5) & (where[..., 0] <= w - 0.5)
               & (where[..., 1] >= -0.5) & (where[..., 1] <= h - 0.5))
-    rows = np.flatnonzero(inside.mean(axis=1) > 0.5)
-    cols = np.flatnonzero(inside.mean(axis=0) > 0.5)
-    if not len(rows) or not len(cols):
-        raise ValueError("the channel map sends no part of the first half into the second: "
-                         "is it this camera's map?")
-    return slice(int(rows[0]), int(rows[-1]) + 1), slice(int(cols[0]), int(cols[-1]) + 1)
+    return covered(inside)
 
 
 def scale_to_bytes(images: np.ndarray, low: float = CONTRAST[0],
