@@ -27,7 +27,7 @@ from ..plugins import reads_locs, Plugin, Result, Stopped
 from ..session import LiveTableError, Session
 from .errors import ERROR_STYLE, details_window, message_of
 from .params import SettingsForm
-from .widgets import ColumnScroll, note_style
+from .widgets import ColumnScroll, FloatingWindow, note_style
 
 # questions of *which* asked in a row before a run: one per step of a chain
 # that has to choose, and a bound so a preflight that never settles cannot
@@ -1519,7 +1519,15 @@ class PluginWindow(QMainWindow):
         self.setWindowFlag(Qt.Window, True)
         self.setWindowTitle(plugin_cls.name or plugin_cls.path)
         self.panel = PluginPanel(plugin_cls, session)
-        area = ColumnScroll(self.panel)
+        # the margin a panel unpinned from a tab has (`FloatingWindow`), so
+        # the two ways of opening one look alike
+        holder = QWidget()
+        inner = QVBoxLayout(holder)
+        margin = FloatingWindow.MARGIN
+        inner.setContentsMargins(margin, margin, margin, margin)
+        inner.addWidget(self.panel)
+        inner.addStretch(1)
+        area = ColumnScroll(holder)
         # the same ? as a section's title bar, in the one place a window has
         self.help_button = QToolButton(text="?", autoRaise=True)
         self.help_button.setToolTip("what this plugin does, how it works, "
@@ -1536,4 +1544,4 @@ class PluginWindow(QMainWindow):
         column.addLayout(top)
         column.addWidget(area)
         self.setCentralWidget(central)
-        self.resize(max(self.panel.sizeHint().width() + 40, 380), 520)
+        self.resize(max(self.panel.sizeHint().width() + 40 + 2 * margin, 380), 520)
