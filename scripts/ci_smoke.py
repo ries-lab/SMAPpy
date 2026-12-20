@@ -52,6 +52,17 @@ def main() -> int:
                                           30.0, 1.0)
     assert cost > 0 and grad.shape == (2, 3), "the drift kernel is not working"
 
+    # the CME joint fit: where `_cme` is missing *CME events* falls back to numpy, 15 times
+    # slower, without a word -- so a wheel without it must fail here
+    from smappy import _cme, cme
+    photons = np.stack([frame(i) for i in range(2)]).astype(np.float32) - 100.0
+    fitted = cme.joint_fit(photons, np.array([0, 1]), np.full(2, TRUTH[0]),
+                           np.full(2, TRUTH[1]), 1.0, cme.CMEOptions())
+    assert cme._compiled() is _cme, "the CME fit is not the compiled one"
+    amplitude = 3000.0 * 2.0 * np.pi        # the Gaussian's integral
+    assert np.all(np.abs(fitted["photons"] / amplitude - 1.0) < 0.05), \
+        f"the CME fit found {fitted['photons']} photons, expected {amplitude:.0f}"
+
     print(f"smappy {smappy.__version__} on {sys.platform}: "
           f"fitted ({x:.2f}, {y:.2f}) px, {len(locs)} localizations")
     return 0
