@@ -40,9 +40,9 @@ jobs:
     # otherwise runs to GitHub's limit of six hours and reads as "cancelled"
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -62,7 +62,7 @@ jobs:
           python -m pip install -e . kokoro colorama "torch<2.16"
 
       - name: Voice model (cached)
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/huggingface
           key: kokoro-82m-${{ env.VOICE }}
@@ -74,7 +74,7 @@ jobs:
       - name: Build the help pages
         run: python -m smappy.docs -o site/help --home ../
 
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: site
 
@@ -86,4 +86,4 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
