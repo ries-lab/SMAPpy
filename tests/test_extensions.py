@@ -13,7 +13,7 @@ import pytest
 
 CSRC = Path(__file__).resolve().parents[1] / "csrc"
 SOURCES = {"_fit3d": "fit.cpp", "_drift": "drift.cpp",
-           "_group": "group.cpp", "_render": "render.cpp"}
+           "_group": "group.cpp", "_render": "render.cpp", "_cme": "cme.cpp"}
 
 
 def bound_names(source: Path):

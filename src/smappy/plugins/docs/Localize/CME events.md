@@ -1,5 +1,5 @@
 ---
-version: "2"
+version: "3"
 covers: [smappy.plugins.fit_cme.CMEEvents.run, smappy.plugins.fit_cme.CMEEngine, smappy.cme.measure, smappy.cme.joint_fit, smappy.cme.refit, smappy.cme.psf_sigma, smappy.cme.track_rows, smappy.cme.extensions, smappy.cme.joins, smappy.cme.duplicates, smappy.cme.hotspot_splits, smappy.cme.gain_curve, smappy.cme.track_values, smappy.cme.cell_mask, smappy.cme.compound_tracks, smappy.simulate.cme.simulate_cme]
 ---
 
@@ -72,9 +72,12 @@ its amplitude over its standard error.
 than the linker's memory, though its light stayed significant, is joined
 into one track again; so are two tracks on one structure (two peaks on a
 large pit).  A track is extended into the significant frames next to its
-first and last detection: a pit's dim beginning and last frames.  A gap in
-which the spot drops to background, between at least five detections
-either side, splits a track: two events at one place (a *hotspot*).
+first and last detection: a pit's dim beginning and last frames.  The
+extension ends where the spot is at background in **two frames in a row**;
+a single dim frame between significant ones stays in the track, so a
+track's ends are not cut short by one noisy frame.  A gap in which the spot
+drops to background, between at least five detections either side, splits
+a track: two events at one place (a *hotspot*).
 
 ```figure Three simulated events measured in every frame: the truth (grey line) and the joint fit's photons, at detections (blue), in gaps (orange), in the frames the track was extended into (green) and in the frames before and after it (black).  The track starts and ends where the light does, and is at background around it.
 fig.set_size_inches(7.5, 2.4)
@@ -150,15 +153,29 @@ and flagged (`overlap`) where one of them is another track's own frame.
 tests the amplitude against the residuals' scatter with a t-test; this asks
 the same question with the scaled error.
 
-**Extension and joining.**  Passes of joining and extending, each reaching
-up to *frames around* further, until nothing changes (at most
-30).  A pass refits only the rows near a changed one.  A join needs the
-earlier track's rows significant in every frame up to the later one's
-first detection, within *max jump*; or the two to overlap by up to five
-frames with the later one going on after the earlier.  Two tracks are one
-when their own rows lie within one sigma of each other in at least half of
-the shorter one's frames.  Extension stops at a frame whose spot is shared
-with another track.
+**Extension and joining.**  Passes of joining and extending, until nothing
+changes (at most 30).  A track's run of significant frames is read from the
+frames measured beside it; where the run goes on to the last of them without
+reaching background, the next pass measures four times as far on that side
+(*frames around*, then 4, 16 and 64 times it, up to the movie's edge), so a
+dim structure that the peak finder caught in only a few frames is followed
+to its ends in a few passes.  Walking one *frames around* a pass, such
+tracks on Jonas's movies (2-4 detections, alive for 150-290 frames) were
+still growing when the passes ran out, and their ends were cut wherever
+that happened.  Once a run ends, the frames beyond it are *frames around*
+again.  A pass fits again only the groups of overlapping windows whose
+rows changed, which gives the same numbers as fitting everything.
+
+A run ends at two frames in a row that are not significant, or at a frame
+whose spot is shared with another track.  A join needs the earlier track's
+rows in every frame up to the later one's first detection, within *max
+jump*, with no two in a row at background; or the two to overlap by up to
+five frames with the later one going on after the earlier.  The later
+piece must be significant at its own first detection: a piece the peak
+finder found in noise beside a structure, joined to it, moved the track's
+end to where there was no light.  Two tracks are one when their own rows
+lie within one sigma of each other in at least half of the shorter one's
+frames.
 
 **Compound tracks.**  A track whose first detection lies within *compound
 within* of another track present in that frame and the one before, or whose

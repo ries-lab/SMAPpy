@@ -82,7 +82,8 @@ class CMEOptions:
     hotspots: bool = True             # split tracks at gaps at background (`hotspot_splits`)
     hotspot_min_frames: int = 5
     extend: bool = True               # the track extended into significant buffer frames
-    extend_passes: int = 30          # passes of joining and extending, each a buffer further
+    extend_passes: int = 30           # passes of joining and extending, at most
+    quiet_frames: int = 2             # frames in a row at background that end a track's run
 
 
 # ------------------------------------------------------------------ the PSF
@@ -114,8 +115,9 @@ def psf_sigma(sigma_px, photons, track=None, low: float = 0.5, high: float = 3.0
     ids, inv = np.unique(t[ok], return_inverse=True)
     order = np.argsort(inv, kind="stable")
     cuts = np.flatnonzero(np.diff(inv[order])) + 1
-    sw = np.array([np.median(s[ok][k]) for k in np.split(order, cuts)])
-    pw = np.array([np.median(ph[ok][k]) for k in np.split(order, cuts)])
+    s_ok, ph_ok = s[ok], ph[ok]
+    sw = np.array([np.median(s_ok[k]) for k in np.split(order, cuts)])
+    pw = np.array([np.median(ph_ok[k]) for k in np.split(order, cuts)])
     v = sw[pw >= np.median(pw)] if len(sw) >= 10 else sw
     if len(v) < 3 or np.ptp(v) <= 0:
         return float(np.median(v))
@@ -138,261 +140,382 @@ def link(frame, x_px, y_px, options: CMEOptions, pixel_nm: float) -> np.ndarray:
     return track
 
 
-def _running_median(v: np.ndarray, width: int) -> np.ndarray:
-    if width <= 1 or len(v) < 3:
+def _running_median(v: np.ndarray, width: int, segments=None) -> np.ndarray:
+    """A running median of ``width`` over ``v``, the window shortened at the ends (as a loop over
+    ``v[k-h:k+h+1]`` would), each of ``segments`` -- a label per element, equal labels
+    contiguous -- on its own; a segment shorter than three is left as it is.  All segments at
+    once: the window gathered with NaN outside the segment, sorted (NaN last) and its middle
+    taken.  Per segment and through ``np.nanmedian``, it was a third of *CME events*' time on a
+    512 x 512 movie (570 000 calls)."""
+    v = np.asarray(v)
+    n = len(v)
+    if width <= 1 or n == 0:
         return v.copy()
-    # the window shortened at the ends, as a loop over v[k-h:k+h+1] would: NaN padding, nanmedian
+    seg = np.zeros(n, np.int64) if segments is None else np.asarray(segments)
+    first = np.r_[0, np.flatnonzero(np.diff(seg)) + 1]
+    length = np.diff(np.r_[first, n])
+    lo = np.repeat(first, length)
+    hi = lo + np.repeat(length, length)                      # one past the segment's end
     h = width // 2
-    padded = np.concatenate([np.full(h, np.nan), np.asarray(v, np.float64), np.full(h, np.nan)])
-    windows = np.lib.stride_tricks.sliding_window_view(padded, 2 * h + 1)
-    return np.nanmedian(windows, axis=1).astype(v.dtype, copy=False)
+    k = np.arange(n)[:, None] + np.arange(-h, h + 1)[None]
+    win = np.where((k >= lo[:, None]) & (k < hi[:, None]),
+                   np.asarray(v, np.float64)[np.clip(k, 0, n - 1)], np.nan)
+    win.sort(axis=1)
+    c = np.sum(np.isfinite(win), axis=1)
+    rows = np.arange(n)
+    with np.errstate(invalid="ignore"):
+        med = 0.5 * (win[rows, np.maximum((c - 1) // 2, 0)] + win[rows, np.maximum(c // 2, 0)])
+    short = np.repeat(length < 3, length)
+    med[short] = v[short]
+    return med.astype(v.dtype, copy=False)
+
+
+def _per_track(table: Optional[Dict[int, Tuple[int, int]]], ids: np.ndarray, default: int):
+    """``(before, after)`` arrays for ``ids`` from a ``{track: (before, after)}`` table."""
+    before = np.full(len(ids), default, np.int64)
+    after = np.full(len(ids), default, np.int64)
+    if table:
+        keys = np.fromiter(table.keys(), np.int64, len(table))
+        vals = np.array(list(table.values()), np.int64).reshape(-1, 2)
+        at = np.searchsorted(ids, keys)
+        ok = (at < len(ids)) & (ids[np.minimum(at, len(ids) - 1)] == keys)
+        before[at[ok]], after[at[ok]] = vals[ok, 0], vals[ok, 1]
+    return before, after
 
 
 def track_rows(track, frame, x_px, y_px, n_frames: int, options: CMEOptions,
-               extended: Optional[Dict[int, Tuple[int, int]]] = None) -> Dict[str, np.ndarray]:
+               extended: Optional[Dict[int, Tuple[int, int]]] = None,
+               probe: Optional[Dict[int, Tuple[int, int]]] = None) -> Dict[str, np.ndarray]:
     """One row per track and frame from ``buffer_frames`` before its first detection to as many
     after its last, clipped to the movie: ``track``, ``frame``, ``x``, ``y`` (px) and
     ``measured`` (`MEASURED`), and ``detection`` (the row of the input, -1 where none).
     ``extended``: per track, the frames before its first detection and after its last that are
-    its own (`extensions`); its buffers lie beyond them.
+    its own (`extensions`); its buffers lie beyond them.  ``probe``: per track, buffers longer
+    than ``buffer_frames`` before and after it -- where `measure` looks how far a track that is
+    still significant at its buffer's end goes on.
 
     A track's positions are its detections' smoothed by a running median of ``smooth_frames``;
-    in a gap they are interpolated, in a buffer or an extension the first or last."""
+    in a gap they are interpolated, in a buffer or an extension the first or last.  All tracks
+    at once: rebuilt in every pass of `measure`, one track at a time it was a third of the run."""
     track = np.asarray(track, np.int64)
     frame = np.asarray(frame, np.int64)
     x_px, y_px = np.asarray(x_px, np.float64), np.asarray(y_px, np.float64)
-    keep = track >= 0
-    idx = np.flatnonzero(keep)
+    idx = np.flatnonzero(track >= 0)
     order = idx[np.lexsort((frame[idx], track[idx]))]
-    ids, start = np.unique(track[order], return_index=True)
-    stop = np.r_[start[1:], len(order)]
-    b = int(options.buffer_frames)
-    out = {k: [] for k in ("track", "frame", "x", "y", "measured", "detection")}
-    for t, a, e in zip(ids, start, stop):
-        rows = order[a:e]
-        f = frame[rows]
-        # a frame twice in one track cannot happen with the linkers; keep the first if it does
-        f, first = np.unique(f, return_index=True)
-        rows = rows[first]
-        xs = _running_median(x_px[rows], options.smooth_frames)
-        ys = _running_median(y_px[rows], options.smooth_frames)
-        lo, hi = int(f[0]), int(f[-1])
-        eb, ea = (extended or {}).get(int(t), (0, 0))
-        lo_e, hi_e = max(lo - eb, 0), min(hi + ea, n_frames - 1)
-        frames = np.arange(max(lo_e - b, 0), min(hi_e + b, n_frames - 1) + 1)
-        inside = (frames >= lo) & (frames <= hi)
-        xi = np.interp(frames, f, xs)
-        yi = np.interp(frames, f, ys)
-        measured = np.where(frames < lo_e, 2, np.where(frames > hi_e, 3, 1)).astype(np.int8)
-        measured[((frames >= lo_e) & (frames < lo)) | ((frames > hi) & (frames <= hi_e))] = 4
-        det = np.full(len(frames), -1, np.int64)
-        at = np.searchsorted(frames, f)
-        measured[at] = 0
-        det[at] = rows
-        assert inside[at].all()
-        out["track"].append(np.full(len(frames), t, np.int64))
-        out["frame"].append(frames)
-        out["x"].append(xi)
-        out["y"].append(yi)
-        out["measured"].append(measured)
-        out["detection"].append(det)
-    if not out["track"]:
+    # a frame twice in one track cannot happen with the linkers; keep the first if it does
+    if len(order) > 1:
+        again = (track[order][1:] == track[order][:-1]) & (frame[order][1:] == frame[order][:-1])
+        order = order[np.r_[True, ~again]]
+    if not len(order):
         return {"track": np.zeros(0, np.int64), "frame": np.zeros(0, np.int64),
                 "x": np.zeros(0), "y": np.zeros(0), "measured": np.zeros(0, np.int8),
                 "detection": np.zeros(0, np.int64)}
-    return {k: np.concatenate(v) for k, v in out.items()}
+    t_d, f_d = track[order], frame[order]
+    ids, start = np.unique(t_d, return_index=True)
+    stop = np.r_[start[1:], len(order)]
+    xs = _running_median(x_px[order], options.smooth_frames, t_d)
+    ys = _running_median(y_px[order], options.smooth_frames, t_d)
+    b = int(options.buffer_frames)
+    eb, ea = _per_track(extended, ids, 0)
+    pb, pa = _per_track(probe, ids, b)
+    lo, hi = f_d[start], f_d[stop - 1]
+    lo_e, hi_e = np.maximum(lo - eb, 0), np.minimum(hi + ea, n_frames - 1)
+    first = np.maximum(lo_e - pb, 0)
+    last = np.minimum(hi_e + pa, n_frames - 1)
+    count = last - first + 1
+    which = np.repeat(np.arange(len(ids)), count)            # each row's track, as an index
+    frames = np.repeat(first - np.r_[0, np.cumsum(count)[:-1]], count) + np.arange(count.sum())
+    # where each row lies among its track's detections: the last at or before it
+    key_d = np.repeat(np.arange(len(ids)), stop - start) * (n_frames + 1) + f_d
+    key_r = which * (n_frames + 1) + frames
+    j = np.clip(np.searchsorted(key_d, key_r, side="right") - 1, start[which], stop[which] - 1)
+    j1 = np.minimum(j + 1, stop[which] - 1)
+    span = (f_d[j1] - f_d[j]).astype(np.float64)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        w = np.where(span > 0, np.clip((frames - f_d[j]) / span, 0.0, 1.0), 0.0)
+    xi = xs[j] + w * (xs[j1] - xs[j])
+    yi = ys[j] + w * (ys[j1] - ys[j])
+    lo_r, hi_r, lo_er, hi_er = lo[which], hi[which], lo_e[which], hi_e[which]
+    measured = np.where(frames < lo_er, 2, np.where(frames > hi_er, 3, 1)).astype(np.int8)
+    measured[((frames >= lo_er) & (frames < lo_r)) | ((frames > hi_r) & (frames <= hi_er))] = 4
+    det = np.full(len(frames), -1, np.int64)
+    at = np.searchsorted(key_r, key_d)
+    measured[at] = 0
+    det[at] = order
+    return {"track": ids[which], "frame": frames, "x": xi, "y": yi, "measured": measured,
+            "detection": det}
 
 
 # ------------------------------------------------------------------ the joint fit
-def _groups(x, y, reach: float) -> np.ndarray:
-    """Connected components of the positions closer than ``reach``: a label per position."""
+def _groups(f, x, y, reach: float) -> np.ndarray:
+    """Connected components of the positions closer than ``reach`` within one frame ``f``, over
+    all frames at once: a label per position.  In C++ (`csrc/cme.cpp`, a grid per frame), else a
+    KD tree over the frames laid side by side, 3 to 10 times slower."""
     from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import connected_components
     from scipy.spatial import cKDTree
     n = len(x)
     if n < 2:
-        return np.zeros(n, np.int64)
-    pairs = cKDTree(np.c_[x, y]).query_pairs(reach, output_type="ndarray")
+        return np.arange(n, dtype=np.int64)
+    compiled = _compiled()
+    if compiled is not None:
+        return compiled.groups(np.asarray(f, np.int64), np.asarray(x, np.float64),
+                               np.asarray(y, np.float64), float(reach))
+    # the frames laid side by side along x, farther apart than any reach
+    step = float(np.ptp(x)) + 4.0 * reach + 1.0
+    pairs = cKDTree(np.c_[x + np.asarray(f, np.float64) * step, y]).query_pairs(
+        reach, output_type="ndarray")
     if not len(pairs):
-        return np.arange(n)
+        return np.arange(n, dtype=np.int64)
     graph = coo_matrix((np.ones(len(pairs)), (pairs[:, 0], pairs[:, 1])), shape=(n, n))
     return connected_components(graph, directed=False)[1].astype(np.int64)
 
 
-def _solve(image, pts_x, pts_y, sigma, radius, plane, excess, readvar, inside=None):
-    """One group's joint fit on ``image`` (photons): ``(A, A_err, bg, shared)`` per position.  The
-    pixels within ``radius`` of any position, the model ``sum_k A_k G_k`` plus each position's own
-    background ``b0 (+ b1 dx + b2 dy)`` on the pixels nearest to it, solved by least squares and
-    again weighted by the variance of the first solution's model.
+def _spots(f, x, y, sigma: float) -> np.ndarray:
+    """Which positions are one spot: those closer than one ``sigma`` (chains of them), merged at
+    their mean until no two means are that close.  A label per position."""
+    label = np.arange(len(x), dtype=np.int64)
+    cx, cy, cf = x, y, f
+    while len(cx) > 1:
+        g = _groups(cf, cx, cy, sigma)
+        n = int(g.max()) + 1
+        if n == len(cx):
+            break
+        label = g[label]
+        # each merged spot at the mean of all its positions, not of the means
+        count = np.bincount(label, None, n)
+        cx, cy = np.bincount(label, x, n) / count, np.bincount(label, y, n) / count
+        cf = np.zeros(n, np.int64)
+        cf[label] = f
+    return label
 
-    Positions closer than one ``sigma`` are one spot -- at their mean, its amplitude each one's,
-    ``shared`` True: two Gaussians that close are nearly the same column, and their amplitudes
-    came back as +-10^6 photons on Jonas's movies (one track's buffer on top of another's spot).
-    Which of them the light is cannot be told, and the flag says so -- where one of the others is
-    a track's own frame (``inside``, `INSIDE`); two buffers at one place, where pits form again
-    and again, measure the same background, and that is no doubt."""
-    labels = _groups(pts_x, pts_y, float(sigma))
-    if labels.max(initial=0) + 1 < len(pts_x):
-        n_c = int(labels.max()) + 1
-        cx = np.bincount(labels, pts_x, n_c) / np.bincount(labels, None, n_c)
-        cy = np.bincount(labels, pts_y, n_c) / np.bincount(labels, None, n_c)
-        A, err, bg, _ = _solve(image, cx, cy, sigma, radius, plane, excess, readvar)
-        own = np.ones(len(pts_x)) if inside is None else np.asarray(inside, np.float64)
-        others = np.bincount(labels, own, n_c)[labels] - own
-        shared = (np.bincount(labels, None, n_c)[labels] > 1) & (others > 0)
-        return A[labels], err[labels], bg[labels], shared
-    from scipy import sparse
-    from scipy.spatial import cKDTree
-    h, w = image.shape
-    k = len(pts_x)
-    nan = (np.full(k, np.nan),) * 3 + (np.zeros(k, bool),)
-    # each position's window, its pixels within ``radius``: the Gaussian is ~0 beyond (1 % of its
-    # light at three widths), so its column is sparse -- a dense one over the group's pixels made
-    # a crowded frame's group of 243 cost seconds (DASC's cell at 1 s frames, 70 % of its rows in
-    # groups above 20)
+
+def _workers() -> int:
+    """Threads for scipy's neighbour searches: the job's share of the computer
+    (`smappy.resources`)."""
+    try:
+        from .resources import threads
+        return max(int(threads()), 1)
+    except Exception:              # noqa: BLE001 -- outside SMAPpy's resources, one thread
+        return 1
+
+
+#: matrix cells a batch of blocks may hold (about 200 MB)
+_BATCH_CELLS = 25_000_000
+
+
+def _solve_blocks(H, rhs, block_of, off, size, inverse: bool = False):
+    """``H theta = rhs`` for a block-diagonal sparse ``H``: block ``g`` the unknowns
+    ``off[g]:off[g] + size[g]``, ``block_of`` each unknown's block.  The blocks of one size are
+    solved as one stack (`numpy.linalg.solve`); a block that is singular comes back NaN.  With
+    ``inverse``, also the diagonal of the inverse.  ``(theta, diag)``."""
+    coo = H.tocoo()
+    r, c, v = coo.row, coo.col, coo.data
+    g = block_of[r]
+    theta = np.full(len(rhs), np.nan)
+    diag = np.full(len(rhs), np.nan) if inverse else None
+    # the blocks in order of their size; entries sorted by block
+    n_b = len(size)
+    b_order = np.lexsort((np.arange(n_b), size))
+    slot = np.empty(n_b, np.int64)
+    slot[b_order] = np.arange(n_b)
+    e = np.argsort(slot[g])
+    r, c, v, g = r[e], c[e], v[e], g[e]
+    cut = np.searchsorted(slot[g], np.arange(n_b + 1))
+    sizes = size[b_order]
+    bounds = np.r_[np.flatnonzero(np.r_[True, sizes[1:] != sizes[:-1]]), n_b]
+    for a0, b0 in zip(bounds[:-1], bounds[1:]):
+        n = int(sizes[a0])
+        if n == 0:
+            continue
+        chunk = max(_BATCH_CELLS // (n * n), 1)
+        for a in range(a0, b0, chunk):
+            b = min(a + chunk, b0)
+            blocks = b_order[a:b]
+            M = np.zeros((b - a, n, n))
+            q = slice(cut[a], cut[b])
+            M[slot[g[q]] - a, r[q] - off[g[q]], c[q] - off[g[q]]] = v[q]
+            unknowns = off[blocks][:, None] + np.arange(n)[None]
+            y = rhs[unknowns]
+            try:
+                theta[unknowns] = np.linalg.solve(M, y[..., None])[..., 0]
+                if inverse:
+                    diag[unknowns] = np.diagonal(np.linalg.inv(M), axis1=1, axis2=2)
+            except np.linalg.LinAlgError:
+                # one singular block (a spot with no pixel of its own) spoils the stack's solve
+                for i in range(b - a):
+                    try:
+                        theta[unknowns[i]] = np.linalg.solve(M[i], y[i])
+                        if inverse:
+                            diag[unknowns[i]] = np.diag(np.linalg.inv(M[i]))
+                    except np.linalg.LinAlgError:
+                        pass
+    return theta, diag
+
+
+def _compiled():
+    """The joint fit in C++ (`smappy._cme`), or None where it is not built."""
+    try:
+        from . import _cme
+        return _cme
+    except ImportError:
+        return None
+
+
+def _joint_numpy(stack, sx, sy, group, g_frame, k_of, s_local, sigma: float, radius: float,
+                 options: CMEOptions, excess: float, readvar: float, progress=None):
+    """`joint_fit`'s groups in numpy, where `smappy._cme` is not built: one sparse matrix,
+    block-diagonal by group, its normal equations formed sparse and their blocks of one size
+    solved as one stack (`_solve_blocks`).  About 100 us a row on a 512 x 512 movie, 15 times
+    the C++'s; and a group whose normal matrix is near singular -- a spot in a crowd owning too
+    few pixels for its background plane -- comes back as numbers (a background of 10^19), where
+    the C++ sees the factorisation fail and pins the undetermined backgrounds.
+    ``(A, A_err, bg)`` per spot."""
+    _, h, w = stack.shape
+    n_g, n_s = len(k_of), len(sx)
+    # each spot's window: the pixels within ``radius`` of its pixel, inside the frame
     r = int(np.ceil(radius))
     oy, ox = np.mgrid[-r:r + 1, -r:r + 1]
     disc = (ox ** 2 + oy ** 2) <= radius * radius
-    ox, oy = ox[disc], oy[disc]
-    px = np.rint(pts_x).astype(np.int64)[:, None] + ox[None]
-    py = np.rint(pts_y).astype(np.int64)[:, None] + oy[None]
+    px = np.rint(sx).astype(np.int64)[:, None] + ox[disc][None]
+    py = np.rint(sy).astype(np.int64)[:, None] + oy[disc][None]
     on = (px >= 0) & (px < w) & (py >= 0) & (py < h)
-    col = np.broadcast_to(np.arange(k)[:, None], px.shape)[on]
+    p_spot = np.broadcast_to(np.arange(n_s)[:, None], px.shape)[on]
     px, py = px[on], py[on]
     flat = py * w + px
-    pix, at = np.unique(flat, return_inverse=True)
-    n_pix = len(pix)
-    n_bg = 3 if plane else 1
-    if n_pix < k * (1 + n_bg) + 2:
-        return nan
-    ix, iy = (pix % w).astype(np.float64), (pix // w).astype(np.float64)
-    data = image.reshape(-1)[pix].astype(np.float64)
-    g = integrated_gaussian(pts_x[col], pts_y[col], sigma, px.astype(np.float64), py.astype(np.float64))
-    # each position's own background over the pixels nearer to it than to any other (a constant,
-    # and a plane about it): one for the whole group spanned a crowded cell; alone it is the
-    # window's, as `_solve_singles`
-    owner = cKDTree(np.c_[pts_x, pts_y]).query(np.c_[ix, iy])[1]
-    rows = [at, np.arange(n_pix)]
-    cols = [col, k + owner]
-    vals = [g, np.ones(n_pix)]
-    if plane:
+    # the group's pixels: each once, however many windows hold it
+    hw = h * w
+    union, p_union = np.unique(group[p_spot] * hw + flat, return_inverse=True)
+    u_group, u_flat = union // hw, union % hw
+    n_pix = np.bincount(u_group, None, n_g).astype(np.int64)
+    u_x, u_y = (u_flat % w).astype(np.float64), (u_flat // w).astype(np.float64)
+    # each pixel's own background is the nearest spot's of its group (the groups laid apart)
+    from scipy.spatial import cKDTree
+    step = float(max(w, h)) + 4.0 * radius + 1.0
+    owner = cKDTree(np.c_[sx + group * step, sy]).query(np.c_[u_x + u_group * step, u_y],
+                                                        workers=_workers())[1]
+    # the matrix, one for all groups, block-diagonal: a row per pixel (the union's order, so a
+    # group's rows are together), a Gaussian per window pixel and a background per pixel (a
+    # constant and a plane about its spot); the group's columns its amplitudes, then its
+    # constants, then its planes' slopes
+    from scipy import sparse
+    n_bg = 3 if options.plane else 1
+    n_col = k_of * (1 + n_bg)
+    off = np.r_[0, np.cumsum(n_col)[:-1]]
+    g_val = integrated_gaussian(sx[p_spot], sy[p_spot], sigma, px.astype(np.float64),
+                                py.astype(np.float64))
+    k_u, o_u = k_of[u_group], off[u_group]
+    e_r = [p_union, np.arange(len(union))]
+    e_c = [off[group[p_spot]] + s_local[p_spot], o_u + k_u + s_local[owner]]
+    e_v = [g_val, np.ones(len(union))]
+    if options.plane:
         scale = max(radius, 1.0)
-        rows += [np.arange(n_pix)] * 2
-        cols += [2 * k + owner, 3 * k + owner]
-        vals += [(ix - pts_x[owner]) / scale, (iy - pts_y[owner]) / scale]
-    rows, cols, vals = np.concatenate(rows), np.concatenate(cols), np.concatenate(vals)
-    n_col = k * (1 + n_bg)
-    if n_pix * n_col <= 200_000:
-        # a small group: a dense matrix, sparse bookkeeping costs more than it saves there
-        J = np.zeros((n_pix, n_col))
-        J[rows, cols] = vals
-    else:
-        J = sparse.csr_matrix((vals, (rows, cols)), shape=(n_pix, n_col))
-
-    def normal(weight):
-        if sparse.issparse(J):
-            return (J.T @ J.multiply(weight[:, None]).tocsr()).toarray()
-        return J.T @ (J * weight[:, None])
-    try:
-        H = normal(np.ones(n_pix))
-        theta = np.linalg.solve(H, J.T @ data)
-        var = np.maximum(J @ theta, 1.0) * excess + readvar
-        wgt = 1.0 / var
-        H = normal(wgt)
-        theta = np.linalg.solve(H, J.T @ (data * wgt))
-        cov_diag = np.diag(np.linalg.inv(H))
-    except np.linalg.LinAlgError:
-        return nan
-    A = theta[:k]
-    dof = max(n_pix - J.shape[1], 1)
-    chi2 = float(np.sum(wgt * (data - J @ theta) ** 2)) / dof
-    err = np.sqrt(np.maximum(cov_diag[:k], 0.0) * max(chi2, 1.0))
-    return A, err, theta[k:2 * k], np.zeros(k, bool)
-
-
-def _solve_singles(stack, frame, x, y, sigma, radius, plane, excess, readvar):
-    """`_solve` for many lone positions at once, all with a full window inside the frame: the
-    normal equations batched.  ``(A, A_err, bg)``."""
-    r = int(np.ceil(radius))
-    oy, ox = np.mgrid[-r:r + 1, -r:r + 1]
-    inside = (ox ** 2 + oy ** 2) <= radius * radius
-    ox, oy = ox[inside].astype(np.float64), oy[inside].astype(np.float64)
-    cx, cy = np.rint(x).astype(np.int64), np.rint(y).astype(np.int64)
-    px = cx[:, None] + ox[None].astype(np.int64)
-    py = cy[:, None] + oy[None].astype(np.int64)
-    data = stack[frame[:, None], py, px].astype(np.float64)              # (n, m)
-    g = integrated_gaussian(x[:, None], y[:, None], sigma, px, py)       # (n, m)
-    n_bg = 3 if plane else 1
-    J = np.empty(data.shape + (1 + n_bg,))
-    J[..., 0] = g
-    J[..., 1] = 1.0
-    if plane:
-        J[..., 2] = (px - x[:, None]) / max(radius, 1.0)
-        J[..., 3] = (py - y[:, None]) / max(radius, 1.0)
-    H = np.einsum("nmi,nmj->nij", J, J)
-    theta = np.linalg.solve(H, np.einsum("nmi,nm->ni", J, data)[..., None])[..., 0]
-    var = np.maximum(np.einsum("nmi,ni->nm", J, theta), 1.0) * excess + readvar
+        e_r += [np.arange(len(union))] * 2
+        e_c += [o_u + 2 * k_u + s_local[owner], o_u + 3 * k_u + s_local[owner]]
+        e_v += [(u_x - sx[owner]) / scale, (u_y - sy[owner]) / scale]
+    n_unknown = int(n_col.sum())
+    J = sparse.csr_matrix((np.concatenate(e_v), (np.concatenate(e_r), np.concatenate(e_c))),
+                          shape=(len(union), n_unknown))
+    Jt = J.T.tocsr()
+    data = stack.reshape(len(stack), -1)[g_frame[u_group], u_flat].astype(np.float64)
+    block_of = np.repeat(np.arange(n_g), n_col)
+    if progress is not None:
+        progress(0.3)
+    theta, _ = _solve_blocks(Jt @ J, Jt @ data, block_of, off, n_col)
+    var = np.maximum(J @ np.nan_to_num(theta), 1.0) * excess + readvar
     wgt = 1.0 / var
-    H = np.einsum("nmi,nm,nmj->nij", J, wgt, J)
-    theta = np.linalg.solve(H, np.einsum("nmi,nm->ni", J, data * wgt)[..., None])[..., 0]
-    cov = np.linalg.inv(H)
-    resid = data - np.einsum("nmi,ni->nm", J, theta)
-    chi2 = np.sum(wgt * resid ** 2, axis=1) / max(data.shape[1] - J.shape[2], 1)
-    return theta[:, 0], np.sqrt(np.maximum(cov[:, 0, 0], 0.0) * np.maximum(chi2, 1.0)), theta[:, 1]
+    if progress is not None:
+        progress(0.6)
+    theta, diag = _solve_blocks(Jt @ J.multiply(wgt[:, None]).tocsr(), Jt @ (data * wgt),
+                                block_of, off, n_col, inverse=True)
+    resid = data - J @ np.nan_to_num(theta)
+    chi2 = (np.bincount(u_group, wgt * resid ** 2, n_g)
+            / np.maximum(n_pix - n_col, 1))
+    # too few pixels for the unknowns: no answer
+    enough = n_pix >= n_col + 2
+    amp = off[group] + s_local                              # each spot's amplitude's column
+    sA = np.where(enough[group], theta[amp], np.nan)
+    sE = np.where(enough[group], np.sqrt(np.maximum(diag[amp], 0.0)
+                                         * np.maximum(chi2[group], 1.0)), np.nan)
+    sB = np.where(enough[group], theta[amp + k_of[group]], np.nan)
+    return sA, sE, sB
 
 
 def joint_fit(stack, frame, x, y, sigma: float, options: CMEOptions, excess: float = 1.0,
               readvar: float = 0.0, progress: Optional[Callable[[float], None]] = None,
               measured=None) -> Dict[str, np.ndarray]:
     """Every row's amplitude (photons), its standard error, the background under it (photons per
-    pixel), its significance and whether it shares its spot with another row (``overlap``, within
-    one sigma), from ``stack`` (n, h, w) in photons.  Rows of one frame whose windows overlap are
-    fitted together (`_solve`), lone ones in one batch (`_solve_singles`).
+    pixel), its significance and whether it shares its spot with another row (``overlap``), from
+    ``stack`` (n, h, w) in photons.
 
-    ``excess`` is the camera's excess noise (2 with EM gain), ``readvar`` the read noise's
-    variance in photons squared: the weights' variance is ``model * excess + readvar``.
-    ``measured`` (`MEASURED` per row) says which rows are a track's own, for ``overlap``."""
+    Rows of one frame whose windows (``window_sigmas`` widths around them) overlap are one group,
+    fitted together: the pixels within the window of any of its positions, the model
+    ``sum_k A_k G_k`` plus each position's own background ``b0 (+ b1 dx + b2 dy)`` on the pixels
+    nearer to it than to any other of the group (one background for a whole group spanned a
+    crowded cell), solved by least squares and again weighted by the variance of the first
+    solution's model, ``model * excess + readvar`` -- ``excess`` the camera's excess noise (2
+    with EM gain), ``readvar`` the read noise's variance in photons squared.
+
+    Positions closer than one ``sigma`` are one spot, at their mean, its amplitude each one's:
+    two Gaussians that close are nearly the same column, and their amplitudes came back as
+    +-10^6 photons on Jonas's movies (one track's buffer on top of another's spot).  Which of
+    them the light is cannot be told, and ``overlap`` says so where one of the others is a
+    track's own frame (``measured`` in `INSIDE`); two buffers at one place, where pits form again
+    and again, measure the same background, and that is no doubt.
+
+    Which rows are one spot and which spots one group is found here, for all frames at once;
+    each group is solved in C++ over the threads (`csrc/cme.cpp`), or in numpy where that is not
+    built (`_joint_numpy`).  A group at a time in Python, 330 000 of them, was 60 % of *CME
+    events*' time on a 512 x 512 movie."""
     from scipy.stats import norm
     frame = np.asarray(frame, np.int64)
     x, y = np.asarray(x, np.float64), np.asarray(y, np.float64)
     n = len(frame)
     A, err, bg = np.full(n, np.nan), np.full(n, np.nan), np.full(n, np.nan)
     shared = np.zeros(n, bool)
+    rows = np.flatnonzero(np.isfinite(x) & np.isfinite(y))
+    if not len(rows):
+        return {"photons": A, "photons_err": err, "bg": bg, "p_spot": np.full(n, np.nan),
+                "overlap": shared}
     radius = float(options.window_sigmas) * float(sigma)
     _, h, w = stack.shape
-    reach = 2.0 * radius
-    r = int(np.ceil(radius))
-    single = np.zeros(n, bool)
-    groups = np.full(n, -1, np.int64)
-    rows_of_frame = np.split(np.argsort(frame, kind="stable"),
-                             np.flatnonzero(np.diff(np.sort(frame))) + 1) if n else []
-    label = 0
-    for rows in rows_of_frame:
-        g = _groups(x[rows], y[rows], reach)
-        sizes = np.bincount(g)
-        groups[rows] = g + label
-        label += len(sizes)
-        lone = sizes[g] == 1
-        ok = ((np.rint(x[rows]) - r >= 0) & (np.rint(x[rows]) + r < w)
-              & (np.rint(y[rows]) - r >= 0) & (np.rint(y[rows]) + r < h))
-        single[rows[lone & ok]] = True
-    s = np.flatnonzero(single)
-    for a in range(0, len(s), 20000):
-        part = s[a:a + 20000]
-        A[part], err[part], bg[part] = _solve_singles(stack, frame[part], x[part], y[part], sigma,
-                                                      radius, options.plane, excess, readvar)
-    rest = np.flatnonzero(~single & np.isfinite(x) & np.isfinite(y))
-    if len(rest):
-        order = rest[np.argsort(groups[rest], kind="stable")]
-        cuts = np.flatnonzero(np.diff(groups[order])) + 1
-        parts = np.split(order, cuts)
-        for i, rows in enumerate(parts):
-            f = int(frame[rows[0]])
-            A[rows], err[rows], bg[rows], shared[rows] = _solve(
-                stack[f], x[rows], y[rows], sigma, radius, options.plane, excess, readvar,
-                None if measured is None else np.isin(np.asarray(measured)[rows], INSIDE))
-            if progress is not None and i % 500 == 0:
-                progress(i / len(parts))
+    f, xr, yr = frame[rows], x[rows], y[rows]
+    # the spots: positions within one sigma merged
+    spot = _spots(f, xr, yr, float(sigma))
+    n_s = int(spot.max()) + 1
+    count = np.bincount(spot, None, n_s)
+    sx, sy = np.bincount(spot, xr, n_s) / count, np.bincount(spot, yr, n_s) / count
+    sf = np.zeros(n_s, np.int64)
+    sf[spot] = f
+    own = (np.ones(len(rows)) if measured is None
+           else np.isin(np.asarray(measured)[rows], INSIDE).astype(np.float64))
+    others = np.bincount(spot, own, n_s)[spot] - own
+    shared[rows] = (count[spot] > 1) & (others > 0)
+    # the groups: the rows' windows overlapping, the spots in their rows' groups
+    group_r = _groups(f, xr, yr, 2.0 * radius)
+    group = np.zeros(n_s, np.int64)
+    group[spot] = group_r
+    _, group = np.unique(group, return_inverse=True)
+    n_g = int(group.max()) + 1
+    k_of = np.bincount(group, None, n_g).astype(np.int64)
+    # each spot's place in its group
+    s_order = np.argsort(group, kind="stable")
+    s_local = np.empty(n_s, np.int64)
+    s_local[s_order] = np.arange(n_s) - np.repeat(np.r_[0, np.cumsum(k_of)[:-1]], k_of)
+    g_frame = np.zeros(n_g, np.int64)
+    g_frame[group] = sf
+    compiled = _compiled()
+    if compiled is not None:
+        # each group in C++, over the threads (`csrc/cme.cpp`)
+        res = compiled.joint_fit(np.ascontiguousarray(stack, np.float32), sx[s_order],
+                                 sy[s_order], np.r_[0, np.cumsum(k_of)], g_frame, float(sigma),
+                                 radius, bool(options.plane), float(excess), float(readvar))
+        sA, sE, sB = (np.empty(n_s) for _ in range(3))
+        sA[s_order], sE[s_order], sB[s_order] = res
+    else:
+        sA, sE, sB = _joint_numpy(stack, sx, sy, group, g_frame, k_of, s_local, float(sigma),
+                                  radius, options, excess, readvar, progress)
+    A[rows], err[rows], bg[rows] = sA[spot], sE[spot], sB[spot]
     with np.errstate(divide="ignore", invalid="ignore"):
         p = norm.sf(A / err)
     return {"photons": A, "photons_err": err, "bg": bg, "p_spot": p, "overlap": shared}
@@ -403,44 +526,63 @@ def refit(stack, rows: Dict[str, np.ndarray], old_rows: Dict[str, np.ndarray],
           old: Dict[str, np.ndarray], sigma: float, options: CMEOptions, excess: float = 1.0,
           readvar: float = 0.0) -> Dict[str, np.ndarray]:
     """`joint_fit` of ``rows`` where only some changed since ``old_rows`` were fitted to ``old``:
-    the rows near a changed one (a row added, removed or moved, or its `INSIDE` changed) fitted
-    again, with their neighbours, and every other row's result taken over.  The pass loop of
+    the groups whose make-up changed (a row added, removed or moved, or its `INSIDE` changed)
+    fitted again, and every other row's result taken over -- the same as fitting all.  The pass loop of
     `measure` changes a few tracks a pass; fitting every row again each pass took 46 s on a
     200 x 200 movie and was not done in 10 minutes on a 512 x 512 one."""
     from scipy.spatial import cKDTree
     radius = float(options.window_sigmas) * float(sigma)
-    big = 1e6                                     # frames apart, never neighbours
 
-    def keys(r):
-        ins = np.isin(r["measured"], INSIDE)
-        return list(zip(r["frame"].tolist(), np.round(r["x"], 6).tolist(),
-                        np.round(r["y"], 6).tolist(), ins.tolist()))
-    new_k, old_k = keys(rows), keys(old_rows)
-    index = {k: i for i, k in enumerate(old_k)}
-    new_set = set(new_k)
-    at = np.array([index.get(k, -1) for k in new_k], np.int64)
-    gone = np.array([k not in new_set for k in old_k], bool)
-    dirty_f = np.r_[rows["frame"][at < 0], old_rows["frame"][gone]]
-    dirty_x = np.r_[rows["x"][at < 0], old_rows["x"][gone]]
-    dirty_y = np.r_[rows["y"][at < 0], old_rows["y"][gone]]
-    n = len(new_k)
+    # a row is the same when its frame, its place (to 10^-6 px) and whether it is a track's own
+    # are: one id per such key, by a sort of the keys' columns (np.unique over a structured
+    # array compared them one by one, 10 s of a 30 s run)
+    n_old = len(old_rows["frame"])
+    cols = [np.r_[old_rows[k], rows[k]] for k in ("frame", "x", "y")]
+    cols[1:] = [np.round(c * 1e6).astype(np.int64) for c in cols[1:]]
+    cols.append(np.isin(np.r_[old_rows["measured"], rows["measured"]], INSIDE))
+    order = np.lexsort(cols[::-1])
+    step = np.zeros(len(order), bool)
+    for c in cols:
+        cs = c[order]
+        step[1:] |= cs[1:] != cs[:-1]
+    inv = np.empty(len(order), np.int64)
+    inv[order] = np.cumsum(step)
+    old_id, new_id = inv[:n_old], inv[n_old:]
+    where_old = np.full(int(inv.max(initial=-1)) + 1, -1, np.int64)
+    where_old[old_id] = np.arange(n_old)
+    at = where_old[new_id]
+    in_new = np.zeros(len(where_old), bool)
+    in_new[new_id] = True
+    gone = ~in_new[old_id]
+    n = len(rows["frame"])
     out = {k: (np.full(n, np.nan) if k != "overlap" else np.zeros(n, bool)) for k in old}
     take = at >= 0
     for k in old:
         out[k][take] = np.asarray(old[k])[at[take]]
-    if not len(dirty_f):
+    if take.all() and not gone.any():
         return out
-    tree = cKDTree(np.c_[dirty_x + dirty_f * big, dirty_y])
-    pts = np.c_[rows["x"] + rows["frame"] * big, rows["y"]]
-    d, _ = tree.query(pts, distance_upper_bound=6 * radius)
-    inner = d <= 3 * radius                       # whose group may have changed
-    outer = np.isfinite(d)                        # and their partners, fitted with them
-    sub = np.flatnonzero(outer)
-    fitted = joint_fit(stack, rows["frame"][sub], rows["x"][sub], rows["y"][sub], sigma, options,
-                       excess, readvar, measured=rows["measured"][sub])
-    use = inner[sub]
-    for k in out:
-        out[k][sub[use]] = fitted[k][use]
+    # the groups `joint_fit` makes of the new rows; fitted again, whole, are those that hold a
+    # new row or a row within a window's reach of one removed -- the groups whose make-up
+    # changed, and nothing else, so the result is a fit of every row's
+    reach = 2.0 * radius
+    finite = np.isfinite(rows["x"]) & np.isfinite(rows["y"])
+    group = np.full(n, -1, np.int64)
+    group[finite] = _groups(rows["frame"][finite], rows["x"][finite], rows["y"][finite], reach)
+    dirty = ~take
+    if gone.any():
+        step = float(np.nanmax(np.abs(np.r_[rows["x"], old_rows["x"]]))) * 2 + 4 * reach + 1
+        tree = cKDTree(np.c_[old_rows["x"][gone] + old_rows["frame"][gone] * step,
+                             old_rows["y"][gone]])
+        d, _ = tree.query(np.c_[rows["x"] + rows["frame"] * step, rows["y"]][finite],
+                          distance_upper_bound=reach)
+        dirty[np.flatnonzero(finite)[np.isfinite(d)]] = True
+    hit = np.unique(group[dirty & finite])
+    sub = np.flatnonzero(finite & np.isin(group, hit))
+    if len(sub):
+        fitted = joint_fit(stack, rows["frame"][sub], rows["x"][sub], rows["y"][sub], sigma,
+                           options, excess, readvar, measured=rows["measured"][sub])
+        for k in out:
+            out[k][sub] = fitted[k]
     return out
 
 
@@ -555,35 +697,72 @@ def compound_tracks(track, frame, x, y, measured, distance_px: float, photons=No
     return np.array(sorted(out), np.int64)
 
 
+def _quiet_run(sig: np.ndarray, quiet: int) -> bool:
+    """Whether ``sig`` has ``quiet`` frames in a row that are not significant: at background."""
+    q = 0
+    for s in sig:
+        q = 0 if s else q + 1
+        if q >= quiet:
+            return True
+    return False
+
+
+def _run(sig: np.ndarray, stop: np.ndarray, quiet: int) -> Tuple[int, bool]:
+    """Walking outward over a track's frames beside it (``sig``, nearest first): how many are
+    its own -- through the last significant frame before ``quiet`` frames in a row that are not,
+    or one that ``stop``s it -- and whether the walk ran off the end without either."""
+    last, q = -1, 0
+    for i in range(len(sig)):
+        if stop[i]:
+            return last + 1, False
+        if sig[i]:
+            last, q = i, 0
+        else:
+            q += 1
+            if q >= quiet:
+                return last + 1, False
+    return last + 1, True
+
+
 def extensions(rows: Dict[str, np.ndarray], significant: np.ndarray,
                known: Optional[Dict[int, Tuple[int, int]]] = None,
-               overlap: Optional[np.ndarray] = None) -> Dict[int, Tuple[int, int]]:
+               overlap: Optional[np.ndarray] = None, quiet: int = 2,
+               open_ends: Optional[set] = None, n_frames: Optional[int] = None
+               ) -> Dict[int, Tuple[int, int]]:
     """Per track, how many frames before its first detection and after its last are its own: the
-    run of significant frames next to it -- the pit's dim start, before the peak finder sees it,
-    and its last frames.  Added to ``known`` (the extensions so far); a track that grew is to be
-    measured again, its buffers moved out.  cmeAnalysis calls such a track invalid instead
-    (its buffer not at background); extending it keeps it and its lifetime counts the frames
-    the light was there.  A frame whose spot is shared with another track (``overlap``) ends the
-    run: that light may be the other's."""
+    significant frames next to it -- the pit's dim start, before the peak finder sees it, and its
+    last frames -- up to ``quiet`` frames in a row at background (one dim frame between
+    significant ones is kept: a track's ends are the result, and a dim frame lost there shortens
+    the lifetime, Jonas 2026-12-20).  Added to ``known`` (the extensions so far); a track that
+    grew is to be measured again, its buffers moved out.  cmeAnalysis calls such a track invalid
+    instead (its buffer not at background); extending it keeps it and its lifetime counts the
+    frames the light was there.  A frame whose spot is shared with another track (``overlap``)
+    ends the run: that light may be the other's.
+
+    ``open_ends``, a set, gets ``(track, side)`` (side 0 before, 1 after) of every run that went
+    to the end of the frames measured beside the track without ending -- the track goes on
+    further than its buffer shows, and `measure` looks further -- unless that end is the movie's
+    (``n_frames``)."""
     t, f, m = rows["track"], rows["frame"], rows["measured"]
     sig = np.asarray(significant, bool)
-    if overlap is not None:
-        sig = sig & ~np.asarray(overlap, bool)
+    stop = (np.asarray(overlap, bool) if overlap is not None else np.zeros(len(t), bool))
     out = dict(known or {})
     order = np.lexsort((f, t))
     ids, start = np.unique(t[order], return_index=True)
-    stop = np.r_[start[1:], len(order)]
-    for tid, a, e in zip(ids, start, stop):
+    ends = np.r_[start[1:], len(order)]
+    last_frame = None if n_frames is None else int(n_frames) - 1
+    for tid, a, e in zip(ids, start, ends):
         r = order[a:e]
-        mm, ss = m[r], sig[r]
-        before = np.flatnonzero(mm == 2)[::-1]           # nearest the track first
-        after = np.flatnonzero(mm == 3)
-        nb = 0
-        while nb < len(before) and ss[before[nb]]:
-            nb += 1
-        na = 0
-        while na < len(after) and ss[after[na]]:
-            na += 1
+        mm = m[r]
+        before = r[mm == 2][::-1]                      # nearest the track first
+        after = r[mm == 3]
+        nb, open_b = _run(sig[before], stop[before], quiet)
+        na, open_a = _run(sig[after], stop[after], quiet)
+        if open_ends is not None:
+            if open_b and len(before) and f[before[-1]] > 0:
+                open_ends.add((int(tid), 0))
+            if open_a and len(after) and (last_frame is None or f[after[-1]] < last_frame):
+                open_ends.add((int(tid), 1))
         if nb or na:
             b0, a0 = out.get(int(tid), (0, 0))
             out[int(tid)] = (b0 + nb, a0 + na)
@@ -591,16 +770,20 @@ def extensions(rows: Dict[str, np.ndarray], significant: np.ndarray,
 
 
 def joins(rows: Dict[str, np.ndarray], significant: np.ndarray, distance_px: float,
-          max_gap: int, overlap: int = 5) -> Dict[int, int]:
+          max_gap: int, overlap: int = 5, quiet: int = 2) -> Dict[int, int]:
     """Tracks that are one structure seen in pieces: a track ``b`` that starts within
     ``distance_px`` of where a track ``a`` ended, at most ``max_gap`` frames after it, with ``a``'s
-    rows in every frame between significant -- the light never went to background, the peak
-    finder only missed it for longer than the linker's memory.  ``a``'s rows past its last
+    rows in every frame between significant, but for fewer than ``quiet`` in a row -- the light
+    never went to background, the peak finder only missed it for longer than the linker's
+    memory.  ``a``'s rows past its last
     detection are its buffer and its extension, so a gap longer than the buffer is bridged once
     ``a`` has been extended into it: on Jonas's third movie a bright pit was missed by the peak
     finder for 6 frames and more again and again, cut into pieces each "not at background".
     Pieces that overlap by up to ``overlap`` frames -- ``b`` found while ``a`` still was, a
-    second peak on the same pit -- are joined too, ``b`` going on after ``a``.  ``{b: a}``, each ``a`` taking at
+    second peak on the same pit -- are joined too, ``b`` going on after ``a``.  ``b`` must be
+    significant at its own first detection: a piece the peak finder found in noise near a
+    structure, joined, moved the track's end to where there was no light, and the structure's
+    last 120 frames were lost (Jonas's 10 % movie).  ``{b: a}``, each ``a`` taking at
     most one ``b`` (the nearest in time) and each ``b`` joining one ``a``.  A second gap closing,
     decided by the signal rather than by the detections."""
     from scipy.spatial import cKDTree
@@ -614,11 +797,13 @@ def joins(rows: Dict[str, np.ndarray], significant: np.ndarray, distance_px: flo
     first_f, last_f = {}, {}
     first_xy, last_xy = [], []
     after_sig = {}
+    real = {}
     for tid, a, e in zip(ids, start, stop):
         r = order[a:e]
         d = r[det[r]]
         if not len(d):
             continue
+        real[int(tid)] = bool(sig[d[0]])
         first_f[int(tid)], last_f[int(tid)] = int(f[d[0]]), int(f[d[-1]])
         first_xy.append((int(tid), x[d[0]], y[d[0]]))
         last_xy.append((int(tid), x[d[-1]], y[d[-1]]))
@@ -635,7 +820,7 @@ def joins(rows: Dict[str, np.ndarray], significant: np.ndarray, distance_px: flo
         for j in tree.query_ball_point([lx, ly], distance_px):
             b = int(start_ids[j])
             gap = first_f[b] - end - 1
-            if b == tid or gap > max_gap:
+            if b == tid or gap > max_gap or not real[b]:
                 continue
             if gap < 1:
                 # pieces that overlap by a few frames: b starts while a is still detected there
@@ -645,7 +830,8 @@ def joins(rows: Dict[str, np.ndarray], significant: np.ndarray, distance_px: flo
                 pairs.append((gap, tid, b))
                 continue
             seen = after_sig[tid]
-            if all(seen.get(k, False) for k in range(end + 1, first_f[b])):
+            between = [seen.get(k) for k in range(end + 1, first_f[b])]
+            if None not in between and not _quiet_run(np.array(between, bool), quiet):
                 pairs.append((gap, tid, b))
     out: Dict[int, int] = {}
     used_a = set()
@@ -826,19 +1012,38 @@ def track_values(rows: Dict[str, np.ndarray], fitted: Dict[str, np.ndarray], n_f
 
 
 # ------------------------------------------------------------------ the whole measurement
+def _joined(track: np.ndarray, joined: Dict[int, int]) -> np.ndarray:
+    """``track`` with each id of ``joined`` (``{b: a}``) replaced by its ``a``, chains (c joins
+    b, b joins a) resolved to the first."""
+    def root(k):
+        while k in joined:
+            k = joined[k]
+        return k
+    keys = np.fromiter(joined.keys(), np.int64, len(joined))
+    roots = np.array([root(int(k)) for k in keys], np.int64)
+    order = np.argsort(keys)
+    keys, roots = keys[order], roots[order]
+    at = np.clip(np.searchsorted(keys, track), 0, len(keys) - 1)
+    hit = (keys[at] == track) & (track >= 0)
+    return np.where(hit, roots[at], track)
+
+
 def measure(stack, frame, x_px, y_px, options: CMEOptions, pixel_nm: float, frame_time_s: float,
             sigma_fit=None, photons_fit=None, excess: float = 1.0, readvar: float = 0.0,
             report: Callable[[str], None] = lambda text: None) -> dict:
     """From the detections (``frame``, ``x_px``, ``y_px`` in the frames' pixels, and the fit's
     width ``sigma_fit`` in pixels and ``photons_fit``) and the movie ``stack`` (n, h, w, photons):
     link, the rows of every track, the joint fit, hotspots split (and measured again), the tracks
-    extended into their significant buffer frames (and measured again, up to four times), the
+    extended into the significant frames beside them (and measured again), the
     gain, compound tracks and the values per track.
 
     Returns ``rows`` (`track_rows`' plus the fit's ``photons``, ``photons_raw``, ``photons_err``,
     ``bg``, ``p_spot``), ``ids`` and ``values`` (`track_values`), ``gain`` (per frame), ``said``
     (how the gain was found), ``sigma`` (the width used), ``hotspots`` (tracks split)."""
     n_frames = stack.shape[0]
+    if _compiled() is not None:
+        # the compiled fit reads float32 (`to_photons`' own); once here, not in each of its calls
+        stack = np.ascontiguousarray(stack, np.float32)
     frame = np.asarray(frame, np.int64)
     report("linking")
     track = link(frame, x_px, y_px, options, pixel_nm)
@@ -862,34 +1067,60 @@ def measure(stack, frame, x_px, y_px, options: CMEOptions, pixel_nm: float, fram
     n_extended = n_joined = 0
     if options.extend and len(rows["track"]):
         ext: Dict[int, Tuple[int, int]] = {}
+        # per track, how far beyond its extension it is measured where that is more than the
+        # buffer: a side whose run went to the end of what was measured without falling to
+        # background is measured four times as far in the next pass (5, 20, 80, 320 frames),
+        # and the run read off there.  Walking it a buffer a pass, the dim structures the peak
+        # finder misses for most of a movie (Jonas's 10 % movie: tracks of 2-4 detections and
+        # 150-290 frames) were still growing when the passes ran out, their ends cut wherever
+        # that fell; measured to the movie's edge at once, most runs, which end a few frames
+        # on, cost 150 000 rows for nothing
+        probe: Dict[int, Tuple[int, int]] = {}
+        b = int(options.buffer_frames)
+        quiet = int(options.quiet_frames)
+        settled = False
         for _ in range(int(options.extend_passes)):
-            # a pass: join the pieces of one structure, then extend every track a buffer
-            # further into the frames where it is significant; until nothing changes
+            # a pass: join the pieces of one structure, then extend every track into the frames
+            # where it is significant; until nothing changes
             sig = fitted["p_spot"] < options.alpha
             joined = duplicates(rows, sigma) or joins(rows, sig, options.max_jump_nm / pixel_nm,
-                                                      n_frames)
+                                                      n_frames, quiet=quiet)
             if joined:
                 n_joined += len(joined)
-
-                def root(k):                  # chains (c joins b, b joins a) resolve to a
-                    while k in joined:
-                        k = joined[k]
-                    return k
-                track = np.array([root(int(k)) if k >= 0 else -1 for k in track], np.int64)
+                track = _joined(track, joined)
                 # the joined tracks' ends are new: look again there, and only there
                 touched = set(joined) | set(joined.values())
                 ext = {k: v for k, v in ext.items() if k not in touched}
-                new = track_rows(track, frame, x_px, y_px, n_frames, options, ext)
+                probe = {k: v for k, v in probe.items() if k not in touched}
+                new = track_rows(track, frame, x_px, y_px, n_frames, options, ext, probe)
                 fitted = refit(stack, new, rows, fitted, sigma, options, excess, readvar)
                 rows = new
                 sig = fitted["p_spot"] < options.alpha
-            grown = extensions(rows, sig, ext, fitted["overlap"])
-            if grown == ext and not joined:
+            open_ends: set = set()
+            grown = extensions(rows, sig, ext, fitted["overlap"], quiet=quiet,
+                               open_ends=open_ends, n_frames=n_frames)
+            wide: Dict[int, Tuple[int, int]] = {}
+            for tid, side in open_ends:
+                now = probe.get(tid, (b, b))[side]
+                before, after = wide.get(tid, (b, b))
+                further = min(max(4 * now, 4 * b, 4), n_frames)
+                wide[tid] = (further, after) if side == 0 else (before, further)
+            if grown == ext and wide == probe and not joined:
+                settled = True
                 break
-            ext = grown
+            ext, probe = grown, wide
+            new = track_rows(track, frame, x_px, y_px, n_frames, options, ext, probe)
+            fitted = refit(stack, new, rows, fitted, sigma, options, excess, readvar)
+            rows = new
+        if probe:
+            # the passes ran out while some tracks were measured far beyond them: their
+            # buffers back to ``buffer_frames``, what the categories read
             new = track_rows(track, frame, x_px, y_px, n_frames, options, ext)
             fitted = refit(stack, new, rows, fitted, sigma, options, excess, readvar)
             rows = new
+        if not settled:
+            report(f"joining and extending stopped after {options.extend_passes} passes with "
+                   "tracks still changing")
         n_extended = len(ext)
         if n_joined:
             report(f"{n_joined} tracks joined to another through frames where they are significant")

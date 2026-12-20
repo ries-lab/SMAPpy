@@ -167,6 +167,61 @@ within 2 s).  The difference is which tracks are valid: 177 of the matched ones 
 1 s frames, the PSF width (our fits' mode 158 nm, their median 136 nm, cmeAnalysis' model 93 nm), and more
 visitors than cmeAnalysis' 10 %.
 
+## Speed, and the tracks' ends (2026-12-20)
+
+*CME events* took 146 s on SNAP_Cell1 (512 x 512, 150 frames) and 31 s on the second movie
+(200 x 200, 301 frames), detection and fitting 1 s of it.  The rest, timed per function: the joint
+fit one group at a time in Python (330 000 groups, 60 %), every track's rows rebuilt in every pass
+with a running median through `np.nanmedian` per track (30 %), and the passes themselves.  The
+join-and-extend loop moved a track a buffer (5 frames) a pass; on the second movie it was still
+going when its 30 passes ran out, about ten tracks growing by a full buffer each pass -- dim
+structures the peak finder caught in 2-4 frames that live 150-290 frames (looked at in the raw
+frames: real, beside brighter neighbours; a few are lumpy background).  The cap cut their ends
+wherever it fell.
+
+What changed (no change to what is fitted):
+
+* `track_rows` builds all tracks at once, the running median of all of them one sort (the same
+  rows, 25x faster);
+* `joint_fit` builds one sparse, block-diagonal matrix for every group of every frame and solves
+  the blocks of one size as one stack (`_solve_blocks`); the same numbers but for a handful of
+  rows where close spots chain;
+* `refit` fits again the groups whose rows changed, whole, instead of everything within six
+  windows of a change: the same numbers as fitting everything (checked: 0 of 63 287 rows differ);
+* a run that goes to the end of what was measured beside a track is measured four times as far
+  the next pass (5, 20, 80, 320 frames), so the loop settles (11-12 passes) instead of running out;
+* a run ends at **two** frames in a row at background, not one (Jonas: keep the ends, and dim
+  frames when in doubt), and a join tolerates one too;
+* a piece is joined only if it is significant at its own first detection: on the second movie a
+  noise piece 1.7 px beside a structure, joined, moved the track's end there and lost 120 frames.
+
+| movie | time before / after | valid tracks | not at background | median valid lifetime |
+| --- | --- | --- | --- | --- |
+| 2: 638 nm 10 % | 31 s / 9 s | 211 / 263 | 228 / 141 | 14 / 18 s |
+| 4: SNAP_Cell1 | 146 s / 47 s | 2513 / 3130 | 2756 / 1654 | 14 / 18 s |
+
+Frame by frame, the new tracks' own frames hold 1 900 (movie 2) and 17 000 (SNAP_Cell1) frames the
+old ones did not, and lose 81 and 163, at crowded places where a neighbouring track goes on.
+
+**The joint fit in C++** (`csrc/cme.cpp`, `smappy._cme`): numpy's joint fit was 35 of SNAP_Cell1's
+47 s.  Each group is now solved in C++, the threads taking groups as they come free (one of 90
+spots costs a thousand of one), and the grouping too, a grid per frame with union-find where the
+KD tree over the frames laid side by side took 60 ms a call, a hundred calls a run.  Python still
+decides which rows are one spot and which spots one group; numpy is kept where the extension is not
+built.  The numbers are numpy's (to 10^-10) but in a near-singular group -- a spot in a crowd owning
+too few pixels for its background plane -- where numpy's solve returned noise unflagged (a
+background of 8e19, an amplitude of -575 000 with error 0) and the C++ sees the factorisation fail
+and pins the undetermined backgrounds with a ridge of 10^-9 on their columns; on movie 2 that let
+two tracks end one and five frames later.
+
+| movie | Python, one group at a time | numpy, all groups | C++ |
+| --- | --- | --- | --- |
+| 2: 638 nm 10 % | 31 s | 9 s | 2.4 s |
+| 4: SNAP_Cell1 | 146 s | 47 s | 13.2 s |
+
+Of SNAP_Cell1's 13 s, the C++ fit is 3 s and the grouping 1 s; joins, extensions, duplicates and the
+rows of the tracks under a second each.
+
 ## Design
 
 ### `Localize/CME events` -- the fitter

@@ -155,7 +155,21 @@ def test_a_track_cut_by_a_long_miss_of_the_peak_finder_is_joined_again():
     rows = cme.track_rows(track, frame, x, x, n, opts, ext)
     sig = np.ones(len(rows["frame"]), bool)
     assert cme.joins(rows, sig, 2.0, n) == {1: 0}
+    # one dim frame between is no background; two in a row are
     sig[(rows["track"] == 0) & (rows["frame"] == 18)] = False
+    assert cme.joins(rows, sig, 2.0, n) == {1: 0}
+    sig[(rows["track"] == 0) & (rows["frame"] == 19)] = False
+    assert cme.joins(rows, sig, 2.0, n) == {}
+
+
+def test_a_piece_that_is_not_significant_where_it_was_found_is_not_joined():
+    n, opts = 40, cme.CMEOptions(buffer_frames=3)
+    frame = np.r_[np.arange(5, 15), np.arange(22, 31)]
+    track = np.r_[np.zeros(10, int), np.ones(9, int)]
+    x = np.full(len(frame), 10.0)
+    rows = cme.track_rows(track, frame, x, x, n, opts, {0: (0, 7)})
+    sig = np.ones(len(rows["frame"]), bool)
+    sig[(rows["track"] == 1) & (rows["frame"] == 22)] = False
     assert cme.joins(rows, sig, 2.0, n) == {}
 
 
@@ -177,6 +191,101 @@ def test_a_track_is_extended_into_the_significant_frames_beside_it():
     rows = cme.track_rows(np.zeros(10, int), frame, np.full(10, 5.0), np.full(10, 5.0), 40, opts)
     sig = np.isin(rows["frame"], np.r_[8, 9, 20])
     assert cme.extensions(rows, sig) == {0: (2, 1)}
+    # one dim frame inside the run is kept; the run ends at two in a row
+    sig = np.isin(rows["frame"], np.r_[9, 7, 20, 22])
+    assert cme.extensions(rows, sig) == {0: (3, 3)}
+    # a run that goes to the end of the frames measured beside the track says so
+    ends = set()
+    sig = np.isin(rows["frame"], np.r_[6:10, 20])
+    assert cme.extensions(rows, sig, open_ends=ends, n_frames=40) == {0: (4, 1)}
+    assert ends == {(0, 0)}
+
+
+def test_the_running_median_of_many_tracks_at_once_is_each_ones_own():
+    rng = np.random.default_rng(4)
+    lengths = [1, 2, 3, 4, 7, 12]
+    v = rng.normal(size=sum(lengths))
+    seg = np.repeat(np.arange(len(lengths)), lengths)
+    got = cme._running_median(v, 5, seg)
+    want = []
+    for k in range(len(lengths)):
+        part = v[seg == k]
+        if len(part) < 3:
+            want.append(part)
+            continue
+        want.append([np.median(part[max(i - 2, 0):i + 3]) for i in range(len(part))])
+    assert np.allclose(got, np.concatenate(want))
+
+
+def test_refitting_what_changed_gives_the_fit_of_everything():
+    rng = np.random.default_rng(5)
+    n, opts = 30, cme.CMEOptions(buffer_frames=3)
+    spots = [(10.0, 12.0, 900.0), (14.0, 13.0, 600.0), (30.0, 28.0, 700.0)]
+    stack = np.array([_image(spots, rng=rng)[0] for _ in range(n)])
+    frame = np.r_[np.arange(5, 20), np.arange(8, 25), np.arange(3, 12)]
+    track = np.r_[np.zeros(15, int), np.ones(17, int), np.full(9, 2)]
+    x = np.r_[np.full(15, 10.0), np.full(17, 14.0), np.full(9, 30.0)]
+    y = np.r_[np.full(15, 12.0), np.full(17, 13.0), np.full(9, 28.0)]
+    old_rows = cme.track_rows(track, frame, x, y, n, opts)
+    old = cme.joint_fit(stack, old_rows["frame"], old_rows["x"], old_rows["y"], 1.3, opts,
+                        measured=old_rows["measured"])
+    rows = cme.track_rows(track, frame, x, y, n, opts, {1: (2, 4)})
+    got = cme.refit(stack, rows, old_rows, old, 1.3, opts)
+    full = cme.joint_fit(stack, rows["frame"], rows["x"], rows["y"], 1.3, opts,
+                         measured=rows["measured"])
+    for k in ("photons", "photons_err", "bg", "p_spot"):
+        assert np.allclose(got[k], full[k], equal_nan=True)
+
+
+def test_the_compiled_grouping_finds_the_groups_of_the_tree(monkeypatch):
+    pytest.importorskip("smappy._cme")
+    # dense enough for chains across cells, negative coordinates, distances exactly at the reach
+    rng = np.random.default_rng(9)
+    f = rng.integers(0, 6, 3000)
+    x, y = rng.uniform(-5, 80, 3000), rng.uniform(0, 80, 3000)
+    x[:2], y[:2], f[:2] = [10.0, 13.0], [5.0, 5.0], 0
+    got = cme._groups(f, x, y, 3.0)
+    monkeypatch.setattr(cme, "_compiled", lambda: None)
+    want = cme._groups(f, x, y, 3.0)
+    assert got[0] == got[1]
+    pairs = np.unique(np.c_[got, want], axis=0)
+    assert len(pairs) == len(np.unique(got)) == len(np.unique(want))
+
+
+@pytest.mark.parametrize("plane", [True, False])
+def test_the_compiled_joint_fit_gives_the_numbers_of_the_numpy_one(monkeypatch, plane):
+    pytest.importorskip("smappy._cme")
+    # crowded and lone spots, some at the image's edge, groups from one to several spots
+    rng = np.random.default_rng(8)
+    n = 12
+    spots = [(3.0, 20.0, 800.0), (6.0, 21.0, 500.0), (8.5, 19.0, 300.0), (25.0, 25.0, 900.0),
+             (38.5, 0.5, 400.0), (18.0, 8.0, 0.0)]
+    stack = np.array([_image(spots, rng=rng)[0] for _ in range(n)])
+    frame = np.repeat(np.arange(n), len(spots))
+    x = np.tile([s[0] for s in spots], n) + rng.normal(0, 0.2, len(frame))
+    y = np.tile([s[1] for s in spots], n) + rng.normal(0, 0.2, len(frame))
+    opts = cme.CMEOptions(plane=plane)
+    got = cme.joint_fit(stack, frame, x, y, 1.3, opts, 1.5, 4.0)
+    monkeypatch.setattr(cme, "_compiled", lambda: None)
+    want = cme.joint_fit(stack, frame, x, y, 1.3, opts, 1.5, 4.0)
+    for k in ("photons", "photons_err", "bg", "p_spot"):
+        assert np.allclose(got[k], want[k], rtol=1e-8, atol=1e-8, equal_nan=True), k
+    assert np.isfinite(got["photons"]).all()
+
+
+def test_a_dim_structure_seen_in_three_frames_is_followed_to_its_ends_in_a_few_passes():
+    # a spot present throughout 120 frames, the peak finder catching it in three: walked a
+    # buffer a pass, four passes reached 20 frames either way; measured further where the run
+    # does not end, it reaches the movie's ends
+    rng = np.random.default_rng(6)
+    n = 120
+    stack = np.array([_image([(20.0, 20.0, 600.0)], rng=rng)[0] for _ in range(n)])
+    frame = np.array([58, 59, 60])
+    xy = np.full(3, 20.0)
+    opts = cme.CMEOptions(sigma_px=1.3, extend_passes=4, hotspots=False)
+    out = cme.measure(stack, frame, xy, xy, opts, 100.0, 1.0)
+    assert out["values"]["frame_first"][0] == 0
+    assert out["values"]["frame_last"][0] == n - 1
 
 
 def test_the_categories_follow_their_precedence():

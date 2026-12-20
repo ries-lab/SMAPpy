@@ -78,7 +78,7 @@ PRIORITIES = (NORMAL, LOWER, LOWEST)
 _LEVEL = {NORMAL: 0, LOWER: 1, LOWEST: 2}
 
 # the C++ extensions that split work over threads (`csrc/parallel.hpp`)
-EXTENSIONS = ("_fit3d", "_drift", "_group", "_neighbours", "_render")
+EXTENSIONS = ("_fit3d", "_drift", "_group", "_neighbours", "_render", "_cme")
 
 # A fit holds a block of frames as read, as photons and filtered, and the reader
 # runs `read_ahead` blocks ahead: about this many float32 copies of a block at

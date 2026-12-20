@@ -286,7 +286,7 @@ class CMEEvents(_FitPlugin):
                    "every track measured in every frame with its neighbours and a few frames "
                    "before and after it, the brightness over time measured; the tracks as regions.")
     Settings = CMEFitSettings
-    version = "2"
+    version = "3"
     channel_part = "none"
 
     def model(self, settings, camera):
