@@ -337,21 +337,24 @@ def app():
 def test_the_evaluation_window_offers_only_evaluators(app):
     from smappy.gui.chooser import PluginTree
     tree = PluginTree(per_region=True)
-    assert sorted(tree.refs) == ["Analysis/DNA-PAINT/Binding kinetics",
-                                 "Analysis/DNA-PAINT/SPINNA",
-                                 "Analysis/Measure/Blinking",
-                                 "Analysis/Measure/Circle fit",
-                                 "Analysis/Measure/Cluster shape",
-                                 "Analysis/Measure/Histogram",
-                                 "Analysis/Measure/Line Profile",
-                                 "Analysis/Measure/Localization Statistics",
-                                 "Analysis/Measure/NPC Corners",
-                                 "Analysis/Measure/Spatial statistics",
-                                 "Analysis/Measure/Stability",
-                                 "Analysis/Tracking/Find steps",
-                                 "Analysis/Tracking/Trace inspector",
-                                 "Analysis/Tracking/Track view",
-                                 "Analysis/Tracking/Tracking analysis"]
+    # the shipped ones only: an installed package's plugins (LocMoFit's) and
+    # the user's own are offered too, and differ from machine to machine
+    shipped = [path for path, ref in tree.refs.items() if ref.root == "builtin"]
+    assert sorted(shipped) == ["Analysis/DNA-PAINT/Binding kinetics",
+                               "Analysis/DNA-PAINT/SPINNA",
+                               "Analysis/Measure/Blinking",
+                               "Analysis/Measure/Circle fit",
+                               "Analysis/Measure/Cluster shape",
+                               "Analysis/Measure/Histogram",
+                               "Analysis/Measure/Line Profile",
+                               "Analysis/Measure/Localization Statistics",
+                               "Analysis/Measure/NPC Corners",
+                               "Analysis/Measure/Spatial statistics",
+                               "Analysis/Measure/Stability",
+                               "Analysis/Tracking/Find steps",
+                               "Analysis/Tracking/Trace inspector",
+                               "Analysis/Tracking/Track view",
+                               "Analysis/Tracking/Tracking analysis"]
     assert set(tree.refs) < set(PluginTree().refs)
 
 
