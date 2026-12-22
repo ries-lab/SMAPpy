@@ -13,7 +13,7 @@ from smappy.chain import ChainSpec
 
 def _tif(path, n=2):
     path.parent.mkdir(parents=True, exist_ok=True)
-    tifffile.imwrite(path, np.zeros((n, 4, 4), np.uint16))
+    tifffile.imwrite(path, np.zeros((n, 4, 4), np.uint16), photometric="minisblack")
     return path
 
 
@@ -139,3 +139,86 @@ def test_an_ndtiff_folder_is_complete_once_none_of_its_files_changes(day):
     assert batch.is_complete(folder, seen, settle=5, now=old + 6)
     _tif(folder / "NDTiffStack_1.tif")                  # the writer begins the next file
     assert not batch.is_complete(folder, seen, settle=5)
+
+
+def _emu(folder, position, step, files=1, frames=1, ended=True):
+    """One acquisition as EMU has Micro-Manager save it: a folder per step and position."""
+    name = f"Pos{position}_sample_{step}"
+    for k in range(files):
+        _tif(folder / name / (f"{name}_MMStack_Pos0" + (f"_{k}" if k else "") + ".ome.tif"),
+             frames)
+    if ended:
+        (folder / name / datasets.MM_END).write_text("{}")
+    return folder / name / f"{name}_MMStack_Pos0.ome.tif"
+
+
+def _aged(path, seconds):
+    import os
+    import time
+    then = time.time() - seconds
+    for f in path.parent.iterdir():
+        os.utime(f, (then, then))
+
+
+def test_each_position_of_an_emu_acquisition_gives_its_movie_and_no_snapshot(tmp_path):
+    for position in (1, 2, 10):
+        _emu(tmp_path, position, "BFP_1")
+        _emu(tmp_path, position, "Loc_1")
+        _emu(tmp_path, position, "Loc_2_1", files=2, frames=3)
+    run = lambda *inputs: [i.name for i in batch.resolve_inputs(
+        Job(chain=ChainSpec(), inputs=list(inputs)), "images")]
+    movies = [f"Pos{p}_sample_Loc_2_1_MMStack_Pos0" for p in (1, 2, 10)]
+    assert sorted(run(Input(folder=str(tmp_path)))) == sorted(movies)
+    assert len(run(Input(folder=str(tmp_path), min_frames=1))) == 9
+    # named on its own a snapshot runs, beside the folder's rule too
+    snapshot = tmp_path / "Pos1_sample_BFP_1" / "Pos1_sample_BFP_1_MMStack_Pos0.ome.tif"
+    assert len(run(Input(folder=str(tmp_path)), Input(file=str(snapshot)))) == 4
+
+
+def test_frames_are_told_from_one_file_and_an_unreadable_one_is_kept(tmp_path):
+    movie = _tif(tmp_path / "m.tif", 5)
+    assert datasets.has_frames(movie, 5) and not datasets.has_frames(movie, 6)
+    imagej = tmp_path / "ij.tif"
+    tifffile.imwrite(imagej, np.zeros((5, 4, 4), np.uint16), imagej=True)
+    assert datasets.has_frames(imagej, 5) and not datasets.has_frames(imagej, 6)
+    broken = tmp_path / "broken.tif"
+    broken.write_bytes(b"not a tiff")
+    assert datasets.too_short([movie, broken], 6) == {movie}
+
+
+def test_a_min_frames_is_kept_in_the_job_and_a_folder_of_snapshots_is_said(tmp_path):
+    _emu(tmp_path, 1, "BFP_1")
+    entry = Input(folder=str(tmp_path), min_frames=50)
+    assert Input.from_dict(entry.to_dict()) == entry
+    assert "min_frames" not in Input(folder="x").to_dict()
+    with pytest.raises(batch.BatchError, match="min_frames"):
+        Input.from_dict({"folder": "x", "min_frames": "many"})
+    from smappy.chain import Step
+    job = Job(chain=ChainSpec(steps=[Step(plugin="Localize/Gaussian 2D", label="fit")]),
+              inputs=[entry])
+    assert any("fewer frames" in str(p) for p in batch.validate(job))
+
+
+def test_a_micro_manager_movie_is_complete_once_its_writer_said_so(tmp_path):
+    """Its files can look unchanged for minutes while they fill."""
+    movie = _emu(tmp_path, 1, "Loc_2_1", files=2, frames=3, ended=False)
+    _aged(movie, 900)
+    assert not batch.is_complete(movie, {}, settle=10)
+    (movie.parent / datasets.MM_END).write_text("{}")
+    assert not batch.is_complete(movie, {}, settle=10)     # just ended: the metadata follows
+    _aged(movie, 11)
+    assert batch.is_complete(movie, {}, settle=10)
+
+
+def test_a_movie_whose_writer_crashed_is_taken_after_the_next_one_began_or_a_long_silence(
+        tmp_path):
+    movie = _emu(tmp_path, 1, "Loc_2_1", frames=3, ended=False)
+    _aged(movie, 900)
+    earlier = _emu(tmp_path, 0, "Loc_2_1", frames=3)
+    _aged(earlier, 2000)
+    assert not batch.is_complete(movie, {}, settle=10)
+    _emu(tmp_path, 2, "BFP_1", ended=False)
+    assert batch.is_complete(movie, {}, settle=10)
+    alone = _emu(tmp_path / "other", 1, "Loc_2_1", frames=3, ended=False)
+    _aged(alone, batch.UNMARKED_SILENCE + 1)
+    assert batch.is_complete(alone, {}, settle=10)

@@ -97,6 +97,84 @@ def parts(path) -> List[Path]:
     return [path]
 
 
+def has_frames(path, n: int) -> bool:
+    """Whether the image data set ``path`` holds at least ``n`` frames.
+
+    Told without counting them all: a series of several files has them, and a
+    TIFF is walked ``n`` pages far, not the 50000 of a movie on a server.  A
+    file that cannot be read counts as having them, so that it is run and its
+    error seen rather than left out in silence."""
+    path = Path(path)
+    if n <= 1:
+        return True
+    try:
+        if path.is_file() and path.suffix.lower() in (".tif", ".tiff"):
+            if len(parts(path)) > 1:
+                return True
+            import tifffile
+            with tifffile.TiffFile(path) as tf:
+                try:
+                    tf.pages[n - 1]
+                    return True
+                except IndexError:
+                    pass          # few pages: ImageJ writes a large stack as one, so ask the reader
+        from .io.tiff import open_stack
+        return open_stack(path).n_frames >= n
+    except Exception:
+        return True
+
+
+def too_short(paths: Iterable[Path], n: int) -> set:
+    """Those of ``paths`` with fewer than ``n`` frames (`has_frames`): the
+    snapshots taken between movies.  Several files are opened at a time, as a
+    server answers each slowly."""
+    paths = list(paths)
+    if n <= 1 or not paths:
+        return set()
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(8) as pool:
+        return {p for p, long in zip(paths, pool.map(lambda p: has_frames(p, n), paths))
+                if not long}
+
+
+# ------------------------------------------------------- is it written to the end
+
+# written into an acquisition's folder by Micro-Manager 2 once the acquisition has ended: in nine
+# 50000-frame movies of M2 (2026-10-01) 0-6 s after the last image file
+MM_END = "DisplaySettings.json"
+_MM_STACK = re.compile(r"_MMStack_.*\.ome\.tiff?$", re.IGNORECASE)
+
+
+def end_marker(path) -> Optional[Path]:
+    """The file whose appearance says the data set ``path`` is finished, there
+    or not; None for one whose writer leaves none, everything but a
+    Micro-Manager series.
+
+    A Micro-Manager file's own size and time do not say it: every file of a
+    series is 4 GB on disk, the last, half-empty one too, and Windows may
+    bring an open file's time up to date only when it is closed."""
+    path = Path(path)
+    return path.parent / MM_END if _MM_STACK.search(path.name) else None
+
+
+def followed(path) -> bool:
+    """Whether another Micro-Manager acquisition beside ``path``'s folder has
+    files newer than its own: the microscope has gone on, so this one ended,
+    even without its end marker (Micro-Manager crashed, or was stopped)."""
+    folder = Path(path).parent
+    try:
+        newest = max(p.stat().st_mtime for p in parts(path))
+        for other in folder.parent.iterdir():
+            if other == folder or not other.is_dir():
+                continue
+            if any(_MM_STACK.search(p.name) and p.stat().st_mtime > newest
+                   for p in other.iterdir()):
+                return True
+    except (OSError, ValueError):
+        pass
+    return False
+
+
 # -------------------------------------------------------------------- folders
 
 def find(paths, kind: str, recursive: bool = True,

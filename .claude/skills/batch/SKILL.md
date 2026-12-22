@@ -26,6 +26,8 @@ written for you.  Read it first.  In short:
    <job>` runs the chain on each new file once it is complete, until
    Ctrl-C or a `stop` line on its stdin.  Not after a live fit: the
    fitter's *after the fit* does that.
+   An EMU acquisition (a folder per position and step) needs no filter:
+   a folder input's `min_frames` (default 2) leaves its snapshots out.
 
 A step that needs a plugin which does not exist: write it following
 `CLAUDE.md` ("Writing a plugin"), give it a `version`, return its numbers

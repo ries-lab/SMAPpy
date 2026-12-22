@@ -378,6 +378,55 @@ def test_a_watch_runs_the_files_there_are_and_each_new_one_once_complete(tmp_pat
     assert {f["status"] for f in again["files"]} == {"unchanged"}
 
 
+def test_a_watch_fits_a_movie_that_began_with_one_frame_and_passes_a_snapshot_over(
+        tmp_path, monkeypatch):
+    """A movie just begun has as few frames as a snapshot: it is counted once
+    it has ended, not on the first look."""
+    import threading
+    import time
+    import tifffile
+    from smappy import datasets
+    from smappy.batch import Item
+    data = tmp_path / "data"
+
+    def acquire(name, frames, ended):
+        (data / name).mkdir(parents=True, exist_ok=True)
+        path = data / name / f"{name}_MMStack_Pos0.ome.tif"
+        tifffile.imwrite(path, np.zeros((frames, 4, 4), np.uint16), photometric="minisblack")
+        if ended:
+            (data / name / datasets.MM_END).write_text("{}")
+        return path
+    ran = []
+
+    def process(cls, job, item: Item, where, force, emit):
+        ran.append(item.path.name)
+        return {"input": str(item.path), "name": item.name, "status": "done"}, None
+    monkeypatch.setattr(batch, "_process", process)
+    monkeypatch.setattr(batch, "publish", lambda job, report: None)
+    acquire("Pos0_BFP_1", 1, True)
+    acquire("Pos0_Loc_2_1", 1, False)
+    job = Job(chain=ChainSpec(steps=[Step(plugin="Localize/Gaussian 2D", label="fit")]),
+              inputs=[Input(folder=str(data))], output=Output(folder=str(tmp_path / "out")))
+    events, stop = [], threading.Event()
+    watcher = threading.Thread(target=lambda: batch.watch(
+        job, settle=0.3, poll=0.05, stop=stop, emit=lambda *f: events.append(f)))
+    watcher.start()
+    skipped = lambda: [e for e in events if e[0] == "SKIP"]
+    deadline = time.time() + 30
+    while not skipped() and time.time() < deadline:
+        time.sleep(0.02)
+    time.sleep(0.5)
+    assert ran == []                               # quiet, but not ended
+    acquire("Pos0_Loc_2_1", 3, True)
+    while not ran and time.time() < deadline:
+        time.sleep(0.02)
+    time.sleep(0.3)
+    stop.set()
+    watcher.join(30)
+    assert ran == ["Pos0_Loc_2_1_MMStack_Pos0.ome.tif"]
+    assert len(skipped()) == 1 and "fewer than 2 frames" in skipped()[0][3]
+
+
 def test_a_file_is_complete_when_it_has_stopped_changing(tmp_path):
     path = tmp_path / "a.tif"
     path.write_bytes(b"x" * 10)

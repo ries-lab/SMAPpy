@@ -301,7 +301,8 @@ def test_the_batch_windows_folders_show_what_the_chain_reads_and_follow_a_change
     from smappy.io.formats import save
     from smappy.simulate import simulate
     for name in ("a_MMStack.ome.tif", "a_MMStack_1.ome.tif", "b_640.tif"):
-        tifffile.imwrite(tmp_path / name, np.zeros((2, 4, 4), np.uint16))
+        tifffile.imwrite(tmp_path / name, np.zeros((2, 4, 4), np.uint16),
+                         photometric="minisblack")
     save(simulate(n_frames=50, seed=1), tmp_path / "b_640_locs.h5")
     window = BatchWindow()
     window.add_paths([str(tmp_path), str(tmp_path / "b_640.tif")])
@@ -323,6 +324,31 @@ def test_the_batch_windows_folders_show_what_the_chain_reads_and_follow_a_change
     folder.child(0).setCheckState(0, Qt.Unchecked)
     assert folder.text(2) == "1 data set"
     assert window.inputs()[0].exclude == ["a_MMStack.ome.tif"]
+
+
+def test_the_batch_window_greys_the_snapshots_and_keeps_min_frames_in_the_job(app, tmp_path):
+    import numpy as np
+    import tifffile
+    from smappy.gui.batch_window import BatchWindow
+    for name, n in (("movie.tif", 5), ("snap.tif", 1)):
+        tifffile.imwrite(tmp_path / name, np.zeros((n, 4, 4), np.uint16),
+                         photometric="minisblack")
+    window = BatchWindow()
+    window.set_chain(ChainSpec(steps=[Step(plugin="Localize/Gaussian 2D", label="fit")]))
+    window.add_paths([str(tmp_path)])
+    folder = window.tree.topLevelItem(0)
+    lines = lambda: [(folder.child(i).text(0), folder.child(i).text(2))
+                     for i in range(folder.childCount())]
+    assert lines() == [("movie.tif", ""), ("snap.tif", "skipped")]
+    assert folder.text(2) == "1 data set, 1 too short"
+    window.min_frames.setValue(6)
+    assert folder.text(2) == "0 data sets, 2 too short"
+    window.min_frames.setValue(3)
+    job = tmp_path / "job.batch.yaml"
+    batch.write_job(window.job(), job)
+    again = BatchWindow()
+    again.load_job(job)
+    assert again.min_frames.value() == 3 and again.inputs()[0].min_frames == 3
 
 
 def test_a_chain_with_an_interface_shows_what_it_asks_and_folds_its_steps(app):

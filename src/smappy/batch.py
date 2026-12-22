@@ -58,12 +58,16 @@ class Input:
     (`datasets.find`), searched again on every run and every look of a watch,
     narrowed by ``filter`` (`datasets.parse_filter`) and with ``exclude``
     left out: data sets by their path inside the folder, unticked one by one
-    in the batch window."""
+    in the batch window.  Of images, those with fewer than ``min_frames``
+    frames are left out: the snapshots EMU takes at every position beside the
+    movie, one acquisition each, would each be fitted.  A data set named on
+    its own (``file``) always runs."""
     file: str = ""
     folder: str = ""
     filter: str = ""
     exclude: List[str] = field(default_factory=list)
     recursive: bool = True
+    min_frames: int = 2
     overrides: Dict[str, Any] = field(default_factory=dict)
     include: bool = True
 
@@ -76,6 +80,8 @@ class Input:
                 out["exclude"] = list(self.exclude)
             if not self.recursive:
                 out["recursive"] = False
+            if self.min_frames != Input.min_frames:
+                out["min_frames"] = self.min_frames
         if self.overrides:
             out["overrides"] = dict(self.overrides)
         if not self.include:
@@ -89,15 +95,19 @@ class Input:
         if not isinstance(raw, dict) or not (raw.get("file") or raw.get("folder")):
             raise BatchError(f"an input needs `file` or `folder`: {raw!r}")
         unknown = sorted(set(raw) - {"file", "folder", "filter", "exclude", "recursive",
-                                     "overrides", "include"})
+                                     "min_frames", "overrides", "include"})
         if unknown:
             # `pattern` was the folder rule's file patterns before the filter
             raise BatchError(f"an input has no {', '.join(map(repr, unknown))}; a folder "
                              "is narrowed by `filter`, e.g. \"*640* & !*bead*\"")
+        try:
+            min_frames = int(raw.get("min_frames", cls.min_frames))
+        except (TypeError, ValueError):
+            raise BatchError(f"min_frames is a number, not {raw['min_frames']!r}") from None
         listed = lambda v: [v] if isinstance(v, str) else list(v or [])
         return cls(file=str(raw.get("file") or ""), folder=str(raw.get("folder") or ""),
                    filter=str(raw.get("filter") or ""), exclude=listed(raw.get("exclude")),
-                   recursive=bool(raw.get("recursive", True)),
+                   recursive=bool(raw.get("recursive", True)), min_frames=min_frames,
                    overrides=dict(raw.get("overrides") or {}),
                    include=bool(raw.get("include", True)))
 
@@ -231,9 +241,10 @@ class Item:
     path: Path
     name: str                              # the output subfolder
     overrides: Dict[str, Any] = field(default_factory=dict)
+    min_frames: int = 0                    # fewer: not run (`Input.min_frames`)
 
 
-def resolve_inputs(job: Job, kind: str) -> List[Item]:
+def resolve_inputs(job: Job, kind: str, count_frames: bool = True) -> List[Item]:
     """The data sets the job names, in order, each once; excluded ones and
     ones not of ``kind`` left out.
 
@@ -242,21 +253,33 @@ def resolve_inputs(job: Job, kind: str) -> List[Item]:
     overrides.  The output folder is never searched: a second run of a job
     whose output sits inside its input folder would otherwise pick up its own
     `_proc.h5` files as input.
+
+    ``count_frames=False`` keeps the data sets with too few frames, for a
+    watch: a movie just begun has one frame too, so there each is asked once
+    it is complete.
     """
     base = job.origin.parent if job.origin is not None else Path.cwd()
+    from .datasets import too_short
     found: List[Tuple[Path, Dict[str, Any]]] = []
+    least: Dict[Path, int] = {}
     seen: Dict[Path, int] = {}
     for entry in job.inputs:
         if not entry.include:
             continue
         for p in entry_datasets(entry, kind, base, job.output_folder())[0]:
             key = p.resolve()
+            n = entry.min_frames if entry.folder and kind == "images" else 0
+            least[key] = min(n, least.get(key, n))      # named on its own as well: runs
             if key in seen:
                 found[seen[key]][1].update(entry.overrides)
                 continue
             seen[key] = len(found)
             found.append((p, dict(entry.overrides)))
-    return [Item(path=p, name=n, overrides=o)
+    if count_frames:
+        for n in set(least.values()):
+            short = too_short([p for p, _ in found if least[p.resolve()] == n], n)
+            found = [(p, o) for p, o in found if p not in short]
+    return [Item(path=p, name=n, overrides=o, min_frames=least[p.resolve()])
             for (p, o), n in zip(found, _names([p for p, _ in found]))]
 
 
@@ -481,8 +504,10 @@ def validate(job: Job, need_files: bool = True) -> List[Problem]:
                                   for p in problems):
             if not resolve_inputs(job, kind):
                 from .datasets import DESCRIPTIONS
-                problems.append(Problem("error", "inputs",
-                                        f"no {DESCRIPTIONS[kind]}: nothing to process"))
+                short = resolve_inputs(job, kind, count_frames=False)
+                problems.append(Problem("error", "inputs", (
+                    f"each of the {len(short)} data sets has fewer frames than min. frames"
+                    if short else f"no {DESCRIPTIONS[kind]}") + ": nothing to process"))
     return sorted(problems, key=lambda p: p.level != "error")
 
 
@@ -810,6 +835,12 @@ def publish(job: Job, report: Dict[str, Any]) -> None:
 
 # ------------------------------------------------------------------ watching
 
+# a Micro-Manager series without its end marker and with no later acquisition beside it is taken
+# after this long without a change (s): a crashed one, or data moved without its other files.  Longer
+# than one 4 GB file takes to fill (15 min at 25 ms a frame), since its time may not move meanwhile
+UNMARKED_SILENCE = 1800.0
+
+
 def is_complete(path: Path, seen: Dict[Path, Tuple[Any, float]], settle: float,
                 now: Optional[float] = None) -> bool:
     """Whether a file in a watched folder is written to the end.
@@ -821,16 +852,24 @@ def is_complete(path: Path, seen: Dict[Path, Tuple[Any, float]], settle: float,
     modification time -- of every file it is written in (`datasets.parts`): a
     Micro-Manager series fills one file and then begins the next, an NDTiff
     folder writes several -- has changed for ``settle`` seconds,
-    by its modification time or by what was seen of it.  ``seen`` holds each
+    by its modification time or by what was seen of it.  A Micro-Manager
+    series must also have its writer's end marker (`datasets.end_marker`),
+    since its files can look unchanged while they fill; without one it is
+    complete once a later acquisition began beside it, or after
+    `UNMARKED_SILENCE`.  ``seen`` holds each
     file's sizes and times, and when they were first seen as they are.
     """
     now = time.time() if now is None else now
     try:
-        from .datasets import parts
+        from .datasets import end_marker, followed, parts
         stats = [f.stat() for f in parts(path)]
+        if not stats:
+            return False
+        marker = end_marker(path)
+        marked = marker is not None and marker.exists()
+        if marked:              # the settle time counts from it too: the metadata is still written
+            stats.append(marker.stat())
     except OSError:
-        return False
-    if not stats:
         return False
     state = tuple((s.st_size, s.st_mtime) for s in stats)
     if seen.get(path, (None,))[0] != state:
@@ -839,7 +878,9 @@ def is_complete(path: Path, seen: Dict[Path, Tuple[Any, float]], settle: float,
     if writing is not None:
         return not writing
     quiet = max(now - seen[path][1], now - max(s.st_mtime for s in stats))
-    return quiet >= settle
+    if quiet < settle:
+        return False
+    return marker is None or marked or quiet >= UNMARKED_SILENCE or followed(path)
 
 
 def _smappy_writing(path: Path) -> Optional[bool]:
@@ -879,6 +920,7 @@ def watch(job: Job, settle: float = 10.0, poll: float = 2.0, stop=None,
     """
     emit = emit or (lambda *a: None)
     cls = _validated(job, emit, need_files=False)
+    from .datasets import has_frames
     kind = cls.input_kind()
     report = _new_report(job, cls)
     report["status"] = "watching"
@@ -895,11 +937,15 @@ def watch(job: Job, settle: float = 10.0, poll: float = 2.0, stop=None,
     n, last_new = 0, time.time()
     try:
         while not stopped():
-            for item in resolve_inputs(job, kind):
+            for item in resolve_inputs(job, kind, count_frames=False):
                 if stopped():
                     break
                 key = item.path.resolve()
                 if not is_complete(key, seen, settle) or handled.get(key) == seen[key][0]:
+                    continue
+                if not has_frames(item.path, item.min_frames):
+                    handled[key] = seen[key][0]
+                    emit("SKIP", "-", item.path, f"fewer than {item.min_frames} frames")
                     continue
                 item.name = names.setdefault(key, _free_name(item.name, names.values()))
                 n += 1

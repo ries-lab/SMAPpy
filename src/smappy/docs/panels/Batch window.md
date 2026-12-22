@@ -2,7 +2,7 @@
 title: Batch window
 summary: Runs one chain of plugins over many files, each on its own, and writes every file's table, numbers and figures to an output folder with a summary of all of them.
 widget: smappy.gui.batch_window.BatchWindow
-covers: [smappy.gui.batch_window.BatchWindow, smappy.batch.resolve_inputs, smappy.batch.entry_datasets, smappy.datasets.find, smappy.datasets.parse_filter, smappy.batch.validate, smappy.batch.settings_for, smappy.batch.fingerprint, smappy.batch.run_one, smappy.batch.run, smappy.batch.write_summary, smappy.batch.summary_rows, smappy.batch.scalars, smappy.batch.json_safe, smappy.batch.publish, smappy.batch.watch, smappy.batch.is_complete, smappy.batch.stop_on_stdin, smappy.batch_page.write_page, smappy.batch_page.trend_columns, smappy.batch_page.draw_trends]
+covers: [smappy.gui.batch_window.BatchWindow, smappy.batch.resolve_inputs, smappy.batch.entry_datasets, smappy.datasets.find, smappy.datasets.parse_filter, smappy.datasets.has_frames, smappy.datasets.too_short, smappy.datasets.end_marker, smappy.datasets.followed, smappy.batch.validate, smappy.batch.settings_for, smappy.batch.fingerprint, smappy.batch.run_one, smappy.batch.run, smappy.batch.write_summary, smappy.batch.summary_rows, smappy.batch.scalars, smappy.batch.json_safe, smappy.batch.publish, smappy.batch.watch, smappy.batch.is_complete, smappy.batch.stop_on_stdin, smappy.batch_page.write_page, smappy.batch_page.trend_columns, smappy.batch_page.draw_trends]
 ---
 
 ## What it does
@@ -63,7 +63,11 @@ found again at every run and, while watching, every two seconds -- so a
 data set written later is run too.  A folder holding raw stacks and their
 fits gives the stacks to a chain that fits and the fits to one that does
 not.  A file of the other kind stays in the list, greyed and marked
-*skipped*: changing the chain back brings it back.  The *filter* narrows a
+*skipped*: changing the chain back brings it back.  For a chain that fits,
+a folder's data sets with fewer frames than *min. frames* are skipped as
+well: EMU saves every step at every position as an acquisition of its own,
+and the single images taken before and after a movie are not to be fitted.
+A file added on its own always runs.  The *filter* narrows a
 folder by name (see *In detail*), and unticking a data set leaves it out.
 A data set named twice -- by a folder and again on its own -- is processed
 once, in its first place.  The output folder is never searched, so a
@@ -101,7 +105,14 @@ appears under its folder and is run once it is
 has closed it -- the file says so itself, so a live acquisition that pauses
 for minutes is never taken half-way -- and any other file once neither its
 size nor its time stamp has changed for 10 seconds (of every file it is
-written in: all of a Micro-Manager series, all of an NDTiff folder).  What is done already is skipped as in step 5,
+written in: all of a Micro-Manager series, all of an NDTiff folder).  A
+Micro-Manager series needs more than that, because its files can look
+unchanged while they are being filled: it is complete once Micro-Manager
+has also written `DisplaySettings.json` beside it, which it does at the end
+of an acquisition.  Without that file -- Micro-Manager crashed -- it is
+taken once a later acquisition began in a folder beside it, or after 30
+minutes without a change.  A data set with fewer than *min. frames* is
+skipped then.  What is done already is skipped as in step 5,
 so a watch started again on the same folder carries on where it was, and a
 file that changes after it was run is run again.  The watch runs until
 *Stop*.
@@ -195,6 +206,12 @@ Removes every input.
 
 ### search subfolders
 Whether a folder's data sets are looked for in its subfolders too.
+
+### min. frames
+A folder's movies with fewer frames than this are skipped, shown greyed;
+only for a chain that fits.  The default, 2, leaves out single images;
+raise it to leave out short test movies too, or set 1 to fit everything.  It is set
+for all folders in the list.
 
 ### watch the folders
 Runs the data there is, then each new data set in the folders as soon as

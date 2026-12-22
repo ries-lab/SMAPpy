@@ -340,6 +340,7 @@ inputs:
   - folder: /data/2026-09-20
     filter: "*640* & !*bead*"   # default: every data set of the chain's input kind
     exclude: [cell2/cell2.h5]   # data sets left out (unticked in the window)
+    min_frames: 2               # images: shorter ones left out (2 is the default)
   - file: /data/extra/cell3.h5
     overrides: {layers.layers: [...]}   # per file
   - file: /data/extra/cell4.h5
@@ -378,6 +379,12 @@ rerun: skip_identical           # skip_identical | always
   `NOT` -- and grouped by parentheses, NOT binding tightest, then AND:
   `(*640* & !*647*), *600*`.  `exclude` lists data sets (or patterns) left
   out: what is unticked in the window.
+* `min_frames` leaves out a folder's image data sets with fewer frames, by
+  default the single images.  EMU saves each step at each position as an
+  acquisition of its own (`Pos3_<name>_BFP_1/`, `Pos3_<name>_Loc_2_1/`), so
+  a position is one movie and several snapshots, and is to give one
+  localization file.  The frames decide and not the name, whose number is
+  only the step's place in EMU's list.  A `file` always runs.
 * Overrides, the job's and each file's, use the chain's settings names,
   `<step key>.<field>` (a part may be given as a mapping, `drift: {n_timepoints: 8}`).
   A file's own override wins over the job's.
@@ -453,7 +460,17 @@ runs the job on the files the inputs match, then keeps looking (every
   taken; run it with `smappy-batch run`;
 * any other file when neither its size nor its modification time has changed
   for `--settle` seconds -- for a Micro-Manager series, of every file of the
-  series, since the writer fills one file and then begins the next.
+  series, since the writer fills one file and then begins the next;
+* a Micro-Manager series, besides, once its folder holds
+  `DisplaySettings.json`, written when the acquisition ends
+  (`datasets.end_marker`).  Size and time alone do not say it: each file is
+  4 GB on disk however full, and Windows may update an open file's time
+  only when it is closed.  Without the marker (a crash, files moved without
+  it): once an acquisition in a folder beside it has newer files, or after
+  30 minutes unchanged (`batch.UNMARKED_SILENCE`).
+
+A data set with fewer than `min_frames` frames is passed over once it is
+complete, not before: a movie just begun has one frame too.
 
 The rest is `run`'s: what is done with the same fingerprint is skipped, so a
 watch restarted on the same folder carries on where it was, and a file that

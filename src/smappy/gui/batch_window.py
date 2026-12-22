@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFileDia
                                QFormLayout, QGroupBox, QHBoxLayout, QHeaderView,
                                QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox,
                                QPlainTextEdit, QProgressBar, QPushButton,
-                               QSplitter, QToolButton, QTreeWidget, QTreeWidgetItem,
+                               QSpinBox, QSplitter, QToolButton, QTreeWidget, QTreeWidgetItem,
                                QVBoxLayout, QWidget)
 
 from .. import batch, chain as chains, plugins
@@ -99,6 +99,7 @@ class BatchWindow(QMainWindow):
         self.process: Optional[QProcess] = None
         self._buffer = b""
         self._running: Dict[str, int] = {}
+        self._short: Dict[tuple, bool] = {}        # what `_too_short` found, by file and state
         self.report_path: Optional[Path] = None
         self._stopping = False
 
@@ -159,6 +160,13 @@ class BatchWindow(QMainWindow):
         self.subfolders.setToolTip("a folder's data sets in its subfolders too")
         self.subfolders.toggled.connect(self._subfolders_toggled)
         row.addWidget(self.subfolders)
+        row.addWidget(QLabel("min. frames"))
+        self.min_frames = QSpinBox(minimum=1, maximum=1_000_000, value=Input.min_frames)
+        self.min_frames.setToolTip("a folder's movies with fewer frames are skipped, such as the "
+                                   "snapshots taken at every position; 1 runs them all")
+        self.min_frames.setKeyboardTracking(False)      # files are opened on a change
+        self.min_frames.valueChanged.connect(self._min_frames_changed)
+        row.addWidget(self.min_frames)
         self.watch = QCheckBox("watch the folders")
         self.watch.setToolTip("run on the data there is, then on each new data set in the "
                               "folders as soon as it is complete, until Stop")
@@ -347,7 +355,8 @@ class BatchWindow(QMainWindow):
                 continue
             have.add(str(path))
             if path.is_dir() and not datasets.is_ndtiff(path):
-                self.add_input(Input(folder=str(path), recursive=self.subfolders.isChecked()))
+                self.add_input(Input(folder=str(path), recursive=self.subfolders.isChecked(),
+                                     min_frames=self.min_frames.value()))
             else:
                 self.add_input(Input(file=str(path)))
 
@@ -422,17 +431,48 @@ class BatchWindow(QMainWindow):
             if not folder.is_dir():
                 item.setText(2, "not found")
                 return
+            short = (self._too_short(runs + left, entry.min_frames) if kind == "images"
+                     else set())
+            runs = [p for p in runs if p not in short]
             for path in sorted(runs + left, key=lambda p: str(p).lower()):
+                if path in short:
+                    continue
                 child = QTreeWidgetItem([datasets.relative(path, folder), "", ""])
                 child.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsUserCheckable)
                 child.setData(0, Qt.UserRole, str(path))
                 child.setToolTip(0, str(path))
                 child.setCheckState(0, Qt.Unchecked if path in left else Qt.Checked)
                 item.addChild(child)
-            item.setText(2, _count(len(runs), "data set"))
+            for path in sorted(short, key=lambda p: str(p).lower()):
+                child = QTreeWidgetItem([datasets.relative(path, folder), "", "skipped"])
+                child.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)     # nothing to tick
+                child.setData(0, Qt.UserRole, str(path))
+                child.setToolTip(0, str(path))
+                child.setToolTip(2, f"fewer than {entry.min_frames} frames")
+                child.setForeground(0, self.palette().placeholderText())
+                item.addChild(child)
+            item.setText(2, _count(len(runs), "data set")
+                         + (f", {len(short)} too short" if short else ""))
             item.setExpanded(item.childCount() <= 12)
         finally:
             self.tree.blockSignals(blocked)
+
+    def _too_short(self, paths, n: int) -> set:
+        """`datasets.too_short`, each file opened once as long as it stays the
+        same: the tree is filled again at every change of the chain."""
+        from .. import datasets
+
+        def state(path):
+            try:
+                stat = path.stat()
+                return str(path), n, stat.st_size, stat.st_mtime
+            except OSError:
+                return str(path), n, 0, 0
+        states = {p: state(p) for p in paths}
+        ask = [p for p in paths if states[p] not in self._short]
+        found = datasets.too_short(ask, n)
+        self._short.update({states[p]: p in found for p in ask})
+        return {p for p in paths if self._short[states[p]]}
 
     def _item_changed(self, item: QTreeWidgetItem, column: int) -> None:
         """A data set ticked or unticked (the folder's exclude), or a folder's
@@ -470,6 +510,14 @@ class BatchWindow(QMainWindow):
             entry = item.data(0, Qt.UserRole)
             if entry.folder and entry.recursive != on:
                 entry.recursive = on
+                self._fill(item)
+
+    def _min_frames_changed(self, n: int) -> None:
+        for i in range(self.tree.topLevelItemCount()):
+            item = self.tree.topLevelItem(i)
+            entry = item.data(0, Qt.UserRole)
+            if entry.folder and entry.min_frames != n:
+                entry.min_frames = n
                 self._fill(item)
 
     def _output(self) -> Optional[Path]:
@@ -600,6 +648,10 @@ class BatchWindow(QMainWindow):
         self.set_chain(job.chain)          # first: what the inputs give depends on it
         for entry in job.inputs:
             self.add_input(entry)
+        least = [entry.min_frames for entry in job.inputs if entry.folder]
+        blocked = self.min_frames.blockSignals(True)     # shown; each folder keeps its own
+        self.min_frames.setValue(least[0] if least else Input.min_frames)
+        self.min_frames.blockSignals(blocked)
         out = job.output
         self.out_folder.setText(out.folder)
         self.suffix.setText(out.suffix)
