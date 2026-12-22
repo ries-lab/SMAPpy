@@ -60,9 +60,22 @@ def test_a_ready_made_grouped_table_gives_what_linking_here_would():
     assert worker.layers[0].grouped                      # and it is what is drawn
 
 
-def test_open_returns_at_once_and_reports_its_stages(app, tmp_path):
+def test_open_returns_at_once_and_reports_its_stages(app, tmp_path, monkeypatch):
     from PySide6.QtCore import QTimer
+    from smappy.gui import app as gui
     from smappy.gui.app import ControlWindow, RenderWindow
+
+    stages = []                                 # every stage, not a sampled few
+
+    class HeardFromTheStart(gui.LoadTask):
+        """Connected before it starts: on a busy computer the file was read before a
+        connection made after `load_paths`, and the stages were missed (2026-12-22)."""
+
+        def __init__(self, *args):
+            super().__init__(*args)
+            self.progress.connect(stages.append)
+
+    monkeypatch.setattr(gui, "LoadTask", HeardFromTheStart)
 
     path = tmp_path / "probe.hdf5"
     save_localizations(path, table())
@@ -77,12 +90,9 @@ def test_open_returns_at_once_and_reports_its_stages(app, tmp_path):
     assert not any(a.isEnabled() for a in control._load_locked)   # nothing may change it
     assert "loading" in control.statusBar().currentMessage()
 
-    stages = []                                 # every stage, not a sampled few
-    control._task.progress.connect(stages.append)
-
     # a floor under a stuck test -- an object, stopped after: a singleShot
     # left pending quit the next test's event loop in the same worker
-    floor = QTimer(singleShot=True, interval=20_000)
+    floor = QTimer(singleShot=True, interval=120_000)
     floor.timeout.connect(app.quit)
     floor.start()
     done = QTimer(control)

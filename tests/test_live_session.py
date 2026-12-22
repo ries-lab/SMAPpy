@@ -16,10 +16,17 @@ from smappy.io.ndtiff import INDEX_NAME, SUMMARY_MARKER, SUMMARY_OFFSET
 
 
 @pytest.fixture(autouse=True)
-def all_of_the_computer_after():
+def all_of_the_computer_after(monkeypatch):
     """A live session shares the computer (`resources`) and keeps it for the next
-    start; the next test on this worker must not run shared, at low priority."""
+    start; the next test on this worker must not run shared, at low priority.
+    Nor does the fit here: at the acquisition's lowest priority it stood still for as
+    long as other programs kept the cores busy, past any limit of `pump` (2026-12-22).
+    What the priority does is `test_resources`' matter."""
+    from dataclasses import replace
+
     from smappy import resources
+    beside = replace(resources.DEFAULTS[resources.ACQUISITION], priority=resources.NORMAL)
+    monkeypatch.setitem(resources.DEFAULTS, resources.ACQUISITION, beside)
     before = resources._stored()
     yield
     resources._store(before)
@@ -98,7 +105,7 @@ def settings_for(folder, out, **more):
     return fit_settings(PLUGIN, values)
 
 
-def pump(until, seconds=60.0):
+def pump(until, seconds=120.0):
     from PySide6.QtWidgets import QApplication
     app = QApplication.instance()
     deadline = time.monotonic() + seconds

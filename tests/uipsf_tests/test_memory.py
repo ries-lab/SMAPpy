@@ -180,6 +180,29 @@ def test_on_cuda_a_bead_that_does_not_fit_at_many_tangents_is_measured_and_run_a
     assert plan.on_card and plan.available_bytes == free and plan.tangents == run.tangents
     assert plan.peak_bytes == run.peak_bytes
 
+def _until_sampled(meter):
+    """``hold()`` for the work to call while it holds its memory: it returns once the meter's thread has looked.
+    The memory was held for 10 ms, or 20 of sleep, and on a busy computer the thread did not run in them: 0
+    (2026-12-22)."""
+    import threading
+    import time
+    current, looks = meter.current, [0]
+
+    def counted():
+        value = current()
+        if threading.current_thread() is not threading.main_thread():
+            looks[0] += 1
+        return value
+
+    def hold():
+        after = looks[0] + 2                    # one look may have been under way already
+        end = time.monotonic() + 60
+        while looks[0] < after and time.monotonic() < end:
+            time.sleep(0.001)
+    meter.current = counted
+    return hold
+
+
 def _sampling_meter():
     """A sampling meter on this process's memory now, by the system's own count, with its release."""
     from uipsf import memory
@@ -193,16 +216,16 @@ def _sampling_meter():
 
 def test_the_sampling_meter_sees_a_peak_the_work_held_and_freed(monkeypatch):
     """Windows keeps no peak that can be reset, so the process's use is sampled while the work runs: 200 MB
-    held for 20 ms and freed again is the peak, not the end."""
-    import time
-
+    held for a while and freed again is the peak, not the end."""
     from uipsf import memory
     use = [10 * 2 ** 20]
-    monkeypatch.setattr(memory, "_METER", memory._SamplingMeter(lambda: use[0]))
+    meter = memory._SamplingMeter(lambda: use[0])
+    hold = _until_sampled(meter)
+    monkeypatch.setattr(memory, "_METER", meter)
 
     def work():
         use[0] += 200 * 2 ** 20
-        time.sleep(0.02)
+        hold()
         use[0] -= 200 * 2 ** 20
         return "done"
     assert memory.measure(work, "cpu") == ("done", 200 * 2 ** 20)
@@ -212,6 +235,13 @@ def test_this_systems_counter_of_current_use_answers_and_counts_new_pages(monkey
     """The counter a sampling meter reads here (Windows' private bytes, Linux's VmRSS, macOS' footprint): an
     answer, and pages written counted -- at least some: the allocator may hand back pages it kept."""
     from uipsf import memory
-    monkeypatch.setattr(memory, "_METER", _sampling_meter())
-    out, held = memory.measure(lambda: float(torch.ones(50 * 2 ** 20)[-1]), "cpu")
+    meter = _sampling_meter()
+    hold = _until_sampled(meter)
+    monkeypatch.setattr(memory, "_METER", meter)
+
+    def work():
+        block = torch.ones(50 * 2 ** 20)
+        hold()
+        return float(block[-1])
+    out, held = memory.measure(work, "cpu")
     assert out == 1.0 and held is not None and 0 < held < 400 * 2 ** 20
