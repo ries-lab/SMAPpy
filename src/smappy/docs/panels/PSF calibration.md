@@ -1775,7 +1775,14 @@ diagnostics*, *CRLB*), explained on its page.  The pupil model's:
   angle makes the PSF asymmetric by itself. Beyond about ±0.4 it hardly
   changes any more, and only its sign helps. It describes the emitter at the
   coverslip; molecules deeper in the sample are balanced at another collar
-  setting. The summary line under the run says the same. A run whose fit
+  setting. The summary line under the run says the same.
+  To set the collar, take a bead stack at three or more of its settings,
+  always turning it the same way, and compare these numbers: the label on the
+  collar is less repeatable than they are. For molecules on the coverslip take the
+  highest peak. For molecules deeper in the sample go on to a more positive
+  Z40, so that the beads' balance is negative: the depth acts as a negative
+  Z40, which this offsets. The collar changes Z60 along with Z40, so some Z60 usually
+  stays when Z40 is right. Coma and astigmatism it does not correct. A run whose fit
   stopped before it converged, usually because a few bad spots held it back,
   says so in the warning line.  On the left the learnt phase and magnitude over the
   pupil, the phase in the *units* chosen above the page: nm of wavefront,

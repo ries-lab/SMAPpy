@@ -50,6 +50,10 @@ Preferences > Usage log), sent to an upload-only cloud link for the
 developers to read; a tool call is logged in `protocol.Server.tools_call`.
 The bundles are read with the `usage-logs` skill (`.claude/skills/usage-logs`),
 whose `digest.py` is tested by `tests/test_usage_digest.py`.
+A widefield microscope's spherical aberration -- a collar or camera series of
+bead stacks, the best setting for a depth -- is the `spherical-alignment`
+skill's (`.claude/skills/spherical-alignment`), whose `spherical.py` is tested
+by `tests/uipsf_tests/test_spherical_skill.py`.
 A tool's description is what a model reads, so a change to a plugin's
 interface that a tool describes (`run_plugin`'s settings, `INSTRUCTIONS`)
 updates it too.  What the menus and buttons do is the assistant's through
