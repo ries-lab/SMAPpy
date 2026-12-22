@@ -287,7 +287,7 @@ def test_the_spherical_of_every_order_is_reported_as_one_number():
 
 def _point_pupil(model, phase) -> dict:
     return {"pupil.phase": phase, "pupil.magnitude": torch.zeros(0), "pupil.gamma": torch.tensor(0.3),
-            "psf.sigma": torch.tensor([30.0])}
+            "pupil.ring_h": torch.tensor(RING_H), "psf.sigma": torch.tensor([30.0])}
 
 
 def test_the_peak_height_knows_that_spherical_orders_cancel():
@@ -311,3 +311,33 @@ def test_the_peak_height_knows_that_spherical_orders_cancel():
     none = bead_model(OPTICS, BeadSettings(psf=PSFModelSettings(zernike_order=2)), ROI, z_max_nm=1000, device="cpu")
     flat = torch.zeros(len(none.psf.pupil.phase_modes))
     assert spherical_peak(SimpleNamespace(model=none, shared=_point_pupil(none, flat), crlb={})) is None
+
+
+def test_the_ring_balance_has_the_sign_that_says_which_way_to_turn_the_collar():
+    from types import SimpleNamespace
+
+    from uipsf.diagnostics.figures import model_text, ring_balance
+
+    def balance(optics, order=6, **coefficients):
+        model = bead_model(optics, BeadSettings(psf=PSFModelSettings(zernike_order=order)), ROI, z_max_nm=1000,
+                           device="cpu")
+        modes = list(model.psf.pupil.phase_modes)
+        phase = torch.zeros(len(modes))
+        for name, value in coefficients.items():
+            phase[modes.index(int(name[1:]))] = value
+        source = SimpleNamespace(model=model, shared=_point_pupil(model, phase), crlb={})
+        return ring_balance(source), model_text(source)
+
+    # index matched, the two sides are mirror images: 0 without aberration, and odd in the sign of the spherical
+    assert balance(MATCHED)[0] == pytest.approx(0.0, abs=0.01)
+    up, down = balance(MATCHED, z11=0.3)[0], balance(MATCHED, z11=-0.3)[0]
+    assert up < -0.1 and down == pytest.approx(-up, abs=0.02)
+    # in water the light beyond the critical angle tilts it; more Z40 still lowers it, and astigmatism is left out
+    water = [balance(OPTICS, z11=v)[0] for v in (0.0, 0.15, 0.3)]
+    assert 0.1 < water[0] < 0.35 and water[0] > water[1] > water[2]
+    assert balance(OPTICS, z6=1.0)[0] == pytest.approx(water[0], abs=1e-6)
+    # the camera's pixel is not in it: its disks are cut through the pixels
+    assert balance(replace(OPTICS, pixel_size_nm=(130.0, 120.0)), z11=0.15)[0] == pytest.approx(water[1], abs=0.03)
+    value, text = balance(OPTICS, z11=0.3)
+    assert f"ring balance {value:+.2f})" in text
+    assert balance(OPTICS, order=2)[0] is None

@@ -264,11 +264,12 @@ def _others_text(source, channel: int) -> list[str]:
 
 
 def model_text(source, channel: int = 0) -> str:
-    """The model's physical numbers in a line, with their CRLBs: the minimal pupil's γ and ring height,
-    the blur (beyond the pixel's where the model has it under σ), a learnt sample index, the spherical aberration
-    of every order together (`spherical_rms`) and the peak it leaves (`spherical_peak`), the stage's drift and the
-    coverslip's tilt, each where the model has it, then every other value it learnt (`model_values`; the
-    molecules' height also when held).  Every value, held ones too, is in `zernike_table`'s last rows."""
+    """The model's physical numbers in a line, with their CRLBs: the minimal pupil's γ and ring height, the blur
+    (beyond the pixel's where the model has it under σ), a learnt sample index, the spherical aberration of every
+    order together (`spherical_rms`) and the peak it leaves (`spherical_peak`) with the balance of its rings
+    (`ring_balance`), the stage's drift and the coverslip's tilt, each where the model has it, then every other
+    value it learnt (`model_values`; the molecules' height also when held). Every value, held ones too, is in
+    `zernike_table`'s last rows."""
     psf = source.model.channels[channel].psf
     pre = prefix(channel)
     parts = []
@@ -299,7 +300,9 @@ def model_text(source, channel: int = 0) -> str:
                      f"spherical {spherical * factor:.2f} {unit} rms")
         peak = spherical_peak(source, channel)
         if peak is not None:
-            parts[-1] += f" (peak height {100 * peak:.0f} %)"
+            balance = ring_balance(source, channel)
+            parts[-1] += f" (peak height {100 * peak:.0f} %" + ("" if balance is None else
+                                                                 f", ring balance {balance:+.2f}") + ")"
     parts += [t for t in (drift_text(source), tilt_text(source)) if t]
     parts += _others_text(source, channel)
     return "; ".join(parts)
@@ -334,6 +337,16 @@ def spherical_peak(source, channel: int = 0) -> float | None:
     loss of 2-D lateral precision better (rank correlation 0.95 against 0.81 on M2's optics).  The spherical
     alone is drawn: every other phase mode is zero, since an astigmatic PSF has its peak away from the focus, and
     so is the blur, which would flatten both peaks and make two microscopes' numbers incomparable."""
+    draw = _spherical_alone(source, channel)
+    if draw is None:
+        return None
+    return float(draw(PEAK_Z_NM, 9).max() / draw(PEAK_Z_NM, 9, spherical=False).max())
+
+
+def _spherical_alone(source, channel: int, as_beads: bool = False):
+    """``draw(z_nm, roi_px, spherical=True)``, the PSF on the axis with its spherical phase modes alone (or no phase
+    at all), [len(z), roi, roi]: a point without the learnt blur, or ``as_beads`` with it and the bead's size, for
+    which the z are one stack of equal steps.  None where `spherical_peak` is."""
     from ..export.model_file import sample_psf
     from ..model.psf import VectorPSF
     modes, values, _ = zernikes(source, "phase", channel)
@@ -341,15 +354,65 @@ def spherical_peak(source, channel: int = 0) -> float | None:
         return None
     shared = {k: torch.as_tensor(v).detach() for k, v in _shared(source).items()}
     pre = prefix(channel)
-    if pre + "psf.sigma" in shared:
+    if pre + "psf.sigma" in shared and not as_beads:
         shared[pre + "psf.sigma"] = torch.zeros_like(shared[pre + "psf.sigma"])
-    xyz = np.stack([0 * PEAK_Z_NM, 0 * PEAK_Z_NM, PEAK_Z_NM], -1)
-    peaks = []
-    for phase in (np.where(_spherical(modes), values, 0.0), np.zeros(len(modes))):
-        shared[pre + "pupil.phase"] = torch.as_tensor(phase).to(shared[pre + "pupil.phase"])
+    held = shared[pre + "pupil.phase"]
+
+    def draw(z_nm, roi_px, spherical=True):
+        phase = np.where(_spherical(modes), values, 0.0) if spherical else np.zeros(len(modes))
+        shared[pre + "pupil.phase"] = torch.as_tensor(phase).to(held)
+        z = np.asarray(z_nm, dtype=float)
         with torch.no_grad():
-            peaks.append(float(sample_psf(source.model, shared, xyz, 9, channel=channel).max()))
-    return peaks[0] / peaks[1]
+            return sample_psf(source.model, shared, np.stack([0 * z, 0 * z, z], -1), roi_px,
+                              include_bead=as_beads, channel=channel).double().numpy()
+    return draw
+
+
+#: `ring_balance`: how far from focus the planes are, the radii of the central spot and of all the light, and half
+#: the box whose rim is the background, nm.  600 rather than 700 nm from focus: there 10 nm rms of Z60 moves the
+#: balance by 0.02 instead of 0.12, so that it reads Z40
+BALANCE_Z_NM, BALANCE_SPOT_NM, BALANCE_ALL_NM, BALANCE_BOX_NM = 600.0, 200.0, 1000.0, 1350.0
+BALANCE_STACK_NM = np.arange(-1500.0, 1501.0, 50.0)
+
+
+def ring_balance(source, channel: int = 0) -> float | None:
+    """How alike the PSF is above and below focus, (F₊ - F₋) / (F₊ + F₋): F is the light within `BALANCE_SPOT_NM`
+    of the axis over that within `BALANCE_ALL_NM`, `BALANCE_Z_NM` above (+, the emitter farther from the
+    objective) and below its focus.  0: alike; > 0: a spot above, a ring below.  In water a perfect objective is
+    not at 0 but at about +0.2, by the light beyond the critical angle.  None where `spherical_peak` is.
+
+    It has a sign, which `spherical_peak` has not: the way to turn the collar.  And it can be measured in a bead
+    stack without a model, so it is computed as one measures it there: with the blur and the bead's size (a point
+    in place of a 100 nm bead gave -0.54 for -0.45, where the stack's beads were at -0.46), and each plane's
+    background the median of its box's rim, which a wide ring reaches.
+    The spherical alone is drawn, as for the peak: astigmatism and coma change the light in a spot too."""
+    draw = _spherical_alone(source, channel, as_beads=True)
+    if draw is None:
+        return None
+    pixel = source.model.channels[channel].psf.grid.optics.pixel_size_nm
+    roi = 2 * round(BALANCE_BOX_NM / min(pixel)) + 1
+    fine = 5                                   # sub-pixels: a sharp mask would jump with the pixel size
+    at = (np.arange(roi * fine) - (roi * fine - 1) / 2) / fine
+    r2 = (at[None] * pixel[0]) ** 2 + (at[:, None] * pixel[1]) ** 2
+    spot, all_ = (np.reshape(r2 <= r * r, (roi, fine, roi, fine)).mean((1, 3))
+                  for r in (BALANCE_SPOT_NM, BALANCE_ALL_NM))
+    stack = draw(BALANCE_STACK_NM, roi)
+    central = (stack * spot).sum((1, 2))
+    # the focus a parabola through the central light, as in a bead stack: planes 50 nm apart are too coarse
+    near = np.clip(np.arange(-5, 6) + int(central.argmax()), 0, len(central) - 1)
+    bend, slope, _ = np.polyfit(near, central[near], 2)
+    focus = -slope / (2 * bend)
+    step = BALANCE_STACK_NM[1] - BALANCE_STACK_NM[0]
+    share = []
+    for side in (focus + BALANCE_Z_NM / step, focus - BALANCE_Z_NM / step):
+        if not 0 <= side <= len(stack) - 1:
+            return None
+        below = min(int(side), len(stack) - 2)
+        plane = stack[below] + (side - below) * (stack[below + 1] - stack[below])
+        plane = plane - np.median(np.concatenate([plane[0], plane[-1], plane[:, 0], plane[:, -1]]))
+        share.append((plane * spot).sum() / (plane * all_).sum())
+    up, down = share
+    return float((up - down) / (up + down))
 
 
 def phase_scale(source, channel: int = 0, units: str | None = None) -> tuple[float, str]:

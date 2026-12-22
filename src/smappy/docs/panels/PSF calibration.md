@@ -1760,9 +1760,24 @@ diagnostics*, *CRLB*), explained on its page.  The pupil model's:
   the PSF with this spherical aberration alone, against the same PSF without
   it, each in its own best plane.  Turn the collar for the highest; it can
   come out slightly above 100 %, where a little spherical aberration makes up
-  for the glass-sample interface's own.  The summary line under the run says the same.  A run whose fit stopped
-  before it converged, usually because a few bad spots held it back, says so
-  in the warning line.  On the left the learnt phase and magnitude over the
+  for the glass-sample interface's own.
+  The *ring balance* after it says which way to turn, which the peak does
+  not: out of focus, spherical aberration leaves a bright spot on one side of
+  the focus and a ring on the other. It compares the share of the light
+  within 200 nm of the centre, of that within 1 µm, 600 nm above and below
+  the focus: the difference over the sum, again with the spherical aberration
+  alone, but with the bead's size and the blur, so that it is the number a
+  bead stack itself gives. At 0 the two sides look alike; above 0 the ring is
+  below the focus (the objective too high), below 0 it is above. More
+  positive Z40 lowers it. The highest peak and a balance of 0 lie close
+  together for beads on the coverslip, not at the same place: in water a
+  perfect objective gives about +0.2, since the light beyond the critical
+  angle makes the PSF asymmetric by itself. Beyond about ±0.4 it hardly
+  changes any more, and only its sign helps. It describes the emitter at the
+  coverslip; molecules deeper in the sample are balanced at another collar
+  setting. The summary line under the run says the same. A run whose fit
+  stopped before it converged, usually because a few bad spots held it back,
+  says so in the warning line.  On the left the learnt phase and magnitude over the
   pupil, the phase in the *units* chosen above the page: nm of wavefront,
   the first and the one shown, waves times the *emission* wavelength; waves,
   radians / 2π; or radians, as the model is fitted.  An aberration's size in
