@@ -31,5 +31,6 @@ written for you.  Read it first.  In short:
 
 A step that needs a plugin which does not exist: write it following
 `CLAUDE.md` ("Writing a plugin"), give it a `version`, return its numbers
-as scalars in `Result.data`, and read `ctx.table()` if it should honour the
-chain's grouping.  Then use it as a step.
+as scalars in `Result.data`, and read `ctx.locs` / `ctx.selection`, which
+follow the chain's grouping (`ctx.table(layer)` for another layer's).  Then
+use it as a step.

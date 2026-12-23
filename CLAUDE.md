@@ -141,7 +141,10 @@ the wheels on every platform, tests them and publishes them to PyPI.
 
 ## Getting the checkout to run
 
-A fresh container has **no numpy**.  Before anything else:
+A fresh container has **no numpy**.  There, before anything else (not in a
+worktree on Jonas's Mac: an editable install would point every Python on the
+machine at that worktree -- build the extensions with `setup.py` as above, and
+use the environment that is there):
 
     pip install -e .                    # builds the C++ extensions too
     pip install -e .[test]              # pytest, pytest-timeout (a 300 s limit per test), pytest-xdist
@@ -257,8 +260,8 @@ Running the tests -- three tiers, and the run before a release:
   calibration data; without it they skip.
 * uipsf's tests (`tests/uipsf_tests/`) need torch, the extra `uipsf`:
   `pip install -e .[test,uipsf]`.  Without torch they are not collected at
-  all (`collect_ignore` in `tests/conftest.py`), so the count drops by about
-  300 and nothing says so; `--gpu` adds their GPU tier, run by hand on a Mac
+  all (`collect_ignore` in `tests/conftest.py`), so the count drops by several
+  hundred and nothing says so; `--gpu` adds their GPU tier, run by hand on a Mac
   and a CUDA machine.
 
 ## Writing a plugin
@@ -711,7 +714,7 @@ holds everything else.
   `\sum`, `\left( \right)`, braces around what a `\hat` covers
   (`\hat{N}_0`); no `\texttt`, `align` or matrices.  The test sets every
   formula with both.
-* **Differences from SMAP** from the MATLAB itself (`../SMAP`, `jries/SMAP`),
+* **Differences from SMAP** from the MATLAB itself (`SMAP` beside the main checkout, `jries/SMAP`),
   concretely: what SMAP does, what this does, and why -- again the main
   changes only, the ones that can substantially change the output.  A plugin
   ported from SMAP says so in one line at the start of the section, naming
@@ -733,7 +736,8 @@ holds everything else.
 
 ## Porting a plugin from SMAP
 
-SMAP is the MATLAB original, at `../SMAP` in these sessions and `jries/SMAP` on
+SMAP is the MATLAB original, at `/Users/ries/git/SMAP` beside the main checkout
+(`../SMAP` from there, not from a worktree) and `jries/SMAP` on
 GitHub.  Its plugins live in `plugins/+Analyze/+<group>/Name.m` and
 `plugins/+ROIManager/+{Segment,Evaluate,Analyze}/Name.m`, with the real work
 usually in a helper beside them (`private/`, `shared/myfunctions/`) rather than

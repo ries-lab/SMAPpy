@@ -88,8 +88,9 @@ user correcting the assistant; a question left unanswered.
 ## 3. Check every finding against the code
 
 The logs say what someone tried with the version they had.  Before
-anything goes in the report, check each finding in this checkout (pull
-first), and settle its *kind*:
+anything goes in the report, check each finding against the current
+`origin/main` (in a worktree of your own; do not pull in Jonas's checkout),
+and settle its *kind*:
 
 - Does a plugin do it?  `smappy-batch plugins`, `src/smappy/plugins/`, the
   pages under `src/smappy/plugins/docs/`.  If it does, the finding is
