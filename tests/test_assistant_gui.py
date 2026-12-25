@@ -192,6 +192,72 @@ def test_with_the_gui_attached_view_changes_are_made_in_suggest_mode(server):
     assert [p.tool for p in a.proposals] == ["run_plugin"]
 
 
+def blinking_table(n):
+    import numpy as np
+    from smappy.locs import Localizations
+    rng = np.random.default_rng(0)
+    return Localizations({
+        "x_nm": rng.uniform(0, 1e5, n).astype(np.float32),
+        "y_nm": rng.uniform(0, 1e5, n).astype(np.float32),
+        "frame": np.sort(rng.integers(0, 15000, n)),
+        "photons": rng.uniform(100, 900, n).astype(np.float32),
+        "xy_err_nm": rng.uniform(5, 60, n).astype(np.float32)}, {"units": "nm"})
+
+
+def test_a_large_table_grouped_by_the_assistant_is_merged_and_the_answer_waits(server):
+    """Set without a word to the session, nobody merged the blinks: 0 rows and
+    an empty picture for as long as the assistant asked (usage logs, 2026-12)."""
+    from smappy.gui.merging import IN_PLACE, merger_for
+    from smappy.gui.render_tab import RenderTab
+    session, a = server.session, server.assistant
+    tab = RenderTab(session)
+    session.show_grouped(0, False)
+    session.set_locs(blinking_table(IN_PLACE + 1000))
+    session.show_grouped(0, False)
+    session.changed("layer")
+    assert not tab.grouped.isChecked()
+    assert wait_for(lambda: not merger_for(session, tab).busy)
+
+    server.start()
+    client = Client(server.address)
+    client.send("tools/call", {"name": "set_grouped", "arguments": {"on": True}})
+    assert wait_for(lambda: merger_for(session, tab).busy)
+    # meanwhile: no count of 0, and no empty picture
+    assert tab.grouped.isChecked()
+    shown = a.call("session_state")["layers"][0]
+    assert shown["rows"] is None and "being merged" in shown["merging"]
+    for tool, arguments in (("read_values", {"columns": ["photons"]}), ("picture", {})):
+        with pytest.raises(Exception, match="being merged"):
+            a.call(tool, arguments)
+
+    answer = json.loads(client.answer()["result"]["content"][0]["text"])
+    assert answer["grouped"] and answer["rows_are"] == "blinks" and "merging" not in answer
+    assert answer["rows"] == len(session.layers[0].locs) > 0.9 * IN_PLACE
+    assert a.call("read_values", {"columns": ["photons"]})["rows"] == answer["shown"]
+
+
+def test_the_render_tab_shows_the_filter_and_grouping_the_assistant_set(server):
+    from smappy.gui.render_tab import RenderTab
+    session, a = server.session, server.assistant
+    session.set_locs(blinking_table(3000))
+    tab = RenderTab(session)
+    told = []
+    session.on_change(told.append)
+    tab.filter._select("xy_err_nm")
+    a.call("set_filter", {"column": "xy_err_nm", "hi": 10})
+    assert tab.filter.hi.value() == 10
+    assert told == ["layer"]                    # what the picture redraws on
+    for on in (False, True, False):
+        a.call("set_grouped", {"on": on})
+        assert tab.grouped.isChecked() == on
+    # a number being typed stays: the layer still has the bounds shown
+    tab.filter.lo.setText("7")
+    session.changed("layer")
+    assert tab.filter.lo.text() == "7"
+    a.call("set_filter", {"column": "xy_err_nm", "remove": True})
+    assert tab.filter.hi.value() is None
+
+
 def test_headless_there_is_no_show_and_a_filter_stays_a_proposal(tmp_path):
     from smappy.assistant.tools import Assistant
     a = Assistant(mode="suggest", output=tmp_path, knowledge_folder=tmp_path / "kb")

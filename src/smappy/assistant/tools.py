@@ -109,6 +109,11 @@ def tool(description: str, needs: str = "", **params: Dict[str, Any]):
     return mark
 
 
+# said in place of a count while the GUI merges a large table's blinks
+MERGING = ("the blinks are being merged, a few seconds for a large table; the "
+           "layer shows nothing until then: ask again")
+
+
 class Later:
     """An answer that comes later: a run the GUI makes through the plugin's
     own panel, on its thread, ends after the call has returned
@@ -600,6 +605,11 @@ class Assistant:
         # given the paths, "overwrite", "keep" or "cancel" (the GUI's server sets it);
         # None, with no window to ask in: kept, the run writing under a free name
         self.ask_overwrite: Optional[Callable[[List[Path]], Optional[str]]] = None
+        # the GUI merges a large table's blinks in a worker (`gui.merging`):
+        # ``after_merge(then, failed)`` calls one of them when that has ended
+        # (the GUI's server sets it); None headless, where blinks are merged
+        # when they are first read
+        self.after_merge: Optional[Callable[[Callable, Callable], Any]] = None
         self.proposals: List[Proposal] = []
         self.results: List[Kept] = []
         self._let_go: Dict[str, str] = {}     # id -> why, for `figure`
@@ -985,14 +995,28 @@ class Assistant:
 
     def _shown(self, layer: int) -> Dict[str, Any]:
         """How many rows the layer's table has and how many pass its filter:
-        blinks when it is grouped, as the plugins that read it see them."""
+        blinks when it is grouped, as the plugins that read it see them.
+        While they are being merged the table is empty, which is not a count
+        of 0: a model that read 0 took it for the answer (usage logs, 2026-12)."""
         try:
+            if self._merging(layer):
+                return {"rows": None, "shown": None, "rows_are": "blinks",
+                        "merging": MERGING}
             ctx = self.session.context(layer)
             return {"rows": len(ctx.locs), "shown": int(ctx.selection.mask.sum()),
                     "rows_are": "blinks" if self.session.layers[layer].grouped
                     else "localizations"}
         except Exception as error:
             return {"shown": None, "why": f"{type(error).__name__}: {error}"}
+
+    def _merging(self, layer: int) -> bool:
+        """Whether the layer shows nothing yet: its blinks are being merged."""
+        entry = self.session.layers[layer]
+        return not entry.is_image and entry.state.waiting
+
+    def _refuse_while_merging(self, layers) -> None:
+        if any(self._merging(i) for i in layers):
+            raise ToolError(MERGING)
 
     def _layer(self, layer: int):
         layers = self.session.layers
@@ -1373,6 +1397,8 @@ class Assistant:
         from .. import plugins
         if not len(self.session.locs):
             raise ToolError("no localizations: load a file or simulate first")
+        self._refuse_while_merging(i for i, each in enumerate(self.session.layers)
+                                   if each.visible)
         cls = plugins.get("File/Export/Image")
         with tempfile.TemporaryDirectory() as folder:
             target = Path(folder) / "view.png"
@@ -1419,6 +1445,8 @@ class Assistant:
         where = _pick("where", where, [("selection", "selection"), ("all", "all")])
         if not len(self.session.locs):
             raise ToolError("no localizations: load a file or simulate first")
+        self._layer(layer)
+        self._refuse_while_merging([layer])
         locs, mask, what = self._values_table(layer, where, roi)
         missing = [c for c in columns if c not in locs]
         if missing:
@@ -1908,7 +1936,7 @@ class Assistant:
             target.remove_bound(column)
         else:
             target.set_bound(column, lo, hi, invert)
-        self.session.changed("filter")
+        self.session.changed("layer")       # as the Render tab's own bounds do: redrawn
         return {"layer": layer, "filter": {k: list(v) for k, v in target.ranges.items()},
                 **_inverted(target), **self._shown(layer)}
 
@@ -1916,12 +1944,26 @@ class Assistant:
           "consecutive frames merged) or not.",
           on={"type": "boolean"}, layer={"type": "integer", "description": "default 0"},
           reason={"type": "string", "description": "why, for the user (a proposal)"})
-    def set_grouped(self, on: bool, layer: int = 0, reason: str = "") -> Dict[str, Any]:
+    def set_grouped(self, on: bool, layer: int = 0,
+                    reason: str = "") -> Union[Dict[str, Any], Later]:
+        """As the Render tab's *merge blinks*: the change is announced, which
+        is what starts the GUI's merge of a large table.  The answer then
+        waits for the blinks, so that it can say how many there are."""
         self._layer(layer)
         if not self._viewing():
             return self._propose("set_grouped", {"on": on, "layer": layer}, reason)
         self.session.show_grouped(layer, on)
-        return {"layer": layer, "grouped": on, **self._shown(layer)}
+        self.session.changed("layer")
+
+        def answer() -> Dict[str, Any]:
+            return {"layer": layer, "grouped": on, **self._shown(layer)}
+
+        if self.after_merge is None or not self._merging(layer):
+            return answer()
+        out = Later()
+        self.after_merge(lambda: out.resolve(answer()),
+                         lambda why: out.fail(f"could not merge blinks: {why}"))
+        return out
 
     @tool("Move the user's 2D view: onto a point (x_nm, y_nm, with width_nm "
           "across), onto an ROI of the ROI manager by its number, or out to "

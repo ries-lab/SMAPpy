@@ -123,6 +123,7 @@ class AssistantServer(QObject):
         # a file a run would replace is asked about here, in SMAPpy's own window: the
         # user's click, never the model's word (`Assistant._settle_writes`)
         self.assistant.ask_overwrite = self.ask_overwrite
+        self.assistant.after_merge = self._after_merge
         # its own folder, where a trial on a copy may write in suggest mode too
         from .assistant_pane import working_folder
         self.assistant.own_folder = working_folder
@@ -167,6 +168,11 @@ class AssistantServer(QObject):
         box.exec()
         clicked = box.clickedButton()
         return "keep" if clicked is keep else "overwrite" if clicked is over else "cancel"
+
+    def _after_merge(self, then, failed) -> None:
+        """Tell the assistant when the blinks a layer waits for are there."""
+        from .merging import merger_for
+        merger_for(self.session, self).after(then, failed)
 
     # -------------------------------------------------------------- listening
     @property

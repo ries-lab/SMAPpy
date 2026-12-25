@@ -336,6 +336,11 @@ One switch, `mode`:
   `set_layer`, `show`, an action that only shows, `set_gui` on a form or
   the Render tab -- are made at once: the user sees them, and a proposal to look somewhere
   would be a click to make a click.  Headless they stay proposals.
+  Each announces its change as the Render tab's own controls do
+  (`session.changed("layer")`): that redraws the picture, sets the tab's
+  controls and starts the merge of a large table's blinks, which
+  `set_grouped`'s answer waits for (`Assistant.after_merge`); until then
+  `read_values` and `picture` say that they are being merged, not 0 rows.
 * **act** -- changes are made.  A file is written where the user asks -- a
   relative path under the output folder (`--output`, the session's folder by
   default) -- but only a file of the kinds SMAPpy writes (data, pictures,

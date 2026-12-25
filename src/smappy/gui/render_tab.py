@@ -219,6 +219,7 @@ class FilterWidget(QWidget):
         self.view_rect = None
         self.layer_index = 0
         self._hist_cache: Dict[Tuple[int, str], tuple] = {}
+        self._shown_state: Optional[Tuple] = None      # what `follow` compares with
         self._shown_region = (None, None)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -426,6 +427,19 @@ class FilterWidget(QWidget):
     def refresh(self) -> None:
         """The filter changed elsewhere (undo, new table): redraw."""
         self._show_field()
+
+    def _state(self) -> Tuple:
+        """What of the layer this panel shows, to compare."""
+        files = self.layer.files
+        return (id(self.layer), dict(self.layer.ranges), frozenset(self.layer.inverted),
+                None if files is None else tuple(files))
+
+    def follow(self) -> None:
+        """Redraw if the layer's bounds are no longer the ones shown: set by the
+        assistant, a chain, another window.  Not otherwise: this panel's own
+        edits come by here too, and a redraw would take a number being typed."""
+        if self.layer is not None and self._state() != self._shown_state:
+            self._show_field()
 
     def _field_menu(self, at) -> None:
         self._attribute_menu(self.current_field(), self.field, at)
@@ -708,6 +722,7 @@ class FilterWidget(QWidget):
         self.changed.emit()
 
     def _update_count(self) -> None:
+        self._shown_state = self._state()     # every edit and redraw ends here (`follow`)
         f = self.layer.filter
         text = f"{len(f)} / {len(self.layer.locs)}"
         if self.session is not None and self.session.roi is not None:
@@ -1821,16 +1836,32 @@ class RenderTab(QWidget):
             # results measured, an ROI added or switched off: the region
             # values on offer may have changed
             self._fill_color_fields(self.layer)
-        elif what == "layer" and self.filter.current_field() == "filenumber":
-            # the files a layer shows changed from elsewhere -- the ROI
-            # manager puts the layers on a selected ROI's file -- and the
-            # ticks here have to say so, or the next tick undoes it
-            self.filter._show_field()
+        elif what == "layer":
+            self._follow_layer()
         elif what == "append":
             self._appended += 1
             if self._appended % 5 == 1:      # the histogram need not follow every block
                 self.filter.bind(self.layer)
                 self._fill_color_fields(self.layer)
+
+    def _follow_layer(self) -> None:
+        """A layer changed, here or elsewhere -- the assistant, a chain, the ROI
+        manager: *merge blinks* and the filter say what the layer has."""
+        layer = self.layer
+        if layer.is_image:
+            return
+        if self.grouped.isChecked() != layer.grouped:
+            self.grouped.blockSignals(True)
+            self.grouped.setChecked(layer.grouped)
+            self.grouped.blockSignals(False)
+            self.filter.bind(layer)          # the same bounds, over the other table
+        elif self.filter.current_field() == "filenumber":
+            # the files a layer shows changed from elsewhere -- the ROI
+            # manager puts the layers on a selected ROI's file -- and the
+            # ticks here have to say so, or the next tick undoes it
+            self.filter._show_field()
+        else:
+            self.filter.follow()
 
     def _fill_color_fields(self, layer: Layer) -> None:
         """The columns this layer could be coloured by.
