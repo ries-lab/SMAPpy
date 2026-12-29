@@ -15,8 +15,12 @@ name = "smappy-smlm"
 version = "0.7.21"
 description = "Single-molecule localization microscopy in Python: fitting, PSF calibration, analysis and a GUI"
 readme = "README.md"
-license = "BSD-3-Clause"
-license-files = ["LICENSE"]
+# SMAPpy and uipsf are GPL-3.0-or-later (BSD-3-Clause up to 0.7.21); DECODE's port is GPL-3.0,
+# and what is vendored or ported from COMET, Picasso and BNP-Step is MIT (THIRD_PARTY_NOTICES.md)
+license = "GPL-3.0-or-later AND GPL-3.0-only AND MIT"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md", "src/uipsf/LICENSE",
+                 "src/decode_smlm/LICENSE.txt", "src/decode_smlm/NOTICE.md",
+                 "src/smappy/_comet/LICENSE.txt", "src/smappy/data/licenses/*.txt"]
 authors = [{name = "Jonas Ries", email = "ries@embl.de"}]
 requires-python = ">=3.12"
 keywords = ["SMLM", "super-resolution", "localization microscopy", "PALM", "STORM"]

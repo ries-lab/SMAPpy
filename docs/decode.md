@@ -562,7 +562,9 @@ fitter, which then only changes the network, the loss and the extraction.
   - The camera comes from SMAPpy's camera database, not typed.
   - torch 1.7's APIs move to current ones where they broke.
   - The job, the progress file and the model file of §9.3 to §9.5.
-- **Licence.**  DECODE is GPL-3; Jonas expects to relicense it for the
+- **Licence.**  (Superseded 2026-12-29: SMAPpy itself is GPL-3.0-or-later, so
+  DECODE needs no relicensing to be in the wheel.  netfit stays free of its
+  code, so that commercial terms can be offered for it.)  DECODE is GPL-3; Jonas expects to relicense it for the
   BSD wheel (2026-11), after discussing it with his co-authors.  Not a
   blocker for the work: where netfit (BSD) would gain from DECODE's code,
   that is the way, not a rewrite.  Other people's code is not ours to

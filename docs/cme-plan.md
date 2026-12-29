@@ -12,7 +12,7 @@ batch.  One colour first; the second (dynamin, AP2) after it, as the kinesin's s
 **cmeAnalysis** (Aguet et al. 2013, Dev Cell 26:279, doi:10.1016/j.devcel.2013.06.019; github DanuserLab/cmeAnalysis)
 is the reference, and **DASC** (Wang et al. 2020, eLife 9:e53686, doi:10.7554/eLife.53686) lives in the same
 repository.  Both are **GPL-3** in every file, and so are u-track, TrackMate, the Drubin lab's notebooks (Jin,
-Shirazinejad et al. 2022) and the Python ports.  So SMAPpy (BSD-3) **re-implements the methods from the papers**
+Shirazinejad et al. 2022) and the Python ports.  So SMAPpy (BSD-3 then; GPL-3 since, but see `docs/survey/README.md`) **re-implements the methods from the papers**
 and cites them; no code is ported (Jonas, 2026-12-11).  Where the published text and the code differ (the CCP
 threshold: the 95th percentile in the paper, the 99th in the code), we choose, say so in the docstring and the
 page, and make it a setting.  The only BSD-3 relative is Shape2Fate (Harmanec et al., bioRxiv 2026; TIRF-SIM, deep

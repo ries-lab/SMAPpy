@@ -13,8 +13,10 @@ version 3** (`LICENSE.txt` beside this file, DECODE's own).  The first commit th
 them changes nothing; every change since is a visible diff in this repository's history.
 The tests in `tests/decode_tests/` came the same way from `decode/test/`.
 
-The rest of SMAPpy is BSD 3-Clause; this package and its tests are DECODE's licence until
-its authors' relicensing says otherwise.
+The rest of SMAPpy is GPL too, version 3 or any later version (it was BSD 3-Clause up to
+0.7.21).  This package and its tests are DECODE's: SMAPpy's copyright holders cannot offer
+them under other terms, so a copy of SMAPpy licensed commercially goes without them unless
+DECODE's authors agree.
 
 ## `decode_smlm.plex`: DECODE-Plex
 

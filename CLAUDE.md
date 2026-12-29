@@ -21,7 +21,8 @@ functions that need a model, so that nothing else loads torch.
 (`docs/decode.md` §9, the plan and its record in `docs/decode/poc-plan.md`),
 with its tests in `tests/decode_tests/` (DECODE's own, ported, and the port's
 against the original's outputs in `tests/decode_tests/fixtures/`).  It is
-**GPL-3.0, DECODE's licence**, not BSD (`src/decode_smlm/NOTICE.md`), began as
+**GPL-3.0, DECODE's licence** (`src/decode_smlm/NOTICE.md`) -- the rest is SMAPpy's own GPL-3.0-or-later,
+for which commercial terms can be granted, DECODE's not -- began as
 verbatim copies, and every change is a commit of its own; the extra
 `smappy-smlm[decode]`, lint with `ruff check --config
 src/decode_smlm/ruff.toml src/decode_smlm tests/decode_tests`.  It is imported

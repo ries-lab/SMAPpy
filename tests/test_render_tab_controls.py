@@ -266,7 +266,7 @@ def test_a_click_anywhere_in_the_overview_brings_the_view_to_the_front(app, monk
 def test_about_says_the_version_the_licence_github_and_what_to_cite():
     from smappy.gui import about
     text = about.about_html()
-    assert about.version() in text and "BSD" in text
+    assert about.version() in text and "General Public License" in text
     assert "github.com/ries-lab/SMAPpy" in text
     assert "10.1038/s41592-020-0938-1" in text
 

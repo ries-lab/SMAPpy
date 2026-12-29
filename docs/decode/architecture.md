@@ -14,7 +14,7 @@ the data come from is `data.md`.
   training estimates, torch-free), `batch.py`, `figures.py` (the preparation's two check figures),
   `serve.py` (a predictor for a SMAPpy on another computer) and `cli.py` (`smappy-decode train |
   stop | status | serve`).  `import decode_smlm` loads no torch.
-* **`smappy`** (BSD-3) holds what is no method's: `smappy/training/` -- the job folder (`job.py`),
+* **`smappy`** (GPL-3.0-or-later) holds what is no method's: `smappy/training/` -- the job folder (`job.py`),
   the progress file (`progress.py`), the model file (`model_file.py`), the prefit on Spline 3D
   (`prefit.py`), the list of jobs and the training hosts (`jobs.py`), a job on a host over ssh
   (`remote.py`), the CRLB reference of the Follow curves (`reference.py`) -- and the fitter's side:

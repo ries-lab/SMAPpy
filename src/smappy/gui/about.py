@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QMessageBox
 
 GITHUB = "https://github.com/ries-lab/SMAPpy"
 COPYRIGHT = "Copyright (c) 2026 smappy contributors"
-LICENSE = "BSD 3-Clause License"
+LICENSE = "GNU General Public License, version 3 or later"
 LICENSE_URL = f"{GITHUB}/blob/main/LICENSE"
 CITATION = ("Ries J. SMAP: a modular super-resolution microscopy analysis "
             "platform for SMLM data. Nat Methods 17, 870-872 (2020).")
@@ -21,7 +21,7 @@ CITATION_DOI = "https://doi.org/10.1038/s41592-020-0938-1"
 NOTICES_URL = f"{GITHUB}/blob/main/THIRD_PARTY_NOTICES.md"
 #: the work SMAPpy includes or ports, each under its own licence; the
 #: details, and which modules, are THIRD_PARTY_NOTICES.md
-INCLUDES = ("COMET (Reinkensmeier & Bates, MIT), uiPSF (Liu et al., BSD), "
+INCLUDES = ("COMET (Reinkensmeier & Bates, MIT), uiPSF (Liu et al., GPL-3.0), "
             "DECODE (Speiser et al., GPL-3.0) and algorithms of Picasso "
             "(Jungmann lab, MIT)")
 

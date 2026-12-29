@@ -1322,7 +1322,7 @@ The cheap stage terms are defined as components in M2–M3 already, because the 
 - **Platforms.** Mac, Windows and Linux, with the GPU where PyTorch gives it easily (§5.1).
 - **Stage tilt.** Measured or fitted with no code change: a `FocalSurface` that can be fitted, fixed or given a prior. For beads it is not needed. It arrives with in-situ (M5); the field-dependent focal surface comes later with field dependence.
 
-- **Licence.** BSD-3, as SMAPpy.
+- **Licence.** As SMAPpy: BSD-3 at first, GPL-3.0-or-later since 2026-12-29.
 - **Benchmark data.** First goal: robust results on the Zenodo example data with default settings, including results that do not depend on chunk or batch size (M2 test). More datasets, including ones that needed tuning in v1, will follow from you.
 - **Milestone order.** Multi-channel (M4) before in-situ (M5).
 - **In-situ in SMAPpy.** The same calibration window, with a *source* choice: bead stacks or blinking movie.

@@ -131,5 +131,14 @@ algorithms. [docs/NOTES.md](docs/NOTES.md) records design decisions and measurem
 
 ## License
 
-SMAPpy is released under the BSD 3-Clause license; see [LICENSE](LICENSE) and
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+SMAPpy is free and open source, released under the GNU General Public License,
+version 3 or any later version ([LICENSE](LICENSE)). Anyone may use it, in a
+company too, and change it and pass it on; a program that includes SMAPpy's
+code and is distributed must be under the GPL as well.
+
+**To use SMAPpy's code in a product that is not under the GPL**, please contact
+Jonas Ries ([Ries lab](https://github.com/ries-lab)) about a commercial license.
+
+SMAPpy includes work of others under their own licenses, listed in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Versions up to 0.7.21 were
+released under the BSD 3-Clause license.

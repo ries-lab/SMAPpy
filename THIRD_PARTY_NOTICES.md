@@ -1,7 +1,14 @@
 # Third-Party Notices
 
-smappy's own source code and documentation are licensed under the BSD 3-Clause
-license in `LICENSE`.
+smappy's own source code and documentation are Copyright (c) 2026 smappy
+contributors and licensed under the GNU General Public License, version 3 or (at
+your option) any later version; `LICENSE` is its text.  Versions up to 0.7.21
+were released under the BSD 3-Clause license and stay under it.
+
+The copyright holders can also grant other terms for smappy's own code, for use
+in products that are not released under the GPL (see the README).  That covers
+only what is theirs: DECODE, below, is its authors', and the MIT parts keep
+their notices whatever the terms.
 
 ## Vendored: COMET
 
@@ -40,8 +47,9 @@ bioRxiv 2026, [doi:10.64898/2026.03.27.714864](https://doi.org/10.64898/2026.03.
 
 `src/uipsf/` is uiPSF v2, a re-implementation in PyTorch of uiPSF (Liu et al.,
 *Nat. Methods* 2024, [doi:10.1038/s41592-024-02282-x](https://doi.org/10.1038/s41592-024-02282-x)),
-BSD 3-Clause licensed as smappy is, Copyright (c) 2026 uiPSF contributors.
-`src/uipsf/LICENSE` carries its notice and ships with it.  It needs PyTorch,
+Copyright (c) 2026 uiPSF contributors, licensed as smappy is: GPL, version 3 or
+any later version (BSD 3-Clause up to smappy 0.7.21).
+`src/uipsf/LICENSE` is the licence's text and ships with it.  It needs PyTorch,
 the extra `smappy-smlm[uipsf]`.
 
 ## Included: decode_smlm (DECODE, GPL-3.0)
@@ -51,8 +59,9 @@ the extra `smappy-smlm[uipsf]`.
 2021, [doi:10.1038/s41592-021-01236-x](https://doi.org/10.1038/s41592-021-01236-x)) to current
 PyTorch, begun as verbatim copies of its modules and tests.  DECODE is licensed under the **GNU
 General Public License, version 3**: `src/decode_smlm/LICENSE.txt` is its licence and
-`src/decode_smlm/NOTICE.md` says which version, commit and authors.  Unlike the rest of
-smappy, these files are GPL-3.0 until relicensed.  It needs PyTorch, the extra
+`src/decode_smlm/NOTICE.md` says which version, commit and authors.  The rest of
+smappy is under the same licence, or any later version of it; these files stay under DECODE's, and
+no other terms can be granted for them without DECODE's authors.  It needs PyTorch, the extra
 `smappy-smlm[decode]`.
 
 ## Ported: Picasso (MIT)
@@ -122,7 +131,15 @@ the versions they distribute.
 | tifffile | runtime | BSD 3-Clause |
 | h5py | runtime | BSD 3-Clause |
 | PyYAML | runtime | MIT |
-| Matplotlib | optional `viewer` | Matplotlib license (BSD-compatible, PSF-derived) |
+| threadpoolctl | runtime | BSD 3-Clause |
+| PySide6-Essentials (Qt) | runtime | LGPL 3.0, or GPL 2.0 / 3.0 |
+| pyqtgraph | runtime | MIT |
+| ziamath, ziafont, latex2mathml | runtime | MIT |
+| imageio-ffmpeg | runtime | BSD 2-Clause; the ffmpeg it ships is a separate program under its own licence |
+| wgpu | runtime | BSD 2-Clause |
+| PyTorch | optional `uipsf`, `decode` | BSD 3-Clause; binary distributions include components under other licenses |
+| tqdm | optional `decode` | MPL 2.0 and MIT |
+| Matplotlib | runtime | Matplotlib license (BSD-compatible, PSF-derived) |
 | Pillow | optional `image` | MIT-CMU (HPND) |
 | pybind11 | build only, and its headers are compiled into the extension modules | BSD 3-Clause |
 | setuptools | build only | MIT |

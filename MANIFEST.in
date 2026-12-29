@@ -17,3 +17,5 @@ recursive-include tests *.py
 include THIRD_PARTY_NOTICES.md
 include src/smappy/_comet/LICENSE.txt
 include src/uipsf/LICENSE
+include src/decode_smlm/LICENSE.txt src/decode_smlm/NOTICE.md
+recursive-include src/smappy/data/licenses *.txt

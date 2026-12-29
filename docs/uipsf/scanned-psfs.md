@@ -718,7 +718,7 @@ beam from bead scans exists (Kromann et al. 2012 used Gerchberg–Saxton on a po
 works from single planes or from single molecules.
 
 **Oracle and licences (decided November 2026).**
-- uipsf is BSD-3.  SimuFLUX is the lab's and will be relicensed, so its own code -- the simulator, the
+- uipsf is BSD-3 (GPL-3.0-or-later since 2026-12-29).  SimuFLUX is the lab's and will be relicensed, so its own code -- the simulator, the
   pattern and pinhole handling (`psf_vectorial.py`), Deguchi's mask modifiers (`library/pishift.py`,
   `halfmoon.py`, written by him, "based on" Leutenegger's paper; `phaseramp.py`, the vortex, by Jonas Ries)
   -- can be ported.  Any other file of `library/` is checked for its author before porting.

@@ -58,7 +58,7 @@ closed):
 
 ## The repositories
 
-| repository | what | language | licence | use for SMAPpy (BSD-3) |
+| repository | what | language | licence | use for SMAPpy (BSD-3 at the time) |
 | --- | --- | --- | --- | --- |
 | [csoeller/PYME-extra](https://github.com/csoeller/PYME-extra) | Soeller group: PYME plugins; MINFLUX `.npy`/`.zarr.zip` reader (`PYMEcs/IO/MINFLUX.py`), MBM correction, DCR colour, origami/NPC analysis, rate analysis | Python | GPL-3.0 | read, reimplement; do not copy |
 | [csoeller/MBM-inspector](https://github.com/csoeller/MBM-inspector) | Soeller group: Dash app to curate MBM beads, writes the settings `MBMcorrection` reads | Python | GPL-3.0 | as above |

@@ -34,6 +34,9 @@ TU Delft fusion code are permissive; GDSC SMLM, PYME, TrackMate, u-track,
 Spot-On, NanoJ, ImDecorr and ZOLA-3D are GPL; AutoStepFinder and storm-analysis
 (at its root) have no licence file -- storm-analysis's `spliner` and `L1H` are
 academic non-commercial, its background and clustering modules MIT.
+SMAPpy is GPL-3.0-or-later itself since 2026-12-29, so GPL-3 code could now be
+taken legally; the rule stays, because commercial terms can only be offered for
+code that is the lab's own or permissive.
 LocMoFit and fit3Dcspline are GPL but the lab's own; relicensing LocMoFit may
 need its co-authors' agreement.
 

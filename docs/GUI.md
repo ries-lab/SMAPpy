@@ -11,8 +11,8 @@ reasoning is here so that it does not have to be re-derived.
   quantile contrast and gamma applied *after* the sum) cannot be faked with it;
   we would render ourselves and push an image anyway, and napari owns the main
   window.  pyqtgraph gives `ImageItem`/`ViewBox`/`ROI` for 2D now and
-  `pyqtgraph.opengl` or vispy for 3D later.  PySide6 is LGPL, which fits the
-  BSD licence; PyQt would not.
+  `pyqtgraph.opengl` or vispy for 3D later.  PySide6 is LGPL, which leaves
+  SMAPpy's licence open (GPL, with commercial terms possible); PyQt would not.
 * **GUI and function are separate.**  Every plugin is callable without the GUI
   and the GUI is generated from the plugin's declaration.  Nothing in
   `smappy.plugins` or `smappy.session` imports Qt.
