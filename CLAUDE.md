@@ -75,6 +75,13 @@ the user makes, each opened filled in by *Do next*, its run checked, the
 whole saved as a chain; a proposal is a guide's step of one (`Proposal.step`,
 opened and drawn by the same `guide_panel` functions).
 
+**Never copy other groups' GPL code into SMAPpy**, though its licence now
+allows it: commercial terms can only be offered for code that is the lab's own
+or permissively licensed (MIT, BSD, Apache; ported with attribution, in
+`THIRD_PARTY_NOTICES.md`).  Re-implement from the paper, without reading the
+code.  `src/decode_smlm/` is the one exception, kept apart for that reason;
+another is Jonas's decision.
+
 ## Before you edit anything: a worktree of your own
 
 **Work in a worktree of your own**, never in the checkout at
