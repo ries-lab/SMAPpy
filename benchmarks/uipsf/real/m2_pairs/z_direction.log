@@ -1,0 +1,70 @@
+
+== beads: 5 files
+  261112_MR_Intercalib2_Beads_1_700_1: 61 frames
+     tag ZPositionUm: first 63.407, last 66.407, range 3.000
+     tag PIZStage-Position: first 63.408, last 66.409, range 3.000
+     stage z (ZPositionUm): 63.407 -> 66.407 µm, rising in 100% of steps
+     log2(sx/sy), bright spots: at the lowest 10% of stage z -0.07 (n 68), at the highest 10% -0.05 (n 121)
+  261112_MR_Intercalib2_Beads_1_700_2: 61 frames
+     tag ZPositionUm: first 63.808, last 66.808, range 3.000
+     tag PIZStage-Position: first 63.809, last 66.806, range 2.997
+     stage z (ZPositionUm): 63.808 -> 66.808 µm, rising in 100% of steps
+     log2(sx/sy), bright spots: at the lowest 10% of stage z -0.25 (n 134), at the highest 10% -0.02 (n 131)
+  261112_MR_Intercalib2_Beads_1_700_3: 61 frames
+     tag ZPositionUm: first 63.610, last 66.610, range 3.000
+     tag PIZStage-Position: first 63.609, last 66.611, range 3.002
+     stage z (ZPositionUm): 63.610 -> 66.610 µm, rising in 100% of steps
+     log2(sx/sy), bright spots: at the lowest 10% of stage z -0.09 (n 81), at the highest 10% +0.13 (n 89)
+  261112_MR_Intercalib2_Beads_1_700_4: 61 frames
+     tag ZPositionUm: first 63.419, last 66.419, range 3.000
+     tag PIZStage-Position: first 63.416, last 66.418, range 3.002
+     stage z (ZPositionUm): 63.419 -> 66.419 µm, rising in 100% of steps
+     log2(sx/sy), bright spots: at the lowest 10% of stage z -0.03 (n 129), at the highest 10% +0.49 (n 73)
+  261112_MR_Intercalib2_Beads_1_700_5: 61 frames
+     tag ZPositionUm: first 62.422, last 65.422, range 3.000
+     tag PIZStage-Position: first 62.419, last 65.421, range 3.002
+     stage z (ZPositionUm): 62.422 -> 65.422 µm, rising in 100% of steps
+     log2(sx/sy), bright spots: at the lowest 10% of stage z -0.24 (n 56), at the highest 10% +0.07 (n 144)
+  all beads: smallest stage z -0.11, largest +0.01
+     stage z − first plane 0.00 µm: n   636, median log2(sx/sy) -0.20
+     stage z − first plane 0.25 µm: n   942, median log2(sx/sy) -0.20
+     stage z − first plane 0.50 µm: n   601, median log2(sx/sy) -0.33
+     stage z − first plane 0.75 µm: n   294, median log2(sx/sy) -0.76
+     stage z − first plane 1.00 µm: n   161, median log2(sx/sy) -0.98
+     stage z − first plane 1.25 µm: n   124, median log2(sx/sy) -0.86
+     stage z − first plane 1.50 µm: n   161, median log2(sx/sy) +0.14
+     stage z − first plane 1.75 µm: n   168, median log2(sx/sy) +0.87
+     stage z − first plane 2.00 µm: n   173, median log2(sx/sy) +0.85
+     stage z − first plane 2.25 µm: n   506, median log2(sx/sy) +0.53
+     stage z − first plane 2.50 µm: n   992, median log2(sx/sy) +0.33
+     stage z − first plane 2.75 µm: n  1271, median log2(sx/sy) +0.15
+     stage z − first plane 3.00 µm: n   907, median log2(sx/sy) +0.05
+  beads, populated range split at 1.50 µm: lower half -0.44, upper half +0.33
+
+== ab: 1 files
+  261112_MR_Intercalib2_AB_50ms_coverslip_3: 610 frames
+     tag ZPositionUm: first 46.505, last 49.505, range 3.000
+     tag PIZStage-Position: first 46.504, last 49.505, range 3.005
+     stage z (ZPositionUm): 46.505 -> 49.505 µm, rising in 99% of steps
+     log2(sx/sy), bright spots: at the lowest 10% of stage z +nan (n 0), at the highest 10% +0.45 (n 88)
+  all ab: smallest stage z +nan, largest +0.45
+     stage z − first plane 0.75 µm: n    26, median log2(sx/sy) -0.23
+     stage z − first plane 1.00 µm: n   246, median log2(sx/sy) -0.62
+     stage z − first plane 1.25 µm: n  1066, median log2(sx/sy) -1.09
+     stage z − first plane 1.50 µm: n  1514, median log2(sx/sy) -1.06
+     stage z − first plane 1.75 µm: n  1963, median log2(sx/sy) -0.24
+     stage z − first plane 2.00 µm: n  1743, median log2(sx/sy) +0.61
+     stage z − first plane 2.25 µm: n   922, median log2(sx/sy) +0.92
+     stage z − first plane 2.50 µm: n   390, median log2(sx/sy) +0.68
+     stage z − first plane 2.75 µm: n   269, median log2(sx/sy) +0.46
+     stage z − first plane 3.00 µm: n    65, median log2(sx/sy) +0.60
+  ab, populated range split at 1.88 µm: lower half -0.81, upper half +0.70
+
+== movie 261112_MR_Intercalib2_BGAF647_50ms_30i_nucleus_1_MMStack_Pos0.ome.tif: frames 0-2200 against 30000-32200
+  early: 28911 bright spots; elongated log2(sx/sy) > +0.4: 30.7%, < -0.4: 37.6%; median -0.05
+  late : 4696 bright spots; elongated log2(sx/sy) > +0.4: 3.5%, < -0.4: 59.9%; median -0.56
+  the early frames' excess (the glass molecules, below focus): +27.2% at sx > sy, -22.3% at sy > sx -> elongated +
+
+== verdict
+  beads: spots at the lower stage z elongated -, the movie's glass molecules +: opposite, as the convention says (smallest z = focus below the glass)
+  ab: spots at the lower stage z elongated -, the movie's glass molecules +: opposite, as the convention says (smallest z = focus below the glass)
