@@ -83,6 +83,15 @@ RUNS = {
     "frames 2500": dict(frames=2500),
     "order 4": dict(order=4),
     "order 8": dict(order=8),
+    # a depth typed wrong, where one is typed: what of it the phase takes up, and what is left in z
+    "depth x0": dict(depth=0.0),
+    "depth x0.5": dict(depth=0.5),
+    "depth x1.5": dict(depth=1.5),
+    # a start with spherical aberration: whether a small one learnt from none is the optimum or where it stuck
+    "spherical +100": dict(phase={"11": 100.0}),
+    "spherical -100": dict(phase={"11": -100.0}),
+    "spherical2 +100": dict(phase={"22": 100.0}),
+    "spherical2 -100": dict(phase={"22": -100.0}),
 }
 
 
@@ -133,7 +142,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
 
     import smappy.microscope_db as db
-    from smappy.calibrate import depth, insitu_run
+    from smappy.calibrate import depth, insitu_run, microscope_psf
     from smappy.plugins import Context
     from smappy.plugins.fit import (
         CameraSettings,
@@ -148,7 +157,7 @@ def main():
     results = Path(__file__).resolve().parents[1] / "results" / "insitu_nobeads.jsonl"
     db.pupil_of = lambda summary: None                      # a microscope that keeps no pupil
     gamma_of, own_scope, judge = db.gamma_of, SplineFit._scope, depth.judged
-    both, order_of = {}, insitu_run.block_order
+    both, order_of, theory = {}, insitu_run.block_order, microscope_psf.theory_pupil
 
     def judged(first, second, learn, progress=None):
         both.update(first=first, second=second)
@@ -162,7 +171,7 @@ def main():
         for run in args.runs:
             change = RUNS[run]
             if (change.get("start") == "beads" and data["beads"] is None
-                    or change.get("focus") == "edge" and not data.get("depth_nm")):
+                    or ("depth" in change or change.get("focus") == "edge") and not data.get("depth_nm")):
                 continue
 
             def scope(self, settings, data=data, change=change):
@@ -177,6 +186,11 @@ def main():
                     values[key] = values[key] + a
                 return {**found, "values": values}, em
             SplineFit._scope = scope
+
+            def pupil(summary, wavelength_nm, change=change):
+                found = theory(summary, wavelength_nm)
+                return {**found, "phase_nm": {**found["phase_nm"], **change.get("phase", {})}}
+            microscope_psf.theory_pupil = pupil
             db.gamma_of = ((lambda s, w=None, g=change["gamma"]: (g, None, "typed")) if "gamma" in change
                            else gamma_of)
             frames = change.get("frames", args.frames)
@@ -191,7 +205,7 @@ def main():
                 model=SplineModelSettings(source="insitu", start_from="file" if beads else "microscope",
                                           calibration=str(data["beads"]) if beads else "", learn="phase",
                                           learn_order=change.get("order"), medium="typed", sample_index=index,
-                                          **(dict(focus="typed", focus_nm=data["depth_nm"])
+                                          **(dict(focus="typed", focus_nm=data["depth_nm"] * change.get("depth", 1.0))
                                              if data.get("depth_nm") and "focus" not in change
                                              else dict(focus="edge"))))
             both.clear()
