@@ -113,7 +113,10 @@ def _mask_from(c, frames_of, u: Units, skip, settings: InSituSettings) -> np.nda
     # block of a dense movie (the four-colour NPCs', S-BSST839) was not done in 19 minutes
     reach = h + 3 * settings.overlap_k * sigma
     near = (np.abs(u.x_px - c[0]) <= reach) & (np.abs(u.y_px - c[1]) <= reach)
+    first, last = np.min(frames_of), np.max(frames_of)
     for k in np.flatnonzero(near):
+        if u.frames[k][-1] < first or u.frames[k][0] > last:        # a unit's frames are in order
+            continue
         if k == skip or not np.intersect1d(u.frames[k], frames_of).size:
             continue
         mask &= np.hypot(xx - (u.x_px[k] - c[0]), yy - (u.y_px[k] - c[1])) >= settings.overlap_k * sigma[k]

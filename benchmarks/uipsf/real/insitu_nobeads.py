@@ -184,7 +184,10 @@ def main():
                     values[key] = values[key] * f
                 for key, a in change.get("add", {}).items():
                     values[key] = values[key] + a
-                return {**found, "values": values}, em
+                # the emission is the main arm's where the entry gives one (`microscope_db.emission_of`), the value else
+                arms = [{**c, "wavelength_nm": values["wavelength_nm"]} if c.get("wavelength_nm") is not None else c
+                        for c in found.get("channels") or []]
+                return {**found, "values": values, "channels": arms}, em
             SplineFit._scope = scope
 
             def pupil(summary, wavelength_nm, change=change):
