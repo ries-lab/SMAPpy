@@ -106,7 +106,8 @@ def main():
             s = SplineFitSettings(
                 source=SourceSettings(path=str(D / movie / f"{movie}{suffix}"), stop=args.frames),
                 output=OutputSettings(path=str(out / f"{name}_{learn}_locs.hdf5")))
-            s = replace(s, model=replace(s.model, calibration=str(cal), focus="insitu", learn=learn))
+            s = replace(s, model=replace(s.model, source="insitu", start_from="file", calibration=str(cal),
+                                         focus="edge", learn=depth.learn_key(learn)))
             t = time.time()
             ctx = Context(progress=lambda text: None)
             result = SplineFit().run(ctx, s)

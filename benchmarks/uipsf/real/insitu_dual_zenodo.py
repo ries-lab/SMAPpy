@@ -89,8 +89,10 @@ def main():
         s = DualSplineFitSettings(source=SourceSettings(path=str(MOVIE), stop=args.frames),
                                   camera=CameraSettings(pixelsize_um=0.116, pixelsize_y_um=0.127),
                                   output=OutputSettings(path=str(out / f"nup96_wga_{name}_locs.hdf5")))
-        s = replace(s, model=replace(s.model, calibration=str(cal), sample=replace(s.model.sample, focus=focus),
-                                     learn=learn, learn_registration=registration))
+        s = replace(s, model=replace(s.model, calibration=str(cal), sample=replace(s.model.sample, focus="edge"),
+                                     **(dict(source="insitu", start_from="file") if focus == "insitu" else
+                                        dict(source="file")),
+                                     learn=depth.learn_key(learn), learn_registration=registration))
         plugin = DualSplineFit()        # its run learns, as the GUI's Run after the preflight
         ctx = Context(progress=lambda text: None)
         t = time.time()

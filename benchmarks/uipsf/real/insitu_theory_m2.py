@@ -146,8 +146,10 @@ def main():
             path = out / f"{name}_{start}_{learn}_locs.hdf5"
             s = SplineFitSettings(source=SourceSettings(path=str(D / movie / f"{movie}{suffix}"), stop=args.frames),
                                   output=OutputSettings(path=str(path)))
-            s = replace(s, model=replace(s.model, calibration=str(cal) if start == "beads" else MICROSCOPE,
-                                         focus="edge", learn=learn))
+            where = "file" if start == "beads" else MICROSCOPE
+            s = replace(s, model=replace(s.model, calibration=str(cal) if start == "beads" else "", focus="edge",
+                                         **(dict(source=where) if learn == "nothing" else
+                                            dict(source="insitu", start_from=where, learn=learn))))
             t = time.time()
             ctx = Context(progress=lambda text: None)
             plugin = SplineFit()
