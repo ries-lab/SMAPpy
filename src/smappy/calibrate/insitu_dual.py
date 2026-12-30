@@ -109,11 +109,12 @@ def _mask_from(c, frames_of, u: Units, skip, settings: InSituSettings) -> np.nda
     yy, xx = np.mgrid[-h:h + 1, -h:h + 1]
     mask = np.ones(yy.shape, bool)
     sigma = np.nan_to_num(np.fmax(u.gauss["sigma_x_pix"], u.gauss["sigma_y_pix"]), nan=1.5)
-    for k in range(len(u.reason)):
+    # by place first, all at once, and only the few near it by their frames: asked of every unit one by one, a
+    # block of a dense movie (the four-colour NPCs', S-BSST839) was not done in 19 minutes
+    reach = h + 3 * settings.overlap_k * sigma
+    near = (np.abs(u.x_px - c[0]) <= reach) & (np.abs(u.y_px - c[1]) <= reach)
+    for k in np.flatnonzero(near):
         if k == skip or not np.intersect1d(u.frames[k], frames_of).size:
-            continue
-        if abs(u.x_px[k] - c[0]) > h + 3 * settings.overlap_k * sigma[k] or \
-                abs(u.y_px[k] - c[1]) > h + 3 * settings.overlap_k * sigma[k]:
             continue
         mask &= np.hypot(xx - (u.x_px[k] - c[0]), yy - (u.y_px[k] - c[1])) >= settings.overlap_k * sigma[k]
     return mask
