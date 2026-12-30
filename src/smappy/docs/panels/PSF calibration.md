@@ -886,7 +886,7 @@ under *more* *blur*, *blur σ* and *SAF damping*), and a learnt
 model hands itself on in one form: its kind, its phase in nanometres of
 wavefront, γ or the magnitude's Zernikes, and its blur.  That is what *Add to
 microscope...* keeps, what in situ holds and starts from, and what Spline 3D's
-*focus in situ* holds of the bead model.  A pupil kept before November 2026,
+*PSF model* on *in situ* holds of its start.  A pupil kept before November 2026,
 in the older form, is not used: keep it again from a new bead model.
 
 **The coverslip.**  The focus and all the heights can move together, changing

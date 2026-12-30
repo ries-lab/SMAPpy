@@ -28,6 +28,7 @@ from typing import Optional
 
 import numpy as np
 
+from ..calibrate.psf_source import FILE, FOURPI_SOURCES, SOURCE_LABEL, PSFSource
 from ..channels import FourPiChannelsSettings
 from ..figure_layout import best_grid
 from . import Context, FormState, Notice, Plot, Result, param, register
@@ -38,9 +39,9 @@ MODEL_FILTER = "4Pi models (*.h5)"
 REGISTRATION_FILTER = "Channel registrations (*.json)"
 REGISTRATIONS = (("model", "the model's"), ("beads", "from beads"),
                  ("file", "from a registration file"), ("none", "none"))
-#: *in situ*'s choices: the model as calibrated, or learnt from this movie's molecules starting from it --
+#: *learn*'s choices in situ, from this movie's molecules starting from the model --
 #: `calibrate.fourpi_insitu.LEARN_CHOICES`' two (docs/insitu-fitting-plan.md, phase 2)
-INSITU_CHOICES = (("off", "off"), ("channels", "maps, misalignment, channels"), ("everything", "everything"))
+INSITU_LEARNS = (("channels", "maps, misalignment, channels"), ("everything", "everything"))
 
 
 def maps_learnt_in_situ(calibration) -> bool:
@@ -71,11 +72,26 @@ class FourPiRegistrationSettings:
 
 
 @dataclass
-class FourPiModelSettings:
-    calibration: str = param("", label="4Pi model", kind="open_file",
+class FourPiModelSettings(PSFSource):
+    # as the spline fitters' (`calibrate.psf_source`): no list to choose from on *auto*, and no theory to start from
+    source: str = param(FILE, label=SOURCE_LABEL, choices=FOURPI_SOURCES,
+                        help="file: a 4Pi model; in situ: learnt from this movie before the fit, starting from it")
+    calibration: str = param("", label="calibration", kind="open_file",
                              file_filter=MODEL_FILTER,
                              help="a 4Pi model (.h5): this program's or uiPSF v1's, or a file "
                                    "fitted with one, which keeps it")
+    # learnt before the fit from the movie's own molecules, starting from the model (`FourPiFit.with_focus`,
+    # `calibrate.fourpi_insitu`), and kept only where none of in situ's checks speaks against it
+    learn: str = param("channels", label="learn", choices=INSITU_LEARNS,
+                       help="what the movie's molecules teach, starting from the 4Pi pupil model: the channels' "
+                            "maps, the arms' misalignment and each channel's interference, or everything; kept "
+                            "only if it explains molecules held out better and measures z as the beads do")
+    insitu_frames: int = param(20000, label="frames fitted", unit="frames", min=100, advanced=True,
+                               help="in situ: how many frames from the start are fitted with the model to "
+                                    "choose the molecules from")
+    insitu_molecules: int = param(3000, label="molecules", min=100, advanced=True,
+                                  help="in situ: how many molecules are learnt from, chosen over z and the "
+                                       "movie")
     link_xy: bool = param(True, label="link x, y",
                           help="one position for every channel; off measures each "
                                "channel's own, to check the registration")
@@ -96,21 +112,18 @@ class FourPiModelSettings:
     drift_over_time: bool = param(True, label="over time",
                                   help="follow the drift over the acquisition as a smooth curve; off: one "
                                        "offset per channel for the whole acquisition")
-    # learnt before the fit from the movie's own molecules, starting from the model (`FourPiFit.with_focus`,
-    # `calibrate.fourpi_insitu`), and kept only where none of in situ's checks speaks against it
-    insitu: str = param("off", label="in situ", choices=INSITU_CHOICES,
-                        help="learn the model from this movie's molecules, starting from the 4Pi pupil "
-                             "model above: the channels' maps, the arms' misalignment and each channel's "
-                             "interference, or everything; kept only if it explains molecules held out "
-                             "better and measures z as the beads do")
-    insitu_frames: int = param(20000, label="frames fitted", unit="frames", min=100, advanced=True,
-                               help="in situ: how many frames from the start are fitted with the model to "
-                                    "choose the molecules from")
-    insitu_molecules: int = param(3000, label="molecules", min=100, advanced=True,
-                                  help="in situ: how many molecules are learnt from, chosen over z and the "
-                                       "movie")
     registration: FourPiRegistrationSettings = param(
         default_factory=FourPiRegistrationSettings, label="registration", collapsed=True)
+
+    #: the model is always a file, in situ's start too
+    start = FILE
+
+    def starting(self, path):
+        return {"calibration": str(path)}
+
+    @staticmethod
+    def fitted_with(path):
+        return {"source": FILE, "calibration": str(path)}
 
 
 @dataclass
@@ -530,7 +543,7 @@ class FourPiFit(_FitPlugin):
             except OSError:
                 return (str(path), None)
         m = settings.model
-        return (stamp(settings.source.path), stamp(m.calibration), m.insitu, int(m.insitu_frames),
+        return (stamp(settings.source.path), stamp(m.calibration), m.learn, int(m.insitu_frames),
                 int(m.insitu_molecules), repr(settings.channels), repr(m.registration), repr(settings.camera),
                 repr(settings.detection))
 
@@ -545,26 +558,26 @@ class FourPiFit(_FitPlugin):
         with; or, where in situ's checks speak against it, the model as calibrated, with a warning."""
         from dataclasses import replace
         m = settings.model
-        if m.insitu == "off":
+        if not m.in_situ:
             return settings
         if settings.source.live:
-            raise ValueError("in situ needs the movie before the fit: turn it off for a live fit")
+            raise ValueError("in situ needs the movie before the fit: set PSF model to file for a live fit")
         key = self._insitu_key(settings)
         path = insitu_path(key)
         record = insitu_record(path, key)
         if record is None:
             if not getattr(self, "_may_learn", False):
                 ctx.report("in situ: learnt at Run; this Preview fits with the model as calibrated")
-                return replace(settings, model=replace(m, insitu="off"))
+                return replace(settings, model=replace(m, source=FILE))
             record = learn_insitu(ctx, settings, camera, path, key)
         else:
             ctx.report(f"in situ: the model learnt before for this movie, {path.name}")
         for line in record.get("warnings", []):
             ctx.warn(f"in situ: {line}")
         if record.get("fallback"):
-            return replace(settings, model=replace(m, insitu="off"))
+            return replace(settings, model=replace(m, source=FILE))
         ctx.report(f"in situ: {record['summary']}")
-        return replace(settings, model=replace(m, insitu="off", calibration=str(path),
+        return replace(settings, model=replace(m, **m.fitted_with(path),
                                                registration=replace(m.registration, source="model")))
 
     def preflight(self, ctx: Context, settings):
@@ -575,7 +588,7 @@ class FourPiFit(_FitPlugin):
         from . import PreflightChoice, PreflightQuestion
         asked = super().preflight(ctx, settings)
         m = settings.model
-        if asked is not None or m.insitu == "off" or self.kept_insitu(settings) is not None:
+        if asked is not None or not m.in_situ or self.kept_insitu(settings) is not None:
             return asked
         return PreflightQuestion(
             f"In situ fits the first {int(m.insitu_frames)} frames with the model, then learns from "
@@ -583,13 +596,13 @@ class FourPiFit(_FitPlugin):
             f"kept for these settings, so it is learnt once.",
             run_label="Learn it", choices=(
                 PreflightChoice("Fit with the model as it is",
-                                settings=replace(settings, model=replace(m, insitu="off")),
+                                settings=replace(settings, model=replace(m, source=FILE)),
                                 help="the 4Pi model as calibrated, nothing learnt"),))
 
     def describe(self, ctx: Optional[Context], settings) -> FormState:
         state = super().describe(ctx, settings)
         part, registration = settings.channels, settings.model.registration
-        insitu = settings.model.insitu != "off"
+        insitu = settings.model.in_situ
         state.shown.update({"model.insitu_frames": insitu, "model.insitu_molecules": insitu})
         state.shown.update({"model.registration.beads": registration.source == "beads",
                             "model.registration.path": registration.source == "file",
@@ -746,7 +759,7 @@ def learn_insitu(ctx: Context, settings, camera, path, key) -> dict:
     if settings.source.stop:
         stop = min(stop, int(settings.source.stop))
     first = replace(settings, source=replace(settings.source, start=start, stop=stop),
-                    model=replace(m, insitu="off", channel_drift=False),
+                    model=replace(m, source=FILE, channel_drift=False),
                     output=replace(settings.output, save=True, path=str(fitted)))
     FourPiFit().run(Context(progress=lambda text: ctx.report(f"in situ, fitting with the model: {text}"),
                             stop=ctx.stop), first)
@@ -756,13 +769,13 @@ def learn_insitu(ctx: Context, settings, camera, path, key) -> dict:
             ctx.report(f"in situ: {entry['message']}")
     s = fi.FourPiInSituSettings(bead_model=str(m.calibration), localizations=str(fitted),
                                 fit_frames=int(m.insitu_frames), channels=settings.channels,
-                                molecules=int(m.insitu_molecules), learn=m.insitu)
+                                molecules=int(m.insitu_molecules), learn=m.learn)
     result = fi.run_insitu([settings.source.path], s, camera, save_to=path, progress=tell, cancel=ctx.stop)
     if result.calibration is None:
         raise ValueError("in situ was stopped before it learnt a model")
     warnings = fi.warnings_of(result)
     gain = result.gain_nats
-    summary = (f"learnt {dict(INSITU_CHOICES)[m.insitu]} from {len(result.molecules) - len(result.held)} molecules"
+    summary = (f"learnt {dict(INSITU_LEARNS)[m.learn]} from {len(result.molecules) - len(result.held)} molecules"
                f" ({len(result.held)} held out)"
                + ("" if gain is None else f"; {gain:+.1f} nats per held-out molecule against the model"))
     record = {"key": json.loads(json.dumps(key, default=str)), "fallback": bool(warnings),

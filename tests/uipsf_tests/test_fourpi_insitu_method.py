@@ -117,7 +117,7 @@ def test_spline_4pi_fits_with_what_in_situ_learnt_or_with_the_model_where_its_ch
     (tmp_path / "beads_4pi.h5").write_bytes(b"")
     settings = FourPiFitSettings(source=SourceSettings(path=str(tmp_path / "movie.h5")),
                                  model=FourPiModelSettings(calibration=str(tmp_path / "beads_4pi.h5"),
-                                                           insitu="channels"))
+                                                           source="insitu", learn="channels"))
     settings.model.registration.source = "beads"
     plugin = FourPiFit()
     learnt = []
@@ -137,13 +137,13 @@ def test_spline_4pi_fits_with_what_in_situ_learnt_or_with_the_model_where_its_ch
     ctx.warn = warned.append
     asked = plugin.preflight(ctx, settings)
     assert isinstance(asked, PreflightQuestion) and "20000 frames" in asked.text
-    assert asked.choices[0].settings.model.insitu == "off"
+    assert asked.choices[0].settings.model.source == "file"
     # a Preview learns nothing: the model as calibrated
     preview = plugin.with_focus(ctx, settings, None, None, None)
-    assert not learnt and preview.model.insitu == "off" and preview.model.calibration == settings.model.calibration
+    assert not learnt and preview.model.source == "file" and preview.model.calibration == settings.model.calibration
     plugin._may_learn = True
     used = plugin.with_focus(ctx, settings, None, None, None)
-    assert len(learnt) == 1 and used.model.calibration == str(learnt[0]) and used.model.insitu == "off"
+    assert len(learnt) == 1 and used.model.calibration == str(learnt[0]) and used.model.source == "file"
     assert used.model.registration.source == "model"                  # the maps learnt are the model's
     assert plugin.with_focus(ctx, settings, None, None, None).model.calibration == str(learnt[0])
     assert len(learnt) == 1 and plugin.preflight(ctx, settings) is None      # kept: not learnt again
@@ -193,12 +193,12 @@ def test_spline_4pi_in_situ_learns_a_movie_and_fits_it_with_the_model_learnt(tmp
     settings = FourPiFitSettings(
         source=SourceSettings(path=str(paths[0])),
         camera=CameraSettings(conversion=0.5, offset=100.0, pixelsize_um=0.129),
-        model=FourPiModelSettings(calibration=str(tmp_path / "beads_4pi.h5"), insitu="channels",
+        model=FourPiModelSettings(calibration=str(tmp_path / "beads_4pi.h5"), source="insitu", learn="channels",
                                   insitu_frames=n_frames, insitu_molecules=250),
         output=OutputSettings(path=str(tmp_path / "out_locs.hdf5")))
     result = FourPiFit().run(Context(), settings)
     used = result.settings.model
-    assert used.insitu == "off" and "fourpi_insitu" in used.calibration, result.text
+    assert used.source == "file" and "fourpi_insitu" in used.calibration, result.text
     assert used.registration.source == "model"
     kept = fourpi.load_fourpi_calibration(tmp_path / "out_locs.hdf5")
     assert kept.parameters["method"] == "uiPSF v2 4Pi in-situ model"

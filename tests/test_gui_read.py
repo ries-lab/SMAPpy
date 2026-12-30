@@ -159,7 +159,8 @@ def test_a_plugin_panel_reads_by_run_plugins_names_with_what_differs_from_the_de
     read = a.call("read_gui", {"name": "Localize/Spline 3D"})       # by its path, too
     assert read["kind"] == "plugin" and read["plugin"] == "Localize/Spline 3D"
     assert read["settings"]["model.calibration"] == calibration
-    assert read["defaults_where_different"] == {"model.calibration": "", "fit.roisize": 13}
+    assert read["defaults_where_different"] == {"model.source": "", "model.calibration": "",
+                                                   "fit.roisize": 13}
     narrowed = a.call("read_gui", {"name": "Localize > Spline 3D", "fields": ["fit"]})
     assert set(narrowed["settings"]) == {k for k in read["settings"] if k.startswith("fit.")}
     with pytest.raises(Exception, match="no field 'fit.box'.*fit.roisize"):

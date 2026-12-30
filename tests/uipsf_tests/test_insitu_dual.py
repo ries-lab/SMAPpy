@@ -200,12 +200,13 @@ def test_spline_3d_2c_learns_in_situ_at_run_never_at_preview_and_asks_first(monk
     calibration.write_bytes(b"")
     settings = DualSplineFitSettings(source=SourceSettings(path=str(movie_path)),
                                      model=DualModelSettings(calibration=str(calibration),
-                                                             sample=SampleSettings(focus="edge", learn="phase"),
+                                                             source="insitu", learn="phase",
+                                                             sample=SampleSettings(focus="edge"),
                                                              learn_registration=True))
     plugin = DualSplineFit()
     asked = plugin.preflight(Context(), settings)
     assert isinstance(asked, PreflightQuestion) and "minutes" in asked.text
-    assert asked.choices[0].settings.model.sample.learn == "nothing"
+    assert asked.choices[0].settings.model.source == "file"
     linked = replace(settings, model=replace(settings.model, link_photons=True))
     assert plugin._insitu_key(settings) != plugin._insitu_key(linked)
 
@@ -213,7 +214,7 @@ def test_spline_3d_2c_learns_in_situ_at_run_never_at_preview_and_asks_first(monk
     calls = []
 
     def with_focus(self, ctx, s, source, camera, finder):
-        if s.model.sample.mode == "auto":
+        if s.model.mode == "auto":
             calls.append("auto")
             return replace(s, model=replace(s.model, sample=replace(s.model.sample, focus="typed", focus_nm=600.0)))
         return original(self, ctx, s, source, camera, finder)
@@ -250,17 +251,15 @@ def test_spline_3d_2c_learns_in_situ_at_run_never_at_preview_and_asks_first(monk
 
 
 def test_the_form_offers_learn_registration_only_while_learning(monkeypatch):
-    from smappy.calibrate.depth import SampleSettings
     from smappy.plugins import FormState
     from smappy.plugins.fit import DualModelSettings, DualSplineFit, DualSplineFitSettings
     plugin = DualSplineFit()
-    for learn, shown in (("phase", True), ("nothing", False)):
+    for source, shown in (("insitu", True), ("", False)):
         state = FormState()
-        settings = DualSplineFitSettings(model=DualModelSettings(sample=SampleSettings(learn=learn)))
+        settings = DualSplineFitSettings(model=DualModelSettings(source=source))
         monkeypatch.setattr("smappy.calibrate.depth.sample_state",
                             lambda main, sample, prefix, found: ({"model.sample.focus": True}, {}, {}))
         plugin._sample_form(settings, state)
-        assert ("edge", "coverslip edge") in state.choices["model.sample.focus"]
         assert state.shown["model.learn_registration"] is shown
 
 
@@ -273,7 +272,6 @@ def test_spline_3d_2c_learns_both_pupils_a_start_lacks_in_situ_keeps_them_and_fi
     # z scatters less about the truth than with the start drawn at the focus on auto
     from smappy.calibrate import depth
     from smappy.calibrate import pupil as pupil_module
-    from smappy.calibrate.depth import SampleSettings
     from smappy.calibrate.dual import save_dual_color_calibration
     from smappy.plugins import Context
     from smappy.plugins.fit import (
@@ -315,7 +313,7 @@ def test_spline_3d_2c_learns_both_pupils_a_start_lacks_in_situ_keeps_them_and_fi
                                          # no channel move: the map the molecules are paired by and
                                          # held at is then the calibration's, exactly
                                          model=DualModelSettings(calibration=str(calibration), link_photons=True,
-                                                                 sample=SampleSettings(learn=learn),
+                                                                 source="file" if learn == "nothing" else "insitu",
                                                                  registration=SplineTransformSettings(move="none")),
                                          output=OutputSettings(save=False))
         result = plugin.run(Context(), settings)

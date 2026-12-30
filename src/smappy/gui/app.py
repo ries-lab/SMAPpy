@@ -2586,7 +2586,7 @@ class ControlWindow(QMainWindow):
         if is_fourpi_calibration(path):
             # a 4Pi model: its maps between the channels come with it
             wanted, values, name = ("Localize/Spline 4Pi", {
-                "model.calibration": str(path), "model.registration.source": "model"},
+                "model.source": "file", "model.calibration": str(path), "model.registration.source": "model"},
                 "Spline 4Pi fitter")
         elif is_calibration(path):
             # the elliptical Gaussian's curves: for the fit that measures the
@@ -2598,7 +2598,7 @@ class ControlWindow(QMainWindow):
                 "finish.astigmatic.path": str(path)}, "Gaussian 2D fitter")
         else:
             wanted = "Localize/Spline 3D 2C" if dual else "Localize/Spline 3D"
-            values = {"model.calibration": str(path)}
+            values = {"model.source": "file", "model.start_from": "", "model.calibration": str(path)}
             name = f"{wanted.split('/')[-1]} fitter"
         for index in range(self.tabs.count()):
             tab = self.tab_page(index)

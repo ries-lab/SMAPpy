@@ -539,17 +539,20 @@ def test_spline_3d_in_situ_learns_the_focus_with_the_beads_aberrations_and_keeps
     settings = SplineFitSettings(source=SourceSettings(path=str(path)),
                                  camera=CameraSettings(conversion=2.0, offset=100.0, pixelsize_um=0.127,
                                                        pixelsize_y_um=0.116),
-                                 model=SplineModelSettings(calibration=str(calibration), learn="blur"),
+                                 model=SplineModelSettings(source="insitu", calibration=str(calibration), learn="blur"),
                                  output=OutputSettings(save=False))
     plugin = SplineFit()
+    # a Preview learns nothing: the start drawn at the edge, its heights shown
     preview = plugin.preview(Context(), settings)
     assert "focus" in preview.plots and not preview.data["error"], preview.data["error"]
+    assert depth.found(plugin._focus_key(settings)) is None
+    plugin.run(Context(), settings)
     found = depth.found(plugin._focus_key(settings))
     assert found.method == "in situ" and found.focus_nm == pytest.approx(FOCUS, abs=100)
     depth._FOUND.clear()                                               # a new session: the kept file
     result = plugin.run(Context(), settings)
     used = result.settings.model
-    assert used.focus == "calibrated" and "sample_depth" in used.calibration
+    assert used.source == "file" and used.focus == "calibrated" and "sample_depth" in used.calibration
     assert used.focus_nm == pytest.approx(found.focus_nm, abs=0.1)
     assert np.quantile(np.asarray(result.locs["z_nm"]), 0.05) > -150    # heights above the coverslip
 
@@ -674,8 +677,8 @@ def test_spline_3d_asks_before_learning_more_than_the_focus_and_hands_learn_on(m
     from smappy.plugins.fit import SplineFit, SplineFitSettings, SplineModelSettings
     monkeypatch.setenv("SMAPPY_CONFIG_DIR", str(tmp_path / "config"))
     plugin = SplineFit()
-    focus = SplineFitSettings(model=SplineModelSettings(learn="blur"))
-    more = SplineFitSettings(model=SplineModelSettings(learn="phase"))
+    focus = SplineFitSettings(model=SplineModelSettings(source="insitu", learn="blur"))
+    more = SplineFitSettings(model=SplineModelSettings(source="insitu", learn="phase"))
     monkeypatch.setattr(SplineFit, "unknown_camera", lambda self, settings: None)
     assert plugin.preflight(Context(), focus) is None
     asked = plugin.preflight(Context(), more)

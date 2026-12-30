@@ -34,9 +34,12 @@ from ..locs import Localizations
 from ..metadata import DEFAULT_PIXELSIZE_NM, CameraMetadata
 from ..calibrate.dual import (RegisterSettings, layout_param, main_channel_param,
                               split_position_param)
-from ..calibrate.depth import (FOCUS_HELP, LEARN_CHOICES, LEARN_HELP, LEARN_WORDS, SAMPLE_FOCUS_CHOICES,
-                               SampleSettings, focus_mode, holds_focus, learn_order_field, learn_word, learns_pupil,
-                               settled_focus)
+from ..calibrate.depth import (FOCUS_HELP, LEARN_HELP, LEARN_WORDS, SAMPLE_FOCUS_CHOICES, SampleSettings,
+                               holds_focus, learn_order_field, learn_word, learns_pupil)
+from ..calibrate.microscope_psf import MICROSCOPE
+from ..calibrate.psf_source import (AUTO, DUAL_SOURCES, DUAL_STARTS, FILE, INSITU, INSITU_LEARN, INSITU_LEARNS, SOURCE_HELP,
+                                    SOURCE_LABEL, SOURCES, START_HELP, START_LABEL, STARTS, PSFSource)
+from ..calibrate.psf_source import react as react_source
 from ..calibrate.medium import (cleared, differs, for_drawing, index_field, medium_field, mismatch_text, resolve,
                                settle)
 from ..pipeline import FitSettings, fit_stack, provenance
@@ -341,25 +344,25 @@ class GaussianModelSettings:
 
 
 @dataclass
-class SplineModelSettings:
-    """An experimental PSF from a bead calibration (.h5, or SMAP's ``_3dcal.mat``): adds z."""
+class SplineModelSettings(PSFSource):
+    """An experimental PSF -- from a bead calibration (.h5, or SMAP's ``_3dcal.mat``), the microscope's pupil,
+    or learnt from the movie (`calibrate.psf_source`): adds z."""
+    source: str = param("", label=SOURCE_LABEL, choices=SOURCES, help=SOURCE_HELP)
+    start_from: str = param("", label=START_LABEL, choices=STARTS, help=START_HELP)
     calibration: str = param("", label="calibration", kind="open_file",
                              file_filter="Bead calibrations or fitted files (*.h5 *.hdf5 *_3dcal.mat *.mat)",
-                             help="empty: auto, the calibration listed for this file's microscope "
-                                  "and state (the menu: all found, and the microscope's pupil); a bead "
-                                  "calibration .h5 or a SMAP _3dcal.mat; a fitted .h5, for the "
-                                  "calibration it was fitted with; or 'microscope', its kept pupil.  "
-                                  "A pupil (Zernike) calibration adds focus: the PSF drawn for the "
-                                  "focus in the sample")
+                             help="a bead calibration .h5 or a SMAP _3dcal.mat, or a fitted .h5, for the "
+                                  "calibration it was fitted with; choosing one sets PSF model to file (the "
+                                  "menu: all found for this file)")
+    # how much of the PSF the data's own molecules teach before the fit, the rest held from the start's
+    # pupil model (`calibrate.depth.insitu_focus`); read, and shown, only in situ
+    learn: str = param(INSITU_LEARN, label="learn", choices=INSITU_LEARNS, help=LEARN_HELP)
+    learn_order: Optional[int] = learn_order_field()
     # shown only for a calibration with a pupil model beside it (`SplineFit._focus_form`); one
     # place in the sample, the focus -- from the coverslip's edge or typed -- or the beads' spline as it is;
     # the sample part's fields, names and meanings (`depth.SampleSettings`), kept here so that saved
     # settings stay valid
     focus: str = param("edge", label="focus", choices=FOCUS_CHOICES, help=FOCUS_HELP)
-    # how much of the PSF the data's own molecules teach before the fit, the rest held from the calibration's
-    # pupil model, the start (`calibrate.depth.insitu_focus`); learning refines the focus, never replaces it
-    learn: str = param("nothing", label="learn", choices=LEARN_CHOICES, help=LEARN_HELP)
-    learn_order: Optional[int] = learn_order_field()
     focus_nm: float = param(0.0, label="focus depth", unit="nm", min=0.0,
                             help="how far into the sample the objective was moved from the "
                                  "coverslip; typed here, else found at Preview or Run")
@@ -372,13 +375,6 @@ class SplineModelSettings:
 
     def __post_init__(self):
         settle(self.medium, self.sample_index)      # refuses an unknown choice; the pair is read by `resolve`
-        # the words before 2026-11-27: auto and in situ are the coverslip's edge, *learn* read on in situ only
-        self.focus, self.learn = settled_focus(self.focus, self.learn)
-
-    @property
-    def mode(self) -> str:
-        """How the focus is found: calibrated, typed, auto (the edge) or insitu (`depth.focus_mode`)."""
-        return focus_mode(self.focus, self.learn)
 
     def n_med(self):
         """What `depth` is handed as the sample's index (`medium.for_drawing`)."""
@@ -612,57 +608,118 @@ class _FitPlugin(Plugin):
         self._found_key, self._found_value = key, found
         return found
 
+    def psf_start(self, settings) -> tuple:
+        """``(where, path, entry)`` of the model the fit uses or in situ starts from (`calibrate.psf_source`), *auto*
+        resolved: `FILE` and its path, `AUTO` with the listed calibration's entry, or `MICROSCOPE` without a path.
+        A ValueError says what is missing.  In situ takes only a calibration with a pupil model to learn from,
+        else -- one channel -- the microscope's pupil or its optics in theory.  Asked with every change of the
+        form: nothing is drawn here."""
+        m = settings.model
+        if m.start == MICROSCOPE:
+            return MICROSCOPE, "", None
+        if m.start == FILE:
+            if not m.calibration:
+                raise ValueError("choose a calibration file, or another PSF model")
+            return FILE, m.calibration, None
+        found = self.found_calibrations(settings)
+        for entry, matching in found:
+            if matching and (not m.in_situ or carries_model(entry.path)):
+                return AUTO, entry.path, entry
+        dual = self.calibration_kind == "dual"
+        if m.in_situ and not dual:
+            from ..calibrate.microscope_psf import record
+            try:
+                record(self._scope(settings)[0])
+            except ValueError as error:
+                raise ValueError("in situ has nothing to start from: no pupil calibration is listed for this file's "
+                                 f"microscope and state, and {error}") from None
+            return MICROSCOPE, "", None
+        kind = ("dual-colour pupil (Zernike)" if m.in_situ else "dual-colour") if dual else "bead"
+        others = (f"; {len(found)} other{'s' if len(found) != 1 else ''} listed, for another microscope or state "
+                  f"or without a pupil model (choose one from the menu)" if found else "")
+        instead = (", take the microscope's pupil, or learn it from this movie (PSF model, in situ)"
+                   if not dual and self._microscope_choice(settings) else "")
+        raise ValueError(f"no {kind} calibration listed for this file's microscope and state{others}: make one with "
+                         f"PSF calibration, or choose a file{instead}")
+
     def with_calibration(self, settings, ctx: Optional[Context] = None):
-        """``settings`` with the calibration this run fits with written in: *auto*'s pick for an
-        empty field, the calibration a fitted file was fitted with for one of those.  The settings
+        """``settings`` with the calibration this run fits with -- or in situ starts from -- written in as a file:
+        *auto*'s pick, the microscope's pupil drawn, the calibration a fitted file was fitted with.  The settings
         handed back (and so the history and the file) name the file used, never "auto"."""
         if self.calibration_kind is None or not settings.source.path:
             return settings
         from .. import calibration_list
-        from ..calibrate.microscope_psf import MICROSCOPE
-        chosen = settings.model.calibration
+        m = settings.model
+        if self.calibration_kind == "fourpi" and not m.calibration:
+            return settings                      # a Preview without a model still shows the channels
+        where, chosen, entry = self.psf_start(settings)
         tell = ctx.report if ctx is not None else (lambda text: None)
-        if chosen == MICROSCOPE and self.calibration_kind == "single":
+
+        def using(path):
+            return replace(settings, model=replace(m, **m.starting(path)))
+        if where == MICROSCOPE:
             # the pupil kept with the microscope, drawn into a spline once and kept as a file, so that
             # the history and the fitted file name what was fitted with (`calibrate.microscope_psf`)
             from ..calibrate.microscope_psf import calibration_path, record
             scope, em_on = self._scope(settings)
             rec = record(scope)
             path = calibration_path(scope, em_on)
-            if rec.get("theory"):
+            name = scope.get("name")
+            if not rec.get("theory"):
+                tell(f"calibration: {name}'s pupil, {path.name}")
+            elif m.in_situ:
+                tell(f"in situ starts from {name}'s optics in theory ({'; '.join(rec['theory'])})")
+            else:
                 # a start, not a calibration: said where it cannot be missed, with what it was made of
                 (ctx.warn if ctx is not None else tell)(
-                    f"calibration: {scope.get('name')}'s optics in theory, no beads ({'; '.join(rec['theory'])}): "
-                    f"z may be off by tens of nanometres; learn the phase from the movie (model, learn), or "
+                    f"calibration: {name}'s optics in theory, no beads ({'; '.join(rec['theory'])}): "
+                    f"z may be off by tens of nanometres; learn it from the movie (PSF model, in situ), or "
                     f"calibrate with beads")
-            else:
-                tell(f"calibration: {scope.get('name')}'s pupil, {path.name}")
-            return replace(settings, model=replace(settings.model, calibration=str(path)))
-        if chosen:
-            if embedded.carried_format(chosen) is not None:
-                # a fitted file that carries its calibration is one (`io.embedded`): read as it is
-                tell(f"calibration: the one {Path(chosen).name} was fitted with, kept in it")
-                return settings
-            recorded = calibration_list.recorded_calibration(chosen)
-            if recorded is None:
-                return settings
-            if not Path(recorded).is_file():
-                raise ValueError(f"{Path(chosen).name} was fitted with {recorded}, which is not "
-                                 f"there any more")
-            tell(f"calibration: {Path(recorded).name}, as {Path(chosen).name} was fitted with")
-            return replace(settings, model=replace(settings.model, calibration=recorded))
-        found = self.found_calibrations(settings)
-        if not found or not found[0][1]:
-            kind = "dual-colour" if self.calibration_kind == "dual" else "bead"
-            others = (f"; {len(found)} other{'s' if len(found) != 1 else ''} listed, for "
-                      f"another microscope or state (choose one from the menu)" if found else "")
-            pupil = (" or the microscope's pupil" if self.calibration_kind == "single"
-                     and self._microscope_choice(settings) else "")
-            raise ValueError(f"no {kind} calibration listed for this file's microscope and state"
-                             f"{others}: make one with PSF calibration, or choose a file{pupil}")
-        entry = found[0][0]
-        tell(f"calibration on auto: {entry.label()}")
-        return replace(settings, model=replace(settings.model, calibration=entry.path))
+            return using(path)
+        if where == AUTO:
+            tell(f"calibration on auto: {entry.label()}")
+            return using(chosen)
+        if embedded.carried_format(chosen) is not None:
+            # a fitted file that carries its calibration is one (`io.embedded`): read as it is
+            tell(f"calibration: the one {Path(chosen).name} was fitted with, kept in it")
+            return settings
+        recorded = calibration_list.recorded_calibration(chosen)
+        if recorded is None:
+            return settings
+        if not Path(recorded).is_file():
+            raise ValueError(f"{Path(chosen).name} was fitted with {recorded}, which is not "
+                             f"there any more")
+        tell(f"calibration: {Path(recorded).name}, as {Path(chosen).name} was fitted with")
+        return using(recorded)
+
+    def _can_start(self, settings) -> bool:
+        """Whether in situ has a start; without one the run says what is missing, and there is no cost to ask about."""
+        try:
+            return not settings.source.path or bool(self.psf_start(settings))
+        except ValueError:
+            return False
+
+    def _source_question(self, settings) -> Optional[PreflightQuestion]:
+        """*PSF model* on auto with nothing listed, on a microscope in situ can start from: learning offered,
+        never done unasked.  None where the run can start, or can only say what is missing."""
+        m = settings.model
+        if self.calibration_kind != "single" or m.in_situ or not settings.source.path or settings.source.live:
+            return None
+        try:
+            self.psf_start(settings)
+            return None
+        except ValueError:
+            pass
+        mine = self._microscope_choice(settings) if m.start == AUTO else None
+        if not mine:
+            return None
+        return PreflightQuestion(
+            "No bead calibration is listed for this file's microscope and state.  The PSF can be learnt in situ, "
+            f"from this movie's molecules, starting from {mine[1]}: minutes, longer on a CPU, and once for a movie "
+            "and its settings.\n\nOr cancel and choose another PSF model.",
+            run_label="", choices=(
+                PreflightChoice("Learn in situ", settings=replace(settings, model=replace(m, source=INSITU)),
+                                help="PSF model set to in situ, then the fit"),))
 
     def with_focus(self, ctx: Context, settings, source, camera, finder):
         """``settings`` with a focus in the sample on *auto* or *in situ* found and written in; as
@@ -675,19 +732,52 @@ class _FitPlugin(Plugin):
         return {}
 
     def _calibration_form(self, settings, state) -> None:
-        """What the form shows for *auto*: the pick as the field's hint, every one found in its menu."""
-        if self.calibration_kind is None or not settings.source.path:
+        """*PSF model* and what it governs, alike for the spline fitters: *start from*, *learn* and what learning
+        asks only in situ; the calibration's row always, saying in grey what *auto* or the microscope stands for,
+        every one found in its menu, and typed only where a file is read."""
+        if self.calibration_kind is None:
             return
-        found = self.found_calibrations(settings)
+        m = settings.model
+        state.shown.update({"model.start_from": m.in_situ, "model.learn": m.in_situ})
+        if self.calibration_kind == "fourpi":
+            return
+        state.shown["model.learn_order"] = m.in_situ and learns_pupil(m.learn)
+        state.active["model.calibration"] = m.start != MICROSCOPE
+        focus = "model.sample.focus" if self.calibration_kind == "dual" else "model.focus"
+        # in situ finds the focus, or holds the typed one: the beads' is not its to choose
+        state.choices[focus] = [c for c in SAMPLE_FOCUS_CHOICES if not (m.in_situ and c[0] == "calibrated")]
+        if not settings.source.path:
+            return
         state.choices["model.calibration"] = [
             (e.path, e.label() if ok else f"{e.label()} -- not this microscope or state")
-            for e, ok in found]
-        if self.calibration_kind == "single":
+            for e, ok in self.found_calibrations(settings)]
+        try:
+            where, _, entry = self.psf_start(settings)
+        except ValueError as error:
+            state.hints["model.calibration"] = ("auto: none listed for this microscope and state"
+                                                if m.start == AUTO else "")
+            if m.in_situ and state.notice is None:
+                state.notice = Notice(str(error))
+            elif state.notice is None and self._source_question(settings) is not None:
+                state.notice = Notice("No bead calibration is listed for this file's microscope and state: choose a "
+                                      "file, or set PSF model to in situ to learn it from this movie.", kind="info")
+            return
+        if where == MICROSCOPE:
             mine = self._microscope_choice(settings)
             if mine:
-                state.choices["model.calibration"].append(mine)
-        state.hints["model.calibration"] = (f"auto: {found[0][0].label()}" if found and found[0][1]
-                                            else "auto: none listed for this microscope and state")
+                hint = mine[1]
+            else:
+                from ..calibrate.microscope_psf import record
+                try:
+                    record(self._scope(settings)[0])
+                    hint = "microscope"
+                except Exception as error:
+                    hint = "not drawable"
+                    if state.notice is None:
+                        state.notice = Notice(f"The microscope's PSF cannot be drawn: {error}")
+            state.hints["model.calibration"] = hint if m.start == MICROSCOPE else f"auto: {hint}"
+        elif where == AUTO:
+            state.hints["model.calibration"] = f"auto: {entry.label()}"
 
     def _scope(self, settings) -> tuple:
         """(the file's microscope summary, its EM state): what the microscope's pupil is drawn for."""
@@ -695,13 +785,17 @@ class _FitPlugin(Plugin):
         if resolved is None:
             raise ValueError("no file to find the microscope of")
         camera = resolved.camera_metadata()
-        return camera.microscope, camera.em_on
+        scope, sizes = camera.microscope, camera.pixelsize_um_xy
+        if scope and sizes is not None and (scope.get("values") or {}).get("pixel_nm") is None:
+            # the entry gives no pixel for this state: the fit's own, the file's or typed
+            scope = {**scope, "values": {**(scope.get("values") or {}), "pixel_nm": [1000.0 * v for v in sizes]}}
+        return scope, camera.em_on
 
     def _microscope_choice(self, settings):
-        """``(MICROSCOPE, label)`` for the calibration's menu where the file's microscope keeps a pupil for
+        """``(MICROSCOPE, label)`` for what *microscope* stands for where the file's microscope keeps a pupil for
         its state and colour -- or, keeping none, gives its optics, drawn in theory
         (`microscope_psf.theory_pupil`) -- else None.  Asked with every change of the form: no drawing here."""
-        from ..calibrate.microscope_psf import MICROSCOPE, record
+        from ..calibrate.microscope_psf import record
         from ..microscope_db import database, emission_of, pupil_of
         try:
             scope, _ = self._scope(settings)
@@ -713,8 +807,7 @@ class _FitPlugin(Plugin):
                 rec = record(scope)
             except Exception:
                 return None
-            return (MICROSCOPE, f"{scope.get('name')}'s optics in theory ({rec['key'] or 'no pupil kept'}), "
-                                f"a start for learning")
+            return (MICROSCOPE, f"{scope.get('name')}'s optics in theory ({rec['key'] or 'no pupil kept'})")
         entry = database().get(str(scope.get("name")))
         key = entry.pupil_key(scope.get("states") or {}, emission_of(scope)) if entry else ""
         return (MICROSCOPE, f"{scope.get('name')}'s pupil, {key} (from {pupil.get('source') or 'beads'}, "
@@ -1210,7 +1303,7 @@ class _FitPlugin(Plugin):
         the editor that adds it, or Cancel (the default) to type them in."""
         text = self.unknown_camera(settings)
         if text is None:
-            return None
+            return self._source_question(settings)
         return PreflightQuestion(text, run_label="", choices=(
             PreflightChoice("Open camera editor", settings=settings,
                             window="camera editor",
@@ -1252,6 +1345,13 @@ class _FitPlugin(Plugin):
             if hasattr(part, "sample_index") and hasattr(part, "medium"):
                 return cleared(changed, part.medium, part.sample_index, prefix + "medium",
                                prefix + "sample_index") or None
+        if self.calibration_kind in ("single", "dual") and changed.startswith("model."):
+            m = settings.model
+            sets = {f"model.{k}": v for k, v in react_source(changed[len("model."):], m).items()}
+            if changed == "model.source" and m.in_situ and m._focus() == "calibrated":
+                sets["model.sample.focus" if self.calibration_kind == "dual" else "model.focus"] = "edge"
+            if sets:
+                return sets
         if changed.endswith("cutoff_mode"):
             # the number is on the other mode's scale: its default instead
             prefix = changed[:-len("cutoff_mode")]
@@ -1290,20 +1390,21 @@ class _FitPlugin(Plugin):
             if kind is not None:
                 from ..simulate.source import recipe_calibration
                 drawn = recipe_calibration(settings.source.path)
-                if drawn is not None and drawn[0] == kind and model.calibration in (
+                if drawn is not None and drawn[0] == kind and model.start != MICROSCOPE and model.calibration in (
                         "", getattr(self, "_default_calibration", None)):
-                    updates["model.calibration"] = drawn[1]
+                    updates.update({f"model.{k}": v for k, v in model.starting(drawn[1]).items()})
                     updates.update(self.calibration_extras)
                     self._default_calibration = drawn[1]
-                    if kind == "dual":
+                    if kind == "dual" and not model.in_situ:
                         # a split camera is drawn with the beads' splines as they are (`simulate.camera`)
                         updates["model.sample.focus"] = "calibrated"
                     if kind == "single":
                         # the focus the frames were drawn for, typed, else the beads' spline as it is
                         from ..simulate.source import recipe_sample
                         sample = recipe_sample(settings.source.path)
-                        updates.update({"model.focus": "calibrated"} if sample is None else
-                                       {"model.focus": "typed", "model.learn": "nothing",
+                        updates.update({"model.focus": "edge" if model.in_situ else "calibrated"}
+                                       if sample is None else
+                                       {"model.focus": "typed",
                                         "model.focus_nm": sample.focus_nm,
                                         "model.medium": sample.medium,
                                         "model.sample_index": sample.sample_index})
@@ -2168,26 +2269,34 @@ class _LinkedChannels:
 
 
 @dataclass
-class DualModelSettings(_LinkedChannels):
-    """A dual-colour calibration, and which parameters the channels share."""
+class DualModelSettings(PSFSource, _LinkedChannels):
+    """A dual-colour calibration, or one learnt from the movie starting from it (`calibrate.psf_source`), and
+    which parameters the channels share."""
     FIFTH_LINK = "link_z"
+    # no *microscope*: it would take a pupil per channel and the map between them
+    source: str = param("", label=SOURCE_LABEL, choices=DUAL_SOURCES,
+                        help="auto: the dual-colour calibration listed for this file's microscope and state; "
+                             "file: a calibration, or a fitted file; in situ: learnt from this movie before "
+                             "the fit")
+    start_from: str = param("", label=START_LABEL, choices=DUAL_STARTS,
+                            help="what in situ starts from: a dual-colour pupil (Zernike) calibration, the one "
+                                 "listed for this microscope (auto) or a file")
     calibration: str = param("", label="calibration", kind="open_file",
                              file_filter="Dual-colour calibrations or fitted files (*.h5 *.hdf5)",
-                             help="empty: auto, the dual-colour calibration listed for this file's "
-                                  "microscope and state (the menu: all found); one from PSF "
-                                  "calibration in Dual colour mode; or a fitted .h5, for the one it "
-                                  "was fitted with")
+                             help="one from PSF calibration in Dual colour mode, or a fitted .h5, for the "
+                                  "one it was fitted with; choosing one sets PSF model to file (the menu: all "
+                                  "found for this file)")
+    # both channels at once; read, and shown, only in situ
+    learn: str = param(INSITU_LEARN, label="learn", choices=INSITU_LEARNS, help=LEARN_HELP)
+    learn_order: Optional[int] = learn_order_field()
     # a pupil (Zernike) calibration only (`DualSplineFit._sample_form`): both PSFs drawn for the focus in the
     # sample (`calibrate.depth.dual_depth_calibration`), on the coverslip's edge found from the main channel's
-    # spots before the fit; with *learn*, the part's own, learnt from the movie's molecules in both channels
-    # (`DualSplineFit.with_focus`)
+    # spots before the fit; in situ, learnt from the movie's molecules in both channels
+    # (`DualSplineFit.with_focus`).  Its own *learn* is never shown here: *learn* above is
     sample: SampleSettings = param(default_factory=SampleSettings,
                                    label="in the sample",
                                    help="a pupil calibration's two PSFs drawn for a focus in the sample: z "
                                         "is then the height above the coverslip")
-    # *learn* before 2026-11-27, now the sample part's (`sample.learn`): read once and folded in there
-    learn: str = param("", label="learn", hidden=True,
-                       help="before 2026-11-27: what in situ learnt; now in the sample part")
     learn_registration: bool = param(False, label="learn registration",
                                      help="in situ: the map between the channels learnt from the molecules "
                                           "too, and fitted with; off: the calibration's (or the file's)")
@@ -2204,14 +2313,8 @@ class DualModelSettings(_LinkedChannels):
     registration: SplineTransformSettings = param(default_factory=SplineTransformSettings,
                                                   label="channel registration", collapsed=True)
 
-    def __post_init__(self):
-        if self.learn:
-            # a map from before 2026-11-27: *learn* was read on in situ only, which the sample part translated
-            # into a *learn* of its own (the focus and the blur) -- the level is this field's
-            from ..calibrate.depth import learn_key
-            if self.sample.learn != "nothing":
-                self.sample.learn = learn_key(self.learn)
-            self.learn = ""
+    def _focus(self) -> str:
+        return self.sample.focus
 
     def load(self):
         from ..calibrate.dual import load_dual_color_calibration
@@ -2220,7 +2323,7 @@ class DualModelSettings(_LinkedChannels):
         calibration = load_dual_color_calibration(self.calibration)
         # *auto* is resolved to typed before a fit (`DualSplineFit.with_focus`); what reads the calibration
         # before that -- its geometry, a registration measured -- reads the beads' splines
-        if self.sample.mode != "typed":
+        if self.mode != "typed":
             return calibration
         from ..calibrate import depth
         if not depth.has_model(calibration.main):
@@ -2268,8 +2371,49 @@ class GaussianFit(_FitPlugin):
         return super().react(changed, settings)
 
 
+class _LearnsAtRun:
+    """In situ learns at Run alone: a Preview, asked for with every frame looked at, takes what a Run kept, and
+    else fits without learning."""
+
+    _may_learn = False
+
+    def run(self, ctx: Context, settings) -> Result:
+        self._may_learn = True
+        try:
+            return super().run(ctx, settings)
+        finally:
+            self._may_learn = False
+
+
+_CARRIES: Dict[Any, Any] = {}       # (path, its date) -> the calibration there, or None without a pupil model
+
+
+def carries_model(path):
+    """The calibration at ``path`` (a dual one's main channel) if it has a pupil model to draw at depth or learn
+    from (`calibrate.depth.has_model`), else None.  Kept per file: the form asks with every change."""
+    from ..calibrate.depth import has_model
+    try:
+        key = (str(path), Path(path).stat().st_mtime)
+    except (OSError, TypeError):
+        return None
+    if key not in _CARRIES:
+        from ..calibrate.dual import load_dual_color_calibration
+        from ..io.calibration import load_spline_calibration
+        found = None
+        for load in (load_spline_calibration, lambda p: load_dual_color_calibration(p).main):
+            try:
+                found = load(path)
+                break
+            except Exception:
+                continue
+        if len(_CARRIES) >= 8:
+            _CARRIES.pop(next(iter(_CARRIES)))
+        _CARRIES[key] = found if found is not None and has_model(found) else None
+    return _CARRIES[key]
+
+
 @register("Localize/Spline 3D")
-class SplineFit(_FitPlugin):
+class SplineFit(_LearnsAtRun, _FitPlugin):
     description = ("Detect and fit with an experimental spline PSF from a bead "
                    "calibration: adds z.")
     Settings = SplineFitSettings
@@ -2303,41 +2447,26 @@ class SplineFit(_FitPlugin):
         return bool(getattr(finish, "field_correction", False))
 
     def field_dependent(self, settings) -> bool:
-        from ..calibrate.microscope_psf import MICROSCOPE
         from ..field_correction import has_field
-        if settings.model.calibration == MICROSCOPE:
-            return False
         try:
-            path = self.with_calibration(settings).model.calibration
+            path = self.psf_start(settings)[1]
         except Exception:
+            return False
+        if not path:
             return False
         return has_field(path)
 
     def drawable(self, settings):
-        """The calibration as it stands (*auto* resolved) if it has a pupil model to draw at depth -- a
-        model file beside it, or the microscope's pupil it records (`calibrate.depth.has_model`) -- else
-        None: what *focus* draws from.  Kept per calibration, since the form asks with every change; the
-        microscope's pupil is not drawn for the form's sake (`_microscope_choice` says it has one)."""
-        from ..calibrate.depth import has_model
-        from ..calibrate.microscope_psf import MICROSCOPE
-        if settings.model.calibration == MICROSCOPE:
-            return MICROSCOPE if self._microscope_choice(settings) else None
+        """The calibration as it stands (*auto* resolved) if it has a pupil model to draw at depth (`carries_model`),
+        else None: what *focus* draws from.  The microscope's pupil is not drawn for the form's sake: the word
+        `MICROSCOPE` where there is one (`_microscope_choice`)."""
         try:
-            path = self.with_calibration(settings).model.calibration
+            where, path, _ = self.psf_start(settings)
         except Exception:
             return None
-        if not path or not Path(path).is_file():
-            return None
-        key = (str(path), Path(path).stat().st_mtime)
-        if getattr(self, "_drawable_key", None) != key:
-            from ..io.calibration import load_spline_calibration
-            try:
-                cal = load_spline_calibration(path)
-                found = cal if has_model(cal) else None
-            except Exception:
-                found = None
-            self._drawable_key, self._drawable_value = key, found
-        return self._drawable_value
+        if where == MICROSCOPE:
+            return MICROSCOPE if self._microscope_choice(settings) else None
+        return carries_model(path)
 
     def describe(self, ctx: Optional[Context], settings) -> FormState:
         state = super().describe(ctx, settings)
@@ -2358,14 +2487,13 @@ class SplineFit(_FitPlugin):
     def _theory_notice(self, settings, state) -> None:
         """A line under the form while the calibration is the microscope's optics in theory and nothing is
         learnt: a start fitted as if it were the microscope's PSF."""
-        from ..calibrate.microscope_psf import MICROSCOPE
         m = settings.model
-        if state.notice is not None or m.calibration != MICROSCOPE or m.mode == "insitu":
+        if state.notice is not None or m.start != MICROSCOPE or m.in_situ:
             return
         choice = self._microscope_choice(settings)
         if choice and "in theory" in choice[1]:
             state.notice = Notice("The microscope keeps no pupil: its optics are drawn in theory, without its "
-                                  "aberrations.  Learn at least the phase (learn) for z to be right, or "
+                                  "aberrations.  Set PSF model to in situ to learn them from the movie, or "
                                   "calibrate with beads.", kind="info")
 
     def preflight(self, ctx: Context, settings):
@@ -2374,7 +2502,7 @@ class SplineFit(_FitPlugin):
         alone as the other answer."""
         asked = super().preflight(ctx, settings)
         m = settings.model
-        if asked is not None or m.mode != "insitu" or m.learn == "blur":
+        if asked is not None or m.mode != "insitu" or m.learn == "blur" or not self._can_start(settings):
             return asked
         from ..calibrate import depth
         key = self._focus_key(settings)
@@ -2397,21 +2525,19 @@ class SplineFit(_FitPlugin):
         m = settings.model
         drawable = self.drawable(settings)
         has = drawable is not None
-        shown = has or m.focus == "typed" or m.mode == "insitu"
-        drawn = shown and m.focus != "calibrated"
+        shown = has or m.focus == "typed" or m.in_situ
+        drawn = shown and (m.in_situ or m.focus != "calibrated")
         state.shown["model.focus"] = shown
-        state.shown["model.learn"] = drawn
-        state.shown["model.learn_order"] = drawn and learns_pupil(m.learn)
         state.shown["model.focus_nm"] = drawn
         state.shown["model.medium"] = drawn
         state.shown["model.sample_index"] = drawn
         state.active["model.focus_nm"] = m.focus == "typed"
-        if m.focus == "edge":
+        if m.focus != "typed":
             found = depth.found(self._focus_key(settings))
             hint = depth.focus_hint(m.mode, found)
             state.hints["model.focus_nm"] = (f"{hint}, found before" if found is not None
                                              else hint.replace("found from the movie", "found at Preview or Run"))
-        if shown and has and m.focus != "calibrated":
+        if drawn and has:
             try:
                 immersion = None
                 if isinstance(drawable, str):           # the microscope's pupil, not drawn yet
@@ -2438,9 +2564,9 @@ class SplineFit(_FitPlugin):
         """What a focus found depends on: the movie and its range, the calibration, the sample's index,
         and -- for *auto*, which fits the movie's spots -- the detection, the fit box and the camera.  A
         Preview finds it once for these, and the Run after it uses it."""
-        from ..calibrate.microscope_psf import MICROSCOPE, path_for, record
+        from ..calibrate.microscope_psf import path_for, record
         try:
-            if settings.model.calibration == MICROSCOPE:
+            if self.psf_start(settings)[0] == MICROSCOPE:
                 # the file it will be drawn into, without drawing it: the form asks with every change
                 scope, em_on = self._scope(settings)
                 settings = replace(settings, model=replace(settings.model,
@@ -2470,12 +2596,20 @@ class SplineFit(_FitPlugin):
                     repr(getattr(settings, "region", None)), repr(settings.camera)]
         return tuple(key)
 
+    @staticmethod
+    def _unlearnt(settings):
+        """``settings`` fitted with in situ's start as it is, at the focus learning would start from."""
+        m = settings.model
+        return replace(settings, model=replace(m, **m.unlearnt(),
+                                               focus=m.focus if holds_focus(m.focus) else "edge"))
+
     def with_focus(self, ctx: Context, settings, source, camera, finder):
         """The focus on the coverslip's edge, or anything learnt, found before the fit and written in, so
         that the history and the file name what was fitted with, as the calibration on auto is named: the
         edge as the position, typed (`calibrate.depth.auto_focus`); in situ as the spline it learnt, kept
         in the configuration directory (`calibrate.depth.keep`), as the beads' focus.  Kept for the session
-        (`calibrate.depth.remember`), so a Preview finds it once and the Run after it does not again.
+        (`calibrate.depth.remember`), so a Preview finds it once and the Run after it does not again; a Preview
+        never learns (`_LearnsAtRun`).
         A calibration without a pupil model has nothing to draw: the edge fits it as calibrated."""
         from ..calibrate import depth
         m = settings.model
@@ -2487,8 +2621,8 @@ class SplineFit(_FitPlugin):
         if not depth.has_model(cal):
             if mode == "auto":
                 return replace(settings, model=replace(m, focus="calibrated"))
-            raise ValueError("in situ needs a calibration made with the pupil (Zernike) method: its "
-                             "aberrations are held")
+            raise ValueError("in situ starts from a pupil model, and this calibration carries none: start from one "
+                             "made with the pupil (Zernike) method, or from the microscope")
         try:
             import torch  # noqa: F401 -- only asked whether it is there
         except ImportError:
@@ -2504,11 +2638,22 @@ class SplineFit(_FitPlugin):
                 ctx.warn(LIVE_AUTO_FOCUS)
                 return replace(settings, model=replace(m, focus="calibrated"))
             raise ValueError(LIVE_INSITU)
+        if mode == "insitu" and not self._may_learn:
+            key = self._focus_key(settings)
+            if depth.found(key) is None and depth.kept(key) is None:
+                ctx.report("in situ: learnt at Run; this Preview fits with what it starts from")
+                return self.with_focus(ctx, self._unlearnt(settings), source, camera, finder)
         found = self.found_focus(ctx, settings, source, camera, finder, cal)
         if mode == "auto":
             return replace(settings, model=replace(m, focus="typed", focus_nm=round(found.focus_nm, 1)))
+        from ..calibrate.microscope_psf import is_theory
+        if (found.fallback or m.learn == "blur") and is_theory(cal):
+            # allowed, but what is left has seen neither beads nor, for its aberrations, this movie
+            ctx.warn("in situ: this fit's PSF is the microscope's optics in theory, uncalibrated -- only the focus and "
+                     "the blur were learnt, not the aberrations: z may be off by tens of nanometres or more.  "
+                     "Calibrate with beads for a z to rely on")
         path = depth.kept_path(self._focus_key(settings))
-        return replace(settings, model=replace(m, focus="calibrated", calibration=str(path),
+        return replace(settings, model=replace(m, **m.fitted_with(path), focus="calibrated",
                                                focus_nm=round(found.focus_nm, 1)))
 
     def focus_plots(self, settings, camera) -> dict:
@@ -2516,6 +2661,8 @@ class SplineFit(_FitPlugin):
         if settings.model.mode not in ("auto", "insitu"):
             return {}
         found = depth.found(self._focus_key(settings))
+        if found is None and settings.model.in_situ:             # a Preview before the Run that learns
+            found = depth.found(self._focus_key(self._unlearnt(settings)))
         return {} if found is None or found.heights is None else {"focus": focus_plot(found, settings)}
 
     def found_focus(self, ctx: Context, settings, source, camera, finder, cal):
@@ -2546,8 +2693,8 @@ class SplineFit(_FitPlugin):
             start = m.focus_nm if hold else None
             if not hold:
                 try:
-                    start = self.found_focus(ctx, replace(settings, model=replace(m, focus="edge", learn="nothing")),
-                                             source, camera, finder, cal).focus_nm
+                    start = self.found_focus(ctx, self._unlearnt(settings), source, camera, finder,
+                                             cal).focus_nm
                 except ValueError:
                     pass
             found = depth.insitu_focus(cal, [settings.source.path], camera, m.n_med(), start,
@@ -3358,7 +3505,7 @@ class _TwoChannelFit(_FitPlugin):
 
 
 @register("Localize/Spline 3D 2C")
-class DualSplineFit(_TwoChannelFit):
+class DualSplineFit(_LearnsAtRun, _TwoChannelFit):
     """The 3D two-channel workflow: one emitter, both halves of a split frame.
 
     Candidates are found in each channel and paired, each gets an ROI in both
@@ -3404,7 +3551,7 @@ class DualSplineFit(_TwoChannelFit):
             self._sample_form(settings, state)
         except Exception:
             pass
-        live = live_focus_notice(settings.source.live, settings.model.sample.mode)
+        live = live_focus_notice(settings.source.live, settings.model.mode)
         if live is not None and state.shown.get("model.sample", False):
             state.notice = live
         return state
@@ -3422,14 +3569,6 @@ class DualSplineFit(_TwoChannelFit):
         return ("2C", stamp(src.path), stamp(m.calibration), m.sample.n_med(), src.start, src.stop,
                 repr(settings.detection), settings.fit.roisize, repr(getattr(settings, "region", None)),
                 repr(settings.camera), repr(getattr(settings, "channels", None)))
-
-    def run(self, ctx: Context, settings) -> Result:
-        # a Run learns in situ; a Preview takes what a Run kept, and else fits with the focus on auto
-        self._may_learn = True
-        try:
-            return super().run(ctx, settings)
-        finally:
-            self._may_learn = False
 
     def _insitu_key(self, settings) -> tuple:
         """What a model learnt in situ from both channels depends on: the movie, the calibration it starts from
@@ -3451,12 +3590,11 @@ class DualSplineFit(_TwoChannelFit):
                 # *learn* in the words before 2026-11-27, so that what was kept stays found
                 stamp(registration_file(m.registration)) if m.registration.map != "movie"
                 else ("movie", self._map_key(settings)),
-                m.sample.n_med(), learn_word(m.sample.learn),
+                m.sample.n_med(), learn_word(m.learn),
                 bool(m.learn_registration), bool(m.link_photons), repr(settings.camera),
                 repr(getattr(settings, "channels", None))) + (
             (("typed", m.sample.focus_nm),) if holds_focus(m.sample.focus) else ()) + (
-            (("order", int(m.sample.learn_order)),)
-            if m.sample.learn_order is not None and learns_pupil(m.sample.learn) else ())
+            (("order", int(m.learn_order)),) if m.learn_order is not None and learns_pupil(m.learn) else ())
 
     def kept_insitu(self, settings):
         """What this session or an earlier Run learnt in situ for these settings (`calibrate.depth.kept`), or None."""
@@ -3470,17 +3608,25 @@ class DualSplineFit(_TwoChannelFit):
         auto as the other answer."""
         asked = super().preflight(ctx, settings)
         m = settings.model
-        if asked is not None or m.sample.mode != "insitu" or self.kept_insitu(settings) is not None:
+        if asked is not None or m.mode != "insitu" or not self._can_start(settings) \
+                or self.kept_insitu(settings) is not None:
             return asked
-        what = f"the {LEARN_WORDS[m.sample.learn]}"
+        what = f"the {LEARN_WORDS[m.learn]}"
         return PreflightQuestion(
             f"In situ learns {what} of both channels from the movie's molecules before the fit: minutes, longer "
             f"on a CPU.  It is kept for these settings, so it is learnt once.",
             run_label="Learn it", choices=(
                 PreflightChoice("Fit without learning",
-                                settings=replace(settings, model=replace(m, sample=replace(m.sample, learn="nothing"))),
+                                settings=self._unlearnt(settings),
                                 help="the calibration's PSFs drawn at the focus -- the lowest localizations' "
                                      "edge, or typed: seconds"),))
+
+    @staticmethod
+    def _unlearnt(settings):
+        """``settings`` fitted with in situ's start as it is, at the focus learning would start from."""
+        m = settings.model
+        focus = m.sample.focus if holds_focus(m.sample.focus) else "edge"
+        return replace(settings, model=replace(m, **m.unlearnt(), sample=replace(m.sample, focus=focus)))
 
     def _insitu(self, ctx: Context, settings, source, camera, finder):
         """*in situ* resolved before the fit, as Spline 3D's: the two-channel model learnt from this movie
@@ -3504,10 +3650,9 @@ class DualSplineFit(_TwoChannelFit):
         found = self.kept_insitu(settings)
         if found is not None:
             ctx.report(f"in situ: {found.focus_nm:.0f} nm above the coverslip, as learnt before")
-        elif not getattr(self, "_may_learn", False):
+        elif not self._may_learn:
             ctx.report("in situ: learnt at Run; this Preview fits without learning")
-            plain = replace(settings, model=replace(m, sample=replace(m.sample, learn="nothing")))
-            return self.with_focus(ctx, plain, source, camera, finder)
+            return self.with_focus(ctx, self._unlearnt(settings), source, camera, finder)
         else:
             # in situ starts where the edge puts it: seconds, where its own estimate takes minutes; a typed
             # focus is held where it was typed
@@ -3515,21 +3660,21 @@ class DualSplineFit(_TwoChannelFit):
             start = m.sample.focus_nm if hold else None
             if not hold:
                 try:
-                    plain = replace(settings, model=replace(m, sample=replace(m.sample, learn="nothing")))
-                    start = self.with_focus(ctx, plain, source, camera, finder).model.sample.focus_nm
+                    start = self.with_focus(ctx, self._unlearnt(settings), source, camera,
+                                            finder).model.sample.focus_nm
                 except ValueError:
                     pass
             found = depth.insitu_dual(dual, [settings.source.path], camera, m.sample.n_med(), start,
-                                      learn=m.sample.learn, registration=m.learn_registration,
+                                      learn=m.learn, registration=m.learn_registration,
                                       share_per_molecule=not m.link_photons, progress=ctx.report, cancel=ctx.stop,
-                                      hold_focus=hold, order=m.sample.learn_order)
+                                      hold_focus=hold, order=m.learn_order)
             if start is not None and not hold:
                 found.edge_nm = start
             if depth.keep(key, found) is None:
                 raise ValueError("the model learnt in situ could not be kept for the fit: see the configuration "
                                  "directory's sample_depth folder")
-            learnt = ("" if m.sample.learn == "blur" or found.fallback
-                      else f", the {LEARN_WORDS[m.sample.learn]} learnt")
+            learnt = ("" if m.learn == "blur" or found.fallback
+                      else f", the {LEARN_WORDS[m.learn]} learnt")
             ctx.report(f"in situ: {found.focus_nm:.0f} nm above the coverslip, blur {found.blur_nm:.0f} nm"
                        f"{learnt}, from {found.n} molecules in both channels")
         for note in found.notes:
@@ -3541,7 +3686,7 @@ class DualSplineFit(_TwoChannelFit):
         if m.learn_registration and not found.fallback:
             # the map was learnt from the molecules: the kept calibration's, never the file it started from
             registration = replace(registration, map="calibration")
-        return replace(settings, model=replace(m, calibration=str(depth.kept_path(key)), registration=registration,
+        return replace(settings, model=replace(m, **m.fitted_with(depth.kept_path(key)), registration=registration,
                                                sample=replace(m.sample, focus="calibrated",
                                                               focus_nm=round(found.focus_nm, 1))))
 
@@ -3553,9 +3698,9 @@ class DualSplineFit(_TwoChannelFit):
         without a model, or no torch, fits as calibrated, said."""
         from ..calibrate import depth
         m = settings.model
-        if m.sample.mode == "insitu":
+        if m.mode == "insitu":
             return self._insitu(ctx, settings, source, camera, finder)
-        if m.sample.mode != "auto":
+        if m.mode != "auto":
             return settings
         as_calibrated = replace(settings, model=replace(m, sample=replace(m.sample, focus="calibrated")))
         # the calibration as this run read it (`registration`, read once), the beads' splines on *auto*
@@ -3596,45 +3741,38 @@ class DualSplineFit(_TwoChannelFit):
 
     def focus_plots(self, settings, camera) -> dict:
         from ..calibrate import depth
-        mode = settings.model.sample.mode
+        mode = settings.model.mode
         if mode not in ("auto", "insitu"):
             return {}
-        found = depth.found(self._focus_key(settings) if mode == "auto" else self._insitu_key(settings))
+        found = depth.found(self._insitu_key(settings)) if mode == "insitu" else None
+        if found is None:                       # the edge's: in situ's too, in a Preview before the Run that learns
+            found = depth.found(self._focus_key(self._unlearnt(settings) if mode == "insitu" else settings))
         return {} if found is None or found.heights is None else {"focus": focus_plot(found, settings)}
 
     def _sample_form(self, settings, state) -> None:
         """*in the sample* only for a dual calibration that carries its pupil (Zernike) model
         (`calibrate.depth.sample_state`): the coverslip's edge, typed or the beads' focus, and what is learnt."""
-        from ..calibrate.depth import sample_state
+        from ..calibrate.depth import found, sample_state
+        m = settings.model
         try:
-            path = self.with_calibration(settings).model.calibration
+            main = carries_model(self.with_calibration(settings).model.calibration)
         except Exception:
-            path = settings.model.calibration
-        main = None
-        if path and Path(path).is_file():
-            key = (str(path), Path(path).stat().st_mtime)
-            if getattr(self, "_sample_key", None) != key:
-                from ..calibrate.dual import load_dual_color_calibration
-                try:
-                    main = load_dual_color_calibration(path).main
-                except Exception:
-                    main = None
-                self._sample_key, self._sample_main = key, main
-            main = self._sample_main
-        from ..calibrate.depth import found
-        mode = settings.model.sample.mode
+            main = None
+        mode = m.mode
         known = (found(self._focus_key(settings)) if mode == "auto" else
                  found(self._insitu_key(settings)) if mode == "insitu" else None)
-        shown, active, hints = sample_state(main, settings.model.sample, prefix="model.sample.", found=known)
+        # the part as learning reads it: *learn* is the model's, above
+        part = m.sample if not m.in_situ else replace(m.sample, learn=m.learn, focus=m.sample.focus
+                                                      if holds_focus(m.sample.focus) else "edge")
+        shown, active, hints = sample_state(main, part, prefix="model.sample.", found=known)
+        shown["model.sample.learn"] = shown["model.sample.learn_order"] = False
         shown["model.sample"] = shown.pop("model.sample.focus")
         if known is not None and "model.sample.focus_nm" in hints:
             hints["model.sample.focus_nm"] += ", found before"
         state.shown.update(shown)
         state.active.update(active)
         state.hints.update(hints)
-        state.choices["model.sample.focus"] = list(SAMPLE_FOCUS_CHOICES)
-        insitu = bool(shown.get("model.sample")) and mode == "insitu"
-        state.shown["model.learn_registration"] = insitu
+        state.shown["model.learn_registration"] = m.in_situ
         sample = settings.model.sample
         if state.notice is None and shown.get("model.sample.medium"):
             from ..calibrate.depth import index_notice
@@ -3646,7 +3784,7 @@ class DualSplineFit(_TwoChannelFit):
         # the focus too: the PSFs read are drawn for it (`DualModelSettings.load`), and *auto* is resolved to a
         # typed focus after the registration was first read, which must not be kept for the fit
         sample = settings.model.sample
-        drawn = f"|{sample.focus_nm}|{sample.n_med()}" if sample.mode == "typed" else ""
+        drawn = f"|{sample.focus_nm}|{sample.n_med()}" if settings.model.mode == "typed" else ""
         # a map from the movie: what it was measured from, so that a move measured over it is its own
         movie = ""
         if from_movie(settings):
@@ -3692,7 +3830,7 @@ class DualSplineFit(_TwoChannelFit):
             version = Path(path).stat().st_mtime_ns
         except (OSError, TypeError, ValueError):
             version = None
-        drawn = (sample.focus_nm, sample.n_med()) if sample.mode == "typed" else None
+        drawn = (sample.focus_nm, sample.n_med()) if settings.model.mode == "typed" else None
         return repr((key, str(path), version, drawn))
 
     def _measure_registration(self, ctx: Context, settings):

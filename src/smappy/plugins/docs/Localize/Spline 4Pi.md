@@ -1,6 +1,6 @@
 ---
 version: "6"
-covers: [smappy.plugins.fit_4pi.FourPiFit, smappy.plugins.fit_4pi.layout_of, smappy.plugins.fit_4pi.learn_insitu, smappy.calibrate.fourpi_insitu.run_insitu, smappy.calibrate.fourpi_insitu.warnings_of, smappy.calibrate.fourpi_insitu.next_blinks, smappy.multichannel.MultiChannelEngine, smappy.multichannel.detection_image, smappy.channels.detection_lookup, smappy.channels.onto_reference, smappy.multichannel.channel_candidates, smappy.multichannel.build_link, smappy.multichannel.cut_channel_rois, smappy.channels.ChannelLayout, smappy.channels.from_corners, smappy.channels.maps_from_uipsf_v1, smappy.psf.Global4PiPSF, smappy.fourpi.FourPiCalibration, smappy.fourpi.from_volumes, smappy.fourpi.normalise, smappy.fourpi.load_uipsf_v1, smappy.fourpi.render_frames, smappy.fourpi.spots, smappy.io.quadrants.open_quadrant_frames, smappy.io.dcimg.DcimgFile, smappy.channels.register_channels, smappy.channels.bead_positions, smappy.channels.bead_projections, smappy.multichannel.measure_channel_drift, smappy.multichannel.ChannelDrift, smappy.plugins.fit_4pi.FourPiFit.channel_drift, smappy.multichannel.cached_drift, smappy.group.combine, smappy.channels.ChannelSource, smappy.channels.ChannelLayout.on_camera, smappy.channels.describe_map, smappy.channels.save_registration, smappy.channels.load_registration, smappy.plugins.fit_4pi.registration_from_beads, smappy.plugins.fit_4pi.microscope_layout, smappy.plugins.fit_4pi.model_geometry, smappy.microscope_db.Microscope.channel_layout, smappy.io.dcimg.DcimgSource.watch, smappy.plugins.fit_4pi.FourPiFit.watch_blocks, smappy.plugins.fit_4pi.brightest_molecule, smappy.plugins.fit_4pi.draw_molecule, smappy.fourpi.molecule_model, smappy.fourpi.roi_photons]
+covers: [smappy.plugins.fit_4pi.FourPiFit, smappy.calibrate.psf_source.PSFSource, smappy.plugins.fit_4pi.layout_of, smappy.plugins.fit_4pi.learn_insitu, smappy.calibrate.fourpi_insitu.run_insitu, smappy.calibrate.fourpi_insitu.warnings_of, smappy.calibrate.fourpi_insitu.next_blinks, smappy.multichannel.MultiChannelEngine, smappy.multichannel.detection_image, smappy.channels.detection_lookup, smappy.channels.onto_reference, smappy.multichannel.channel_candidates, smappy.multichannel.build_link, smappy.multichannel.cut_channel_rois, smappy.channels.ChannelLayout, smappy.channels.from_corners, smappy.channels.maps_from_uipsf_v1, smappy.psf.Global4PiPSF, smappy.fourpi.FourPiCalibration, smappy.fourpi.from_volumes, smappy.fourpi.normalise, smappy.fourpi.load_uipsf_v1, smappy.fourpi.render_frames, smappy.fourpi.spots, smappy.io.quadrants.open_quadrant_frames, smappy.io.dcimg.DcimgFile, smappy.channels.register_channels, smappy.channels.bead_positions, smappy.channels.bead_projections, smappy.multichannel.measure_channel_drift, smappy.multichannel.ChannelDrift, smappy.plugins.fit_4pi.FourPiFit.channel_drift, smappy.multichannel.cached_drift, smappy.group.combine, smappy.channels.ChannelSource, smappy.channels.ChannelLayout.on_camera, smappy.channels.describe_map, smappy.channels.save_registration, smappy.channels.load_registration, smappy.plugins.fit_4pi.registration_from_beads, smappy.plugins.fit_4pi.microscope_layout, smappy.plugins.fit_4pi.model_geometry, smappy.microscope_db.Microscope.channel_layout, smappy.io.dcimg.DcimgSource.watch, smappy.plugins.fit_4pi.FourPiFit.watch_blocks, smappy.plugins.fit_4pi.brightest_molecule, smappy.plugins.fit_4pi.draw_molecule, smappy.fourpi.molecule_model, smappy.fourpi.roi_photons]
 ---
 
 ## What it does
@@ -161,10 +161,10 @@ fourpi.pi_axis(axes[2], "x")
 **4. Optionally, the model learnt from the movie first.**  A bead model is
 measured on beads, on another day, in another medium: the channels' maps
 move, the two arms drift out of line, and each channel's interference
-(how much of its light interferes, and at which phase) changes.  With *in
-situ* on, the Run first fits the first *frames fitted* frames with the bead
+(how much of its light interferes, and at which phase) changes.  With *PSF
+model* on *in situ*, the Run first fits the first *frames fitted* frames with the bead
 model, chooses *molecules* of those localizations spread over z and the
-movie, and learns from them what *in situ* names: by default the maps, the
+movie, and learns from them what *learn* names: by default the maps, the
 misalignment and each channel's interference, the pupils held; on
 *everything* the pupils and the blur too.  This is the
 [PSF calibration](plugin:Panels/PSF calibration)'s *4Pi in situ* method, run
@@ -310,12 +310,37 @@ in-situ models with opposite signs; each is read with its own.
 
 ## Parameters
 
+### model.source
+*file* for data imaged as the beads were, on the same day.  *in situ* for a
+measurement on another day, or when the uncertain fringes are many: the model is
+learnt from this movie first, starting from the one in *calibration*.  It costs a
+fit of *frames fitted* frames and minutes of learning, before which the first Run
+asks; it needs torch (`pip install smappy-smlm[uipsf]`) and a 4Pi pupil model
+saved by this program's PSF calibration: a bead average or uiPSF v1's model have
+no pupil to start from.  A live fit cannot use it.  The other spline fitters'
+*auto* and *microscope* are not offered: a 4Pi model is not listed by microscope,
+nor drawn from the optics in theory.
+
 ### model.calibration
 A 4Pi model made from beads of the same microscope, with the dye's filter.
 uiPSF v1's bead model (`psfmodel_zernike_4pi.h5`) and in-situ model
 (`psfmodel_iter*_insitu_zernike_4pi.h5`) both work.  So does a file fitted
 with Spline 4Pi: every fit keeps its model -- knots, maps and layout -- inside
 the localization file.
+
+### model.learn
+Shown in situ.  *maps, misalignment, channels* (the default): on the 2017
+tubulin it explained held-out molecules better than learning everything, which
+let the pupils take up the neighbours' light.  *everything* rarely.
+
+### model.insitu_frames
+Enough frames for a few thousand bright, isolated molecules over the whole z
+range: 20000 for typical densities.  More frames choose better spread
+molecules; the learning itself takes *molecules*, whatever the frames.
+
+### model.insitu_molecules
+3000 by default; fewer than a thousand leave the channels' interference
+loose.  A fifth of them is held out to judge the model learnt.
 
 ### channels.layout
 *auto* takes the file's own layout where it has one: MATLAB quadrant files
@@ -339,26 +364,6 @@ takes the model's: a model made in the
 [PSF calibration](plugin:Panels/PSF calibration) keeps the rectangles its
 bead scans were cut by, the movie's chip, so its movie is read with nothing
 typed -- as long as they fit the frames.
-
-### model.insitu
-Off for data imaged as the beads were, on the same day.  *maps, misalignment,
-channels* (the default when on) for a measurement on another day, or when
-the uncertain fringes are many: on the 2017 tubulin it explained held-out
-molecules better than learning everything, which let the pupils take up the
-neighbours' light.  *everything* rarely.  It costs a fit of *frames fitted*
-frames and minutes of learning, before the first Run asks; it needs torch
-(`pip install smappy-smlm[uipsf]`) and a 4Pi pupil model saved by this
-program's PSF calibration: a bead average or uiPSF v1's model have no pupil
-to start from.  A live fit cannot use it.
-
-### model.insitu_frames
-Enough frames for a few thousand bright, isolated molecules over the whole z
-range: 20000 for typical densities.  More frames choose better spread
-molecules; the learning itself takes *molecules*, whatever the frames.
-
-### model.insitu_molecules
-3000 by default; fewer than a thousand leave the channels' interference
-loose.  A fifth of them is held out to judge the model learnt.
 
 ### model.registration.source
 Use the model's: the PSF of each channel was learned centred where its map

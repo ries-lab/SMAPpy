@@ -276,6 +276,26 @@ After the order fix (all kept results cleared; the bead and nominal rows as befo
   kept γ (here M2's far-red pupil's, 0.20, used at 590 nm too) is the start to use.
 * Aug learns no phase from any start, beads included: the depth guard refuses every one.
 
+## *PSF model*: one selector in the fitters (2026-12-30)
+
+*calibration* stood for four things -- empty for *auto*, a path, a fitted file, the word `microscope` -- and in situ
+was a level of *learn*, which the form hid when no calibration was found, though that is when it is wanted.  Now the
+source is chosen first (`calibrate/psf_source.py`), alike in Spline 3D, Spline 3D 2C and Spline 4Pi, only the choices
+differing: *auto*, *file*, *microscope* (one channel), *in situ*.
+
+* **Learning exists only in situ** (Jonas): *learn* has no *nothing*; refining a bead calibration is *in situ*,
+  *start from* *file*.  *start from* on auto: a listed calibration with a pupil model, else the microscope's pupil,
+  else its optics in theory.
+* **Missing optics stop, a bad result warns.**  Without the NA, the pixel or the emission there is no start, and the
+  form and the run say which is missing.  A theory start whose learnt aberrations are refused fits all the same, with
+  a warning that its PSF is uncalibrated.
+* **Nothing is learnt unasked**: *auto* with nothing listed offers in situ at Run; a batch stops.  A Preview never
+  learns, in Spline 3D too.
+* Settings saved before are not converted (Jonas): a path is still read as a file, *learn* and `microscope` have to
+  be set again.
+* Not done: keeping an in situ pupil with the microscope from the fitter (Jonas: not for now); the same selector in
+  the DECODE training, which keeps `SampleSettings`' *learn*.
+
 ## Open
 
 * The depth guard's threshold: the edge's uncertainty from the molecules' count, or a fixed

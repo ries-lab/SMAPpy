@@ -1,6 +1,6 @@
 ---
 version: "12"
-covers: [smappy.psf.SplinePSF, smappy.pipeline.one_per_molecule, smappy.io.calibration.load_spline_calibration, smappy.io.calibration.SplineCalibration, smappy.io.calibration.evaluate_spline, smappy.io.calibration.warn_on_em_mismatch, smappy.io.calibration.matched_to_em, smappy.fit_rois.cut_rois, smappy.calibrate.core.build_calibration, smappy.calibration_list.find, smappy.calibration_list.matches, smappy.calibration_list.recorded_calibration, smappy.io.embedded.image, smappy.calibrate.depth.depth_spline, smappy.calibrate.depth.auto_focus, smappy.calibrate.depth.insitu_focus, smappy.calibrate.insitu_run.heldout_deviance, smappy.calibrate.insitu_run.held_pupil, smappy.field_splines.bilinear, smappy.calibrate.microscope_psf.calibration_path, smappy.calibrate.microscope_psf.record, smappy.calibrate.depth.model_of, smappy.calibrate.depth.in_beads_orientation]
+covers: [smappy.psf.SplinePSF, smappy.pipeline.one_per_molecule, smappy.io.calibration.load_spline_calibration, smappy.io.calibration.SplineCalibration, smappy.io.calibration.evaluate_spline, smappy.io.calibration.warn_on_em_mismatch, smappy.io.calibration.matched_to_em, smappy.fit_rois.cut_rois, smappy.calibrate.core.build_calibration, smappy.calibrate.psf_source.PSFSource, smappy.plugins.fit.SplineFit.psf_start, smappy.calibration_list.find, smappy.calibration_list.matches, smappy.calibration_list.recorded_calibration, smappy.io.embedded.image, smappy.calibrate.depth.depth_spline, smappy.calibrate.depth.auto_focus, smappy.calibrate.depth.insitu_focus, smappy.calibrate.insitu_run.heldout_deviance, smappy.calibrate.insitu_run.held_pupil, smappy.field_splines.bilinear, smappy.calibrate.microscope_psf.calibration_path, smappy.calibrate.microscope_psf.record, smappy.calibrate.depth.model_of, smappy.calibrate.depth.in_beads_orientation]
 ---
 
 ## What it does
@@ -34,16 +34,17 @@ What it needs:
   fluorescent beads on a coverslip, turned into a model with
   the [PSF calibration window](plugin:Panels/PSF calibration) (the *PSF
   calibration* section of the Localize tab opens it; saving the calibration
-  puts it into this plugin's *calibration* field).  A SMAP `_3dcal.mat` works as well, and
+  puts it into this plugin's *calibration* field).  Without one, the model
+  can be the microscope's own or be learnt from the movie: *PSF model*, below.  A SMAP `_3dcal.mat` works as well, and
   can be kept as an `.h5` by loading and saving it:
   `save_spline_calibration("beads.h5", load_spline_calibration("beads_3dcal.mat"))`,
   both from `smappy.io.calibration` (SMAP's averaged bead stack is not
   carried over; the spline is, turned round if it was mirrored).  Take
   the beads with the same objective, lens, filters, camera and camera
   settings as the data; a calibration from another day is fine as long as
-  none of these changed.  Left empty, *calibration* is *auto*: the
+  none of these changed.  With *PSF model* on *auto*, the
   calibration made for this microscope in the state the data were taken in
-  is found and used (*Parameters*).
+  is found and used.
 * **The camera**, exactly as for the Gaussian fitter: the conversion to
   photons must be right, or every photon count and every precision is off.
 * **Sparse enough data**: an emitter with a neighbour inside its
@@ -200,8 +201,7 @@ the beads' aberrations, with molecules at every height above the coverslip
 and the objective's focus moved *focus depth* into the sample.  z is then the
 **height above the coverslip**, not the objective's movement.
 
-*focus* says how the position is known, and *learn* how much of the PSF the
-molecules of this movie teach before the fit:
+*focus* says how the position is known:
 
 * *coverslip edge* (the default) finds the focus from the lowest
   localizations.  In most samples some molecules are on the coverslip, so the
@@ -211,21 +211,34 @@ molecules of this movie teach before the fit:
   not touch the coverslip.
 * *beads' focus* fits with the beads' spline as it is, not drawn in the sample.
 
-*learn* (shown with the first two) runs the
-[PSF calibration](plugin:Panels/PSF calibration)'s in situ method on this
-movie, starting from the calibration's pupil model.  On *nothing* the model is
-drawn as it is.  On *focus and blur* every aberration is held from the beads,
-and the focus and the blur are learnt.  On *phase* the sample's own aberrations
-are learnt too -- a refractive-index mismatch, a coverslip of another
-thickness, the beads' day against today's -- and on *phase and apodisation*
-the pupil's brightness profile as well.  Learning refines the focus, never
-replaces how it is known: from the coverslip's edge, it starts at the edge and
-is learnt; typed, it is held where it was typed and the rest is learnt around
-it.  It takes minutes, and is for when the depth or the PSF has to be right.
+**Where the model comes from: *PSF model*.**  Four choices:
 
-The focus is found once for a file and its settings: *Preview* finds it and
+* *auto* (the default) takes the calibration listed for the file's microscope
+  and state.
+* *file* takes the calibration you choose.
+* *microscope* takes the objective's pupil from the microscope manager, with no
+  beads of the data's own day.
+* *in situ* learns the model from this movie's own molecules before the fit.
+  It takes minutes, and is for when there is no calibration, or when the depth
+  or the PSF has to be right.
+
+**In situ** runs the [PSF calibration](plugin:Panels/PSF calibration)'s in situ
+method on this movie, without opening that window.  It needs a model to start
+from, and *start from* names it: a file, the microscope, or *auto*, which takes
+the pupil calibration listed for this microscope, else the microscope's pupil,
+else its optics in theory.  *learn* says how much the molecules teach.  On
+*focus and blur* every aberration of the start is held.  On *phase* (the
+default) the aberrations are learnt too -- a refractive-index mismatch, a
+coverslip of another thickness, the beads' day against today's -- and on *phase
+and apodisation* the pupil's brightness profile as well.  From the coverslip's
+edge, the focus starts at the edge and is learnt; typed, it is held where it was
+typed and the rest is learnt around it.
+
+The edge is found once for a file and its settings: *Preview* finds it and
 draws the heights it came from, with the coverslip at 0 and the plane in focus
-marked, and the Run after it uses what Preview found; *focus depth* shows in
+marked, and the Run after it uses what Preview found.  A Preview never learns in
+situ: it uses what a Run learnt before, and else fits with what in situ starts
+from; *focus depth* shows in
 grey what was found -- the edge, and what learning made of it ("edge 692 nm,
 learnt 705 nm").  A learnt result is also kept on disk, so it is not learnt
 again in the next session.  A bead-average calibration has no model: there the
@@ -234,17 +247,17 @@ setting is not shown, and the edge fits as calibrated.
 **Without a bead calibration: the microscope's pupil.**  *PSF calibration*'s
 *Add to microscope...* keeps the objective's pupil with the microscope, for
 each state of its 3D lens and each colour; smappy comes with one for M2 and
-for M5.  *calibration*'s menu offers it where the file's microscope keeps one
-for the file's state and camera.  The pupil is drawn into a spline with the
+for M5.  *PSF model* on *microscope* takes the one for the file's state and
+camera, and the *calibration* field names it in grey.  The pupil is drawn into a spline with the
 file's emission and pixel, once, and kept as a file in smappy's settings
 folder, which the fit and its history name.  It has a model, so *focus* draws
 it in the sample as it draws a pupil calibration.  It is the PSF of beads of
 another day: the blur, a re-aligned 3D lens and the coverslip of the data are
 not in it, so a bead calibration of the data's own day is better where there
-is one.  *calibration* on *auto* never takes it.
+is one.  *PSF model* on *auto* never takes it; in situ starts from it.
 
-**Without beads or a kept pupil: the theory of the optics.**  A microscope
-that keeps no pupil is offered in the same menu, as its *optics in theory*,
+**Without beads or a kept pupil: the theory of the optics.**  For a microscope
+that keeps no pupil, *microscope* stands for its *optics in theory*,
 where its entry gives the objective's NA (`microscope_psf.theory_pupil`).  The
 pupil is then the minimal model with no aberration but the 3D lens's
 astigmatism -- the entry's for the state of its 3D lens, else that of any
@@ -253,9 +266,13 @@ in another colour, else the newest pupil calibration listed for it -- γ the ent
 another state of the 3D lens, else 0.36, and a 20 nm blur.  It is a start, not
 a calibration: the real objective's aberrations are not in it, and z can be off
 by tens of nanometres.  The form says so while nothing is learnt, and a Run
-warns with what the theory was made of.  With *learn* on *phase* the movie's
-own molecules teach the aberrations, starting from it -- the in situ
-calibration without beads.
+warns with what the theory was made of.  With *PSF model* on *in situ* the
+movie's own molecules teach the aberrations, starting from it -- the in situ
+calibration without beads.  Where the NA, the pixel or the emission is not
+known, there is nothing to start from, and the form and the run say which is
+missing.  Where the aberrations learnt are refused by the checks (*In detail*),
+the fit goes on with the theory at the focus learnt, and warns that its PSF is
+uncalibrated.
 
 **After the fit.**  Once the last frame is fitted, the steps of the folded
 section [*after the fit*](plugin:Analysis/After fit/After the fit) run over
@@ -404,7 +421,7 @@ above it, and the position comes out short by their distance: on simulated
 heights starting 250 nm above the coverslip, by about 200 nm.  The run says so
 in its log.  So little depends on the depth there that it rarely matters.
 
-*learn* runs the in situ calibration (`insitu_run.run_insitu`).  On *focus
+*PSF model* on *in situ* runs the in situ calibration (`insitu_run.run_insitu`).  On *focus
 and blur*, *hold* is set to every aberration.  The bead model's whole pupil, phase and magnitude,
 is held -- a *minimal* model's γ, a Zernike model's magnitude modes -- and a
 phase mode up to its order that it lacks is held at 0.  The beads' SAF
@@ -415,7 +432,7 @@ there is no twin test.  It starts at the position the edge gives, from 1000
 molecules, in at most 2 rounds; with *focus* *typed* the focus is held there
 (*focus fit* typed) and only the blur and the molecules are learnt.  The spline is the learnt model drawn as
 above, at the learnt focus.  It is kept in the configuration directory's
-`sample_depth` folder (not beside the data, where *calibration* on *auto*
+`sample_depth` folder (not beside the data, where *PSF model* on *auto*
 would take it for a bead calibration), and the run fits with it at the
 *beads' focus*, so the history names the file.
 
@@ -478,11 +495,26 @@ calibration brings its own coefficients):
 
 ## Parameters
 
+### model.source
+*auto* where a calibration of this microscope is listed: every one the PSF
+calibration window saves is.  With none listed, the form says so, and Run offers
+to learn the model in situ instead; it never does so unasked, and a batch stops.
+*in situ* where there is no calibration, or where the sample is not what the
+beads saw.  *microscope* for a quick look without beads.  Choosing a file in
+*calibration* sets this to *file*, and clearing it sets it back to *auto*.
+
+### model.start_from
+Shown in situ.  Nearer to the truth is better: beads of the same week with the
+same 3D lens before the microscope's pupil, and that before its optics in
+theory.  A bead average or a SMAP calibration holds no pupil, so in situ cannot
+start from one; *auto* passes over them.
+
 ### model.calibration
 Made once per microscope configuration, with the objective, filters and
 camera settings of the data.
 
-Empty, it is *auto*, and the field says in grey which calibration that is.
+With *PSF model* on *auto* the field is empty and says in grey which calibration
+that is.
 Every calibration *PSF calibration* saves is kept in a list, as a link to
 its file, with the microscope its beads were taken on: the entry and its
 setup version, the state of each device the PSF depends on (the 3D lens,
@@ -509,9 +541,9 @@ lens, the filter, and on a microscope with deformable mirrors (the Vienna
 applied, so two settings count as the same only while every mode agrees
 within the device's *tolerance* in the microscope's entry.
 
-The menu's last line, *M2's pupil, 3DA: on · far red*, is the microscope's
-pupil (above, "Without a bead calibration"): the field then reads
-`microscope`, and the run writes the drawn file's path in its place.
+With *PSF model* on *microscope* the field is greyed and names the pupil (above,
+"Without a bead calibration"): *M2's pupil, 3DA: on · far red*.  The run writes
+the drawn file's path into it.
 
 ### channels.split
 *two channels* is for a split camera: the frame is cut into its two channels
@@ -558,18 +590,18 @@ an older fit.  Drawing needs torch (`pip install smappy-smlm[uipsf]`): without
 it, the edge fits as calibrated and warns, and the others stop and say so.  A
 live fit has no frames before it starts to find the edge in or learn from: on
 the *coverslip edge* it fits as calibrated and warns -- the form says so as
-soon as *live* is ticked -- and learning stops.  Type the focus for z above
-the coverslip.  Settings saved before November 2026 with
-*auto* read as the edge with nothing learnt, and *in situ* as the edge with
-*learn* as it was.
+soon as *live* is ticked -- and in situ stops.  Type the focus for z above
+the coverslip.  In situ there is no *beads' focus* to choose: it is learnt.
 
 ### model.learn
-*nothing* for most data.  *focus and blur* when the depth matters more than a
-few minutes, or the beads were imaged in the same medium and on the same kind
-of coverslip as the sample.  *phase* when they were not
--- beads in water, cells in a mounting medium; an old calibration -- or when
-fits deep in the sample show z compressed or skewed; it needs a few hundred
+Shown in situ.  *phase* for most: above all when the beads were not imaged as
+the sample is -- beads in water, cells in a mounting medium; an old calibration
+-- or when fits deep in the sample show z compressed or skewed, and always when
+starting from the optics in theory, which hold no aberrations of the real
+objective.  It needs a few hundred
 molecules held out to judge, so a few thousand blinks in the movie.
+*focus and blur* when only the depth matters, and the beads were imaged in the
+same medium and on the same kind of coverslip as the sample.
 *phase and apodisation* rarely: the brightness profile is the objective's, and
 learnt from molecules it trades with the focus, which is then held at the edge
 or where it was typed.

@@ -1,6 +1,6 @@
 ---
 version: "19"
-covers: [smappy.psf.GlobalSplinePSF, smappy.psf.signal_integral, smappy.psf.light_at_focus, smappy.calibrate.dual.ChannelTransform.layout, smappy.calibrate.dual.DualColorCalibration.layer_splines, smappy.calibrate.dual.mirrored_spline, smappy.multichannel.paired_candidates, smappy.pipeline.one_per_molecule, smappy.multichannel.build_link, smappy.multichannel.MultiChannelEngine, smappy.dualfit.paired_to_localizations, smappy.calibrate.dual.build_dual_calibration, smappy.calibrate.dual.fit_dual_transform, smappy.calibrate.core.positive_pair_models, smappy.calibrate.dual.load_dual_color_calibration, smappy.calibrate.dual.with_registration, smappy.plugins.fit.DualSplineFit, smappy.calibration_list.find, smappy.plugins.fit.finish_localizations, smappy.plugins.fit.region_copies, smappy.plugins.fit.region_problem, smappy.calibrate.depth.dual_depth_calibration, smappy.plugins.fit.DualSplineFit.with_focus, smappy.calibrate.depth.insitu_dual, smappy.calibrate.depth.judged, smappy.calibrate.insitu_dual.dual_movie_rois, smappy.calibrate.insitu_dual.dual_units, smappy.calibrate.insitu_dual.run_insitu_dual, smappy.plugins.fit.DualSplineFit.preflight, smappy.plugins.fit._ChannelSplines]
+covers: [smappy.psf.GlobalSplinePSF, smappy.psf.signal_integral, smappy.psf.light_at_focus, smappy.calibrate.dual.ChannelTransform.layout, smappy.calibrate.dual.DualColorCalibration.layer_splines, smappy.calibrate.dual.mirrored_spline, smappy.multichannel.paired_candidates, smappy.pipeline.one_per_molecule, smappy.multichannel.build_link, smappy.multichannel.MultiChannelEngine, smappy.dualfit.paired_to_localizations, smappy.calibrate.dual.build_dual_calibration, smappy.calibrate.dual.fit_dual_transform, smappy.calibrate.core.positive_pair_models, smappy.calibrate.dual.load_dual_color_calibration, smappy.calibrate.dual.with_registration, smappy.plugins.fit.DualSplineFit, smappy.calibrate.psf_source.PSFSource, smappy.calibration_list.find, smappy.plugins.fit.finish_localizations, smappy.plugins.fit.region_copies, smappy.plugins.fit.region_problem, smappy.calibrate.depth.dual_depth_calibration, smappy.plugins.fit.DualSplineFit.with_focus, smappy.calibrate.depth.insitu_dual, smappy.calibrate.depth.judged, smappy.calibrate.insitu_dual.dual_movie_rois, smappy.calibrate.insitu_dual.dual_units, smappy.calibrate.insitu_dual.run_insitu_dual, smappy.plugins.fit.DualSplineFit.preflight, smappy.plugins.fit._ChannelSplines]
 ---
 
 ## What it does
@@ -49,8 +49,8 @@ What it needs:
   holds everything the fit needs about the two halves -- which half is which,
   the transformation between them (the [registration](plugin:Panels/Glossary),
   also called channel alignment), and a PSF model for each.  A
-  single-channel calibration or a SMAP `_3dcal.mat` will not do.  Left
-  empty, *calibration* is *auto*, as in [Spline 3D](plugin:Localize/Spline 3D).
+  single-channel calibration or a SMAP `_3dcal.mat` will not do.  *PSF
+  model* on *auto* finds it, as in [Spline 3D](plugin:Localize/Spline 3D).
   When the splitter has moved since the beads, the PSFs and the map still
   hold: the *channel registration*'s *move* measures how far the second
   channel moved, with this fit, and fits with the map moved by it.  When it
@@ -61,7 +61,7 @@ What it needs:
   A calibration made with the pupil (Zernike) method can also be **learnt
   again from the movie itself**: both channels' focus and blur, and on
   request their aberrations and the map between them, from the movie's own
-  blinking molecules (*in the sample*'s *learn*, below).
+  blinking molecules (*PSF model* on *in situ*, below).
 * **The camera**, as for any fit.
 * **Sparse data**, as for [Spline 3D](plugin:Localize/Spline 3D): a
   neighbour inside the [fit box](plugin:Panels/Glossary) (also called ROI
@@ -418,9 +418,9 @@ departs from the publication:
   ratio is the beads' split, or a typed *photon ratio*; colour comes only
   from the free photon split.
 
-**In situ, two channels.**  *learn* other than *nothing* learns a two-channel
-model from the movie (`depth.insitu_dual`), as Spline 3D's *learn* learns one,
-starting from the model the dual calibration carries.  The molecules are
+**In situ, two channels.**  *PSF model* on *in situ* learns a
+two-channel model from the movie (`depth.insitu_dual`), as Spline 3D learns one,
+starting from the model a dual calibration carries.  The molecules are
 found in each half on its own, with in situ's detection, linking and
 overlap rules (`insitu_dual.dual_units`), and paired through the
 registration in force -- the calibration's map, or the file's, with the
@@ -461,11 +461,21 @@ the calibration drawn at the coverslip's edge with nothing learnt scattered
 
 ## Parameters
 
+### model.source
+The same choice as [Spline 3D](plugin:Localize/Spline 3D)'s, without
+*microscope*: a microscope keeps one channel's pupil, and two channels need two
+and the map between them.  *auto* takes the dual-colour calibration listed for
+this microscope and state, *file* the one chosen in *calibration*, and *in situ*
+learns both channels from the movie first.
+
+### model.start_from
+Shown in situ, which always starts from a dual-colour calibration made with the
+pupil (Zernike) method: the one listed for this microscope (*auto*), or a file.
+
 ### model.calibration
 Made once per microscope configuration: the same objective, dichroic,
-filters, camera settings and split as the data.  Empty, it is *auto*, the
-dual-colour calibration listed for this microscope and state, as in
-[Spline 3D](plugin:Localize/Spline 3D); ▾ or a right click lists all found,
+filters, camera settings and split as the data.  On *auto* it shows in grey the
+one found; ▾ or a right click lists all found,
 and a fitted `.h5` stands for the calibration it was fitted with, which every
 fit keeps inside the localization file (both channels and their registration).  It records whether the beads
 were taken with EM gain, and data taken the other way is warned about (an EM
@@ -474,6 +484,33 @@ on the camera chip, so a movie from another camera ROI is cut where its
 pixels lie in them; one made without the camera ROI (*ROI-local*) needs a
 movie of the bead image's size, and a movie with no camera ROI in its
 metadata is taken to start at the chip's corner, with a warning.
+
+### model.learn
+Shown in situ: how much of the two PSFs the movie teaches, both channels at once
+(*In detail*), starting at the focus the edge gives or held at the typed one;
+the fit then uses the learnt model at the beads' focus, so the history names the
+file.  *phase* (the default) when the sample is not what the beads saw --
+deep in a cell, another coverslip, a splitter realigned -- and the depth must
+be right.  *focus and blur*: a minute or so, the beads'
+aberrations trusted.  *phase and apodisation* rarely: the pupils' brightness profile
+trades with the focus, which the coverslip or a typed focus then has to pin.
+Learning takes minutes: the Run asks first, offering a fit without learning,
+and learns once for a movie and its settings -- what it learnt is kept in the
+configuration directory's `sample_depth` folder and in the fitted file.  A
+Preview never learns: it uses what a Run kept, and else fits without
+learning.
+
+### model.learn_order
+Read with *learn* on *phase* or *phase and apodisation*: the phase is learnt
+up to this radial order and held above it.  *auto* is 6, what a calibration
+learns up to, and right for most data: it includes the spherical aberration
+(order 4) that a sample deeper than the beads' plane, or in another medium,
+adds.  Lower it to 4 for few molecules, where the high orders only fit noise;
+raise it to 8 for a movie with many bright molecules and a PSF far from the
+beads'.  The order is always this one, never the calibration's own: a start
+drawn from the microscope's optics in theory carries astigmatism alone, which
+at its own order 2 left a sample's spherical aberration to the focus, a few
+hundred nanometres off on M2.
 
 ### model.sample.focus
 Shown for a dual-colour calibration made with the pupil (Zernike) method,
@@ -491,35 +528,7 @@ Run after it.  *typed* takes it as typed; *beads' focus* fits the beads'
 splines as they are, z above their focus.  Without torch, the edge fits as
 calibrated and warns.  A live fit has no frames before it starts: on the
 *coverslip edge* it fits as calibrated and warns, as the form says once *live*
-is ticked, and *in situ* stops.
-
-### model.sample.learn
-How much of the two PSFs the movie teaches, both channels at once (*In
-detail*), starting at the focus the edge gives or held at the typed one; the
-fit then uses the learnt model at the beads' focus, so the history names the
-file.  *nothing* for most data.  *focus and blur*: a minute or so, the beads'
-aberrations trusted.  *phase* when the sample is not what the beads saw --
-deep in a cell, another coverslip, a splitter realigned -- and the depth must
-be right.  *phase and apodisation* rarely: the pupils' brightness profile
-trades with the focus, which the coverslip or a typed focus then has to pin.
-Learning takes minutes: the Run asks first, offering a fit without learning,
-and learns once for a movie and its settings -- what it learnt is kept in the
-configuration directory's `sample_depth` folder and in the fitted file.  A
-Preview never learns: it uses what a Run kept, and else fits without
-learning.  Settings saved before November 2026 with *focus* *in situ* read as
-the edge with this *learn* as their *learn* said.
-
-### model.sample.learn_order
-Read with *learn* on *phase* or *phase and apodisation*: the phase is learnt
-up to this radial order and held above it.  *auto* is 6, what a calibration
-learns up to, and right for most data: it includes the spherical aberration
-(order 4) that a sample deeper than the beads' plane, or in another medium,
-adds.  Lower it to 4 for few molecules, where the high orders only fit noise;
-raise it to 8 for a movie with many bright molecules and a PSF far from the
-beads'.  The order is always this one, never the calibration's own: a start
-drawn from the microscope's optics in theory carries astigmatism alone, which
-at its own order 2 left a sample's spherical aberration to the focus, a few
-hundred nanometres off on M2.
+is ticked, and *PSF model* on *in situ* stops.
 
 ### model.learn_registration
 Leave it off: the map is the beads', and a splitter that moved since is the

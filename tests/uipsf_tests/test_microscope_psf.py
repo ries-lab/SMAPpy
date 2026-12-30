@@ -115,16 +115,16 @@ def test_spline_3d_offers_the_microscopes_pupil_and_fits_with_its_file(tmp_path,
     settings = plugin.Settings()
     settings.source.path = data
     state = plugin.describe(None, settings)
-    choice = dict(state.choices["model.calibration"])
-    assert mpsf.MICROSCOPE in choice and "M2's pupil, 3DA: on" in choice[mpsf.MICROSCOPE]
-    settings.model.calibration = mpsf.MICROSCOPE
+    assert "none listed" in state.hints["model.calibration"] and "in situ" in state.notice.text
+    settings.model.source = mpsf.MICROSCOPE
     state = plugin.describe(None, settings)
+    assert "M2's pupil, 3DA: on" in state.hints["model.calibration"] and not state.active["model.calibration"]
     assert state.shown["model.focus"]                         # it has a model to draw at depth
     said = []
     resolved = plugin.with_calibration(settings, type("Ctx", (), {"report": said.append})())
     assert resolved.model.calibration.endswith("_3dcal.h5") and "M2's pupil" in said[0]
     # with no listed calibration, auto says the pupil is there
-    settings.model.calibration = ""
+    settings.model.source = ""
     with pytest.raises(ValueError, match="the microscope's pupil"):
         plugin.with_calibration(settings)
 
@@ -193,14 +193,13 @@ def test_spline_3d_offers_the_theory_says_it_is_one_and_asks_to_learn(config, mo
     movie = tmp_path / "movie.tif"
     movie.write_bytes(b"")
     settings = SplineFitSettings(source=SourceSettings(path=str(movie)),
-                                 model=SplineModelSettings(calibration=mpsf.MICROSCOPE))
+                                 model=SplineModelSettings(source=mpsf.MICROSCOPE))
     value, label = plugin._microscope_choice(settings)
     assert value == mpsf.MICROSCOPE and "in theory" in label
     state = FormState()
     plugin._theory_notice(settings, state)
-    assert state.notice is not None and "learn" in state.notice.text
-    learning = SplineFitSettings(source=settings.source, model=SplineModelSettings(calibration=mpsf.MICROSCOPE,
-                                                                                learn="phase"))
+    assert state.notice is not None and "in situ" in state.notice.text
+    learning = SplineFitSettings(source=settings.source, model=SplineModelSettings(source="insitu"))
     quiet = FormState()
     plugin._theory_notice(learning, quiet)
     assert quiet.notice is None                                      # learning: nothing to say

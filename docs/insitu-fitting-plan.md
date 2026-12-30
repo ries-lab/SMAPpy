@@ -136,7 +136,7 @@ with a warning; the cache is used on a second run.  Slow tier.
 1. **Spline 3D in situ** (section 2), *focus in situ* folded in; its page and version bumped; the
    PSF calibration window's in situ kept as the place to make a calibration for many data sets.
    **Done 2026-11-26**, otherwise than section 2 said in three places:
-   * **No *source* field.**  *focus* already had `in situ`, which is what *source* = in situ with *learn* =
+   * **No *source* field** (reversed 2026-12-30: *PSF model*, docs/psf-model-parts-plan.md).  *focus* already had `in situ`, which is what *source* = in situ with *learn* =
      focus would have been; *learn* (`focus and blur` / `aberrations` / `everything`) is shown under it.
      Nothing to migrate, one field fewer, and saved settings keep meaning what they meant.
    * **The start needs a pupil model**: a pupil calibration, or the microscope's pupil (*calibration* =
