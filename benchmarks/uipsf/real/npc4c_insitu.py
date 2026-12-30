@@ -7,7 +7,7 @@ Every run learns from the same molecules:
 * ``theory F``: from no bead at all -- each channel's pupil the optics in theory (astigmatism alone, at a typed
   strength), no offset between the channels in z, the registration measured from the movie by Gaussian 2D 2C --
   with the focus started at F nm;
-* ``theory F sign``: the same with the astigmatism's sign wrong.
+* ``theory F sign``, ``theory F half``: the same with the astigmatism's sign wrong, or half its strength.
 
 The bead calibration is read in a theory run only for the shape of the model: every shared value is written over.
 
@@ -15,12 +15,13 @@ The bead calibration is read in a theory run only for the shape of the model: ev
 """
 import argparse
 import json
+import pickle
 import time
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
-RUNS = ["beads blur", "beads", "theory 500", "theory 200", "theory 900", "theory 500 sign"]
+RUNS = ["beads blur", "beads", "theory 500", "theory 200", "theory 900", "theory 500 half", "theory 500 sign"]
 ASTIGMATISM_NM, GAMMA, BLUR_NM, WAVELENGTH_NM = -54.0, 0.2, 40.0, 680.0
 
 
@@ -46,6 +47,10 @@ def main():
     for name in ("movie", "beads", "map", "out"):
         p.add_argument(name)
     p.add_argument("--runs", nargs="*", default=RUNS)
+    p.add_argument("--rois", default="", help="the molecules chosen, kept here and read again: a second machine "
+                                              "then needs no movie (a pickle: only one this script wrote)")
+    p.add_argument("--focus", type=float, default=0.0, help="where the bead runs' focus starts, nm (0: estimated)")
+    p.add_argument("--molecules", type=int, default=2000)
     args = p.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -57,14 +62,22 @@ def main():
     from smappy.calibrate.insitu_run import InSituModelSettings, heldout_deviance
     from smappy.calibrate.pupil import camera_for
     from smappy.plugins.fit import ChannelTransformSettings
-    camera = camera_for(args.movie)
-    camera.pixelsize_um = [0.116, 0.127]
+    camera = None
+    if not (args.rois and Path(args.rois).exists()):
+        camera = camera_for(args.movie)
+        camera.pixelsize_um = [0.116, 0.127]
     beads = load_dual_color_calibration(args.beads)
     own = with_registration(beads, ChannelTransformSettings(map="file", path=args.map).load())
     loaded = depth.model_of(beads.main, channels=2)
     values = loaded.shared() if callable(loaded.shared) else loaded.shared
     start = SimpleNamespace(model=loaded.model, shared=values, options=loaded.options)
-    rois = dual_movie_rois([args.movie], own, InSituSettings(), camera)
+    settings = InSituSettings(molecules=args.molecules)
+    if args.rois and Path(args.rois).exists():
+        rois = pickle.loads(Path(args.rois).read_bytes())
+    else:
+        rois = dual_movie_rois([args.movie], own, settings, camera)
+        if args.rois:
+            Path(args.rois).write_bytes(pickle.dumps(rois))
     print(f"{len(rois.ids('used'))} molecules used, {len(rois.ids('held out'))} held out", flush=True)
     results = Path(__file__).resolve().parents[1] / "results" / "npc4c_insitu.jsonl"
     rounds = InSituModelSettings().max_rounds
@@ -73,10 +86,12 @@ def main():
         bead = word[0] == "beads"
         learn = "blur" if "blur" in word else "phase"
         t = time.time()
-        found = depth._insitu_dual(beads if bead else own, start if bead else theory(start, -1.0 if "sign" in word
-                                                                                     else 1.0),
-                                   [args.movie], camera, 1.35, None if bead else float(word[1]), learn,
-                                   InSituSettings(), rounds, False, True, None, None, rois=replace(rois))
+        # the phase from the beads starts at the focus the beads' aberrations found, as the product's does
+        first = float(word[1]) if not bead else args.focus or None
+        strength = -1.0 if "sign" in word else 0.5 if "half" in word else 1.0
+        found = depth._insitu_dual(beads if bead else own, start if bead else theory(start, strength),
+                                   [args.movie], camera, 1.35, first, learn,
+                                   settings, rounds, False, True, None, None, rois=replace(rois))
         s, nm = found.drawn.shared, WAVELENGTH_NM / (2 * np.pi)
         row = dict(run=run, focus_nm=round(found.focus_nm, 1), below=found.below,
                    minutes=round((time.time() - t) / 60, 1),

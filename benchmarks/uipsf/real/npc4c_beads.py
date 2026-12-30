@@ -9,11 +9,13 @@ warns), as Spline 3D does.  The registration is in full-chip pixels, the movie's
 """
 import json
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 
 def main():
     import numpy as np
+    from smappy.calibrate.dual import DualColorSettings
     from smappy.calibrate.input import read_bead_stacks
     from smappy.calibrate.pupil import BeadSettings, OpticsSettings, bead_rois, camera_for, run_calibration
 
@@ -26,7 +28,11 @@ def main():
     camera.em_on = True                                    # the orientation the images now have
     optics = OpticsSettings(NA=1.43, wavelength_nm=680.0, wavelength2_nm=680.0, n_immersion=1.516, n_medium=1.35,
                             pixel_x_nm=116.0, pixel_y_nm=127.0)
-    rois = bead_rois(stacks, camera, dual=True)
+    # the lower half the main channel: in the movie it has 1100 of a molecule's 1250 photons, and in situ chooses its
+    # molecules by their image in the main channel
+    settings = DualColorSettings()
+    settings.channels = replace(settings.channels, layout="up-down mirrored", main_channel="lower")
+    rois = bead_rois(stacks, camera, dual=True, settings=settings)
     run = run_calibration(files, True, optics, BeadSettings(), camera=camera, save_to=sys.argv[2], rois=rois)
     shared, nm = run.cal.shared(), 680.0 / (2 * 3.141592653589793)
     out = dict(stacks=len(stacks), beads=len(run.rois.records), stop=run.cal.result.stop_reason,
