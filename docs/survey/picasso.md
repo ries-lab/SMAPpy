@@ -334,7 +334,7 @@ that needs frame blocks (the pipeline already reads blocks).
 
 ### Not worth it / already in SMAPpy
 
-* Picasso HDF5 read/write -- done (`io/picasso.py`, checked against 0.11.3); Picasso also reads/writes SMAP `_sml.mat` (`picasso smap2hdf/hdf2smap`).
+* Picasso HDF5 read/write -- done (`io/picasso.py`, checked against 0.11.3 and, for reading, 1.0.0, whose files are in nm); Picasso also reads/writes SMAP `_sml.mat` (`picasso smap2hdf/hdf2smap`).
 * Localize fitting (LQ/MLE Gaussians, spline, multichannel global "globLoc", Numba-CUDA Gpufit port) -- SMAPpy has MLE Gaussian, cspline, dual-channel global fit, uiPSF, C++ LM; nothing algorithmically new.  Picasso's identification (net gradient in a box) is no better than DoG + local maxima.
 * Lateral (affine/projective/polynomial) bead transforms -- SMAPpy has `transformation.py` and *Register layers*.
 * RCC, NeNA, FRC, pair correlation, local density, k-NN distances (`nn_analysis`) -- equal or better in SMAPpy (see above); k-NN histograms come with SPINNA if ported.

@@ -61,7 +61,9 @@ keep this program's:
 
 **Picasso.**  Picasso's file is one dataset of records, `/locs`, with
 positions, widths and precisions in camera pixels -- so the table must know
-its pixel size, which a fitted one does -- and z in nanometres:
+its pixel size, which a fitted one does -- and z in nanometres.  That is
+the format from before Picasso 1.0, which every version opens: Picasso 1.0
+and later, which work in nanometres, convert it as they read it.
 
 | Picasso | from |
 | --- | --- |
@@ -104,7 +106,9 @@ appends one entry of its own -- *smappy* and its version, the image size
 and pixel size, and the steps of the session's history that changed the
 table, with their settings -- as Picasso's own steps do.  So a file that
 goes from Picasso to here and back still says what Picasso did to it,
-followed by what was done here.
+followed by what was done here.  The ranges of a *Filter* step in a file
+from Picasso 1.0 are in nanometres; they are written in camera pixels, as
+everything else in the file.
 
 ## Parameters
 

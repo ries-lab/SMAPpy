@@ -223,8 +223,9 @@ class LoadAuto(Plugin):
     # without the rows of none; 9: *columns* and *read only*, and every
     # format's floats float32 but time and offsets (`io.column_types`);
     # 10: Abbelight's tables, and a csv whose headers are quoted, as
-    # ThunderSTORM's are, has its frames counted from 1
-    version = "10"
+    # ThunderSTORM's are, has its frames counted from 1;
+    # 11: Picasso 1.0's files, in nm rather than camera pixels
+    version = "11"
 
     def describe(self, ctx: Optional[Context], settings: LoadSettings) -> FormState:
         """The csv part is shown for a csv only, the MSR part for an `.msr`."""

@@ -1,6 +1,6 @@
 ---
-version: "10"
-covers: [smappy.io.formats.load, smappy.io.formats.wanted_columns, smappy.io.formats.catalog, smappy.io.formats.estimate_bytes, smappy.io.column_types.narrow, smappy.io.column_types.is_time, smappy.io.column_types.offset_heavy, smappy.plugins.file.columns_of, smappy.io.formats.reader_for, smappy.io.formats._is_smappy, smappy.io.formats._has_saveloc, smappy.session.read_localizations, smappy.io.formats._load_smappy, smappy.io.hdf5.load_localizations, smappy.io.formats._load_sml, smappy.io.formats._sml_entries_h5, smappy.io.formats._sml_file, smappy.io.formats._in_files, smappy.io.formats.sml_sites_project, smappy.io.formats._sml_shape, smappy.io.mcos.Store, smappy.io.formats._load_minflux, smappy.io.minflux.records, smappy.io.minflux.from_json, smappy.io.minflux.table, smappy.io.minflux._fields, smappy.io.minflux._cfr_iteration, smappy.io.minflux._joined, smappy.io.minflux.crlb_xy, smappy.io.minflux.crlb_z, smappy.io.minflux.photon_split, smappy.io.minflux.pattern_sizes, smappy.io.minflux.iteration_patterns, smappy.io.minflux.leading_index, smappy.io.minflux._unnested, smappy.io.minflux.sequences, smappy.io.minflux.wavelength_nm, smappy.io.minflux.excitation_nm, smappy.io.minflux._bound, smappy.io.minflux.sequence, smappy.io.minflux.is_tracking, smappy.io.msr.contents, smappy.io.msr.load, smappy.io.msr.read_files, smappy.io.msr.read_measurement, smappy.io.msr.select, smappy.io.msr.merge, smappy.io.msr.bead_table, smappy.io.msr.mbm_key, smappy.io.msr.mbm_partner, smappy.io.msr.image, smappy.io.obf.stacks, smappy.io.obf.read_stack, smappy.io.zarr_lite.archive_files, smappy.io.zarr_lite.read_array, smappy.io.blosc.decode, smappy.io.blosc.lz4_block, smappy.session._saved_files, smappy.group.by_trace, smappy.io.formats._load_csv, smappy.io.formats.guess_csv_mapping, smappy.io.formats.csv_columns, smappy.io.formats.column_name, smappy.io.conversions.conversion_for, smappy.io.abbelight.load_table, smappy.io.abbelight.is_table, smappy.io.abbelight.corner, smappy.io.picasso.load, smappy.io.picasso.unwritten, smappy.io.picasso.read_info, smappy.io.decode.load, smappy.io.decode._per_channel]
+version: "11"
+covers: [smappy.io.formats.load, smappy.io.formats.wanted_columns, smappy.io.formats.catalog, smappy.io.formats.estimate_bytes, smappy.io.column_types.narrow, smappy.io.column_types.is_time, smappy.io.column_types.offset_heavy, smappy.plugins.file.columns_of, smappy.io.formats.reader_for, smappy.io.formats._is_smappy, smappy.io.formats._has_saveloc, smappy.session.read_localizations, smappy.io.formats._load_smappy, smappy.io.hdf5.load_localizations, smappy.io.formats._load_sml, smappy.io.formats._sml_entries_h5, smappy.io.formats._sml_file, smappy.io.formats._in_files, smappy.io.formats.sml_sites_project, smappy.io.formats._sml_shape, smappy.io.mcos.Store, smappy.io.formats._load_minflux, smappy.io.minflux.records, smappy.io.minflux.from_json, smappy.io.minflux.table, smappy.io.minflux._fields, smappy.io.minflux._cfr_iteration, smappy.io.minflux._joined, smappy.io.minflux.crlb_xy, smappy.io.minflux.crlb_z, smappy.io.minflux.photon_split, smappy.io.minflux.pattern_sizes, smappy.io.minflux.iteration_patterns, smappy.io.minflux.leading_index, smappy.io.minflux._unnested, smappy.io.minflux.sequences, smappy.io.minflux.wavelength_nm, smappy.io.minflux.excitation_nm, smappy.io.minflux._bound, smappy.io.minflux.sequence, smappy.io.minflux.is_tracking, smappy.io.msr.contents, smappy.io.msr.load, smappy.io.msr.read_files, smappy.io.msr.read_measurement, smappy.io.msr.select, smappy.io.msr.merge, smappy.io.msr.bead_table, smappy.io.msr.mbm_key, smappy.io.msr.mbm_partner, smappy.io.msr.image, smappy.io.obf.stacks, smappy.io.obf.read_stack, smappy.io.zarr_lite.archive_files, smappy.io.zarr_lite.read_array, smappy.io.blosc.decode, smappy.io.blosc.lz4_block, smappy.session._saved_files, smappy.group.by_trace, smappy.io.formats._load_csv, smappy.io.formats.guess_csv_mapping, smappy.io.formats.csv_columns, smappy.io.formats.column_name, smappy.io.conversions.conversion_for, smappy.io.abbelight.load_table, smappy.io.abbelight.is_table, smappy.io.abbelight.corner, smappy.io.picasso.load, smappy.io.picasso.format_version, smappy.io.picasso.unwritten, smappy.io.picasso.read_info, smappy.io.decode.load, smappy.io.decode._per_channel]
 ---
 
 ## What it does
@@ -433,8 +433,13 @@ chunks, for very large acquisitions, are not read yet, and say so.
 **Picasso.**  Picasso keeps its table as one dataset of records, `/locs`,
 where this program keeps an attribute per dataset; that is how the two are told
 apart.  Positions, widths and precisions (`x`, `y`, `sx`, `sy`, `lpx`,
-`lpy`) are in camera pixels and become nanometres with the file's
-`Pixelsize`; `z` and `lpz` are in nanometres already:
+`lpy`) are in nanometres in files written by Picasso 1.0 and later, and in
+camera pixels in older ones, which become nanometres with the file's
+`Pixelsize`; `z` and `lpz` are in nanometres in both.  Which of the two a
+file is, it says itself: Picasso marks its files with a format version
+(`picasso_format`) since 1.0, and a file without one is read as camera
+pixels.  A file in a newer format than 1.x is refused, because its numbers
+may mean something else:
 
 | Picasso | here | | Picasso | here |
 | --- | --- | --- | --- | --- |
@@ -443,15 +448,19 @@ apart.  Positions, widths and precisions (`x`, `y`, `sx`, `sy`, `lpx`,
 | `sx`, `sy` | `sigma_nm`, `sigma_y_nm` | | `group` | `pick_id` |
 
 `xy_err_nm` is worked out from `x_err_nm` and `y_err_nm`, and the pixel
-attributes are kept beside the nanometre ones.  `group` is Picasso's *pick*,
+attributes of an older file are kept beside the nanometre ones.  `group` is Picasso's *pick*,
 read as `pick_id` so it is not taken for merged blinks (`group_id`); like
 any id attribute it can be measured per region.  Everything else
 (`photons`, `frame`, `net_gradient`, `ellipticity`, a linked table's `len`
-and `n`, ...) keeps its name; frames count from 0 in both programs.  The
+and `n`, ...) keeps its name and its numbers.  That includes Picasso's less
+common lengths and areas (`sx_unc`, `sy_unc`, `std_x`, `std_y`,
+`x_pick_rot`, `y_pick_rot`, `area`, `volume`, `convexhull`, `d_zcalib`):
+they are in nanometres (nm², nm³) from a 1.0 file and in camera pixels from
+an older one, so do not compare them between the two.  Frames count from 0 in both programs.  The
 metadata is read from the `/metadata` dataset recent Picasso versions
 embed, or else from the `.yaml` file beside the `.hdf5`.  It is a list, an
 entry per step that made the file; the pixel size is taken from the last
-entry that gives one, as Picasso reads it.  Without a pixel size there, the
+entry that gives one, as Picasso reads it.  Without a pixel size in a file in camera pixels, the
 default one is assumed and the table says so.  The list is kept with the
 table, and [Save localizations](plugin:File/Export/Localizations) writes it
 back into a Picasso file with this program's steps appended.  A file whose
