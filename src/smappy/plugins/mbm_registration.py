@@ -15,7 +15,7 @@ from typing import List, Optional, Tuple
 
 import numpy as np
 
-from . import Context, FormState, Notice, Plot, Plugin, Result, param, register
+from . import Cite, Context, FormState, Notice, Plot, Plugin, Result, param, register
 
 FITS = (("auto", "auto: rigid from three beads"), ("translation", "translation"),
         ("rigid", "rigid: rotation and translation"))
@@ -73,6 +73,7 @@ class MBMRegistration(Plugin):
 
     Settings = MBMRegistrationSettings
     changes_locs = False
+    cites = (Cite("10.1107/S0567739476001873", "the rigid map between two sets of points"),)
     version = "2"
 
     def describe(self, ctx: Optional[Context], settings) -> FormState:

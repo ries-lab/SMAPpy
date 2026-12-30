@@ -96,7 +96,7 @@ import numpy as np
 
 from ..locs import Localizations
 from ..region_runs import merge_ids, replaced_rows
-from . import (layer_param, Context, FormState, Notice, Plot, Plugin, Result, Stopped, param,
+from . import (Cite, layer_param, Context, FormState, Notice, Plot, Plugin, Result, Stopped, param,
                register)
 
 # the rows clustered at once are this many at most in a figure: a scatter of a
@@ -507,6 +507,20 @@ class FindClusters(Plugin):
 
     Settings = FindClustersSettings
     changes_locs = True
+    cites = (Cite("ester1996", "DBSCAN", when={"algorithm": "dbscan"}),
+             Cite("10.1371/journal.pcbi.1004634", "the version of DBSCAN and its automatic radius (MIiSR)",
+                  when={"algorithm": "dbscan"}),
+             Cite("10.1038/nmeth.3579", "Voronoi clustering (SR-Tesseler)",
+                  when={"algorithm": "voronoi"}),
+             Cite("10.1007/978-3-642-37456-2_14", "HDBSCAN", when={"algorithm": "hdbscan"}),
+             Cite("10.21105/joss.00205", "the HDBSCAN code", when={"algorithm": "hdbscan"}),
+             Cite("10.1038/s41467-021-22606-1", "clusters at local maxima",
+                  when={"algorithm": "local_maxima"}),
+             Cite("10.1038/s41586-023-05925-9", "the frame analysis", when={"frame_analysis": True}),
+             Cite("10.1038/nprot.2017.024", "the clusterer (Picasso)",
+                  when={"algorithm": "local_maxima"}),
+             Cite("10.1038/nprot.2017.024", "the frame analysis (Picasso)",
+                  when={"frame_analysis": True}))
     version = "4"
     # 4: from all visible layers together, or the one *layer* names, where it read layer 1
     # tried on one ROI before the field: Picasso's "test clustering"

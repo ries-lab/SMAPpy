@@ -28,7 +28,7 @@ from typing import Callable, List, Optional
 import numpy as np
 
 from ..pipeline import FitSettings
-from . import Context, FormState, Plot, Result, param, register
+from . import Cite, Context, FormState, Plot, Result, param, register
 from .fit import (
     CameraSettings,
     DetectionSettings,
@@ -286,6 +286,10 @@ class CMEEvents(_FitPlugin):
                    "every track measured in every frame with its neighbours and a few frames "
                    "before and after it, the brightness over time measured; the tracks as regions.")
     Settings = CMEFitSettings
+    cites = (Cite("10.1016/j.devcel.2013.06.019", "measuring clathrin-coated structures in every frame (cmeAnalysis)"),
+             Cite("10.1038/nmeth.1449", "the maximum likelihood fit"),
+             Cite("10.1038/nmeth.2488", "the camera's noise per pixel",
+                  when={"fit.per_pixel_noise": True}))
     version = "3"
     channel_part = "none"
 

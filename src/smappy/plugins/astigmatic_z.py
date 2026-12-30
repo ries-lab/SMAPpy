@@ -20,7 +20,7 @@ from typing import Optional
 import numpy as np
 
 from ..locs import Localizations
-from . import Context, FormState, Notice, Plot, Plugin, Result, param, register
+from . import Cite, Context, FormState, Notice, Plot, Plugin, Result, param, register
 
 CALIBRATIONS = (("file", "from a file"), ("typed", "typed"))
 CALIBRATION_FILTER = "Astigmatic z calibrations (*.h5)"
@@ -137,6 +137,7 @@ class AstigmaticZ(Plugin):
 
     Settings = AstigmaticZSettings
     changes_locs = True
+    cites = (Cite("10.1126/science.1153529", "z from astigmatism"),)
     grouping = "ungrouped"
     version = "1"
 

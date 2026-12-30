@@ -1,14 +1,17 @@
 """Small dialogs: mapping csv columns, asking for a pixel size, a file's
-frame time."""
+frame time and what was done to it."""
 from __future__ import annotations
 
 from pathlib import Path
 from typing import Dict, Optional, Tuple
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox,
-                               QDoubleSpinBox, QFormLayout, QLabel, QTableWidget,
-                               QTableWidgetItem, QVBoxLayout)
+                               QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout,
+                               QLabel, QMessageBox, QPlainTextEdit, QPushButton,
+                               QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout,
+                               QWidget)
 
 from ..io.formats import CSV_NAMES, csv_columns, guess_csv_mapping
 
@@ -356,7 +359,8 @@ class CopyLayerDialog(QDialog):
 
 
 class FilePropertiesDialog(QDialog):
-    """The open files and what one frame of each is in time.
+    """The open files: what one frame of each is in time, and, on a second
+    page, what was done to them and what to cite (`smappy.methods`).
 
     The frame time is the one property a file may lack that something reads
     later -- seconds in Stability, Blinking, Time Course -- and nothing else
@@ -368,7 +372,12 @@ class FilePropertiesDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("File properties")
         self.session = session
-        layout = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
+        self.pages = QTabWidget()
+        outer.addWidget(self.pages)
+        first = QWidget()
+        self.pages.addTab(first, "Files")
+        layout = QVBoxLayout(first)
         files = session.files
         self.table = QTableWidget(len(files), 4, self)
         self.table.setHorizontalHeaderLabels(
@@ -395,8 +404,50 @@ class FilePropertiesDialog(QDialog):
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
-        layout.addWidget(buttons)
-        self.resize(560, 140 + 30 * min(len(files), 10))
+        self.pages.addTab(self._methods_page(), "Methods")
+        outer.addWidget(buttons)
+        self.resize(720, max(420, 180 + 30 * min(len(files), 10)))
+
+    def _methods_page(self) -> QWidget:
+        """The summary as text: it is made to be pasted and cut down by hand,
+        so there is nothing to tick here."""
+        from .. import methods
+        self.summary = methods.summary(self.session)
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        note = QLabel("what was done to the open files and measured on them, and the "
+                      "papers behind it: a start for a methods section")
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        self.methods_text = QPlainTextEdit(methods.as_text(self.summary))
+        self.methods_text.setReadOnly(True)
+        self.methods_text.setAccessibleName("methods")
+        layout.addWidget(self.methods_text)
+        row = QHBoxLayout()
+        copy = QPushButton("Copy text")
+        copy.setAutoDefault(False)
+        copy.clicked.connect(lambda: QGuiApplication.clipboard().setText(
+            self.methods_text.toPlainText()))
+        save = QPushButton("Save BibTeX...")
+        save.setAutoDefault(False)
+        save.setToolTip("the papers as a .bib file, each with a note of what used it")
+        save.clicked.connect(self._save_bibtex)
+        row.addWidget(copy)
+        row.addWidget(save)
+        row.addStretch(1)
+        layout.addLayout(row)
+        return page
+
+    def _save_bibtex(self) -> None:
+        from .. import methods
+        path, _ = QFileDialog.getSaveFileName(self, "Save BibTeX", "methods.bib",
+                                              "BibTeX (*.bib);;Text (*.txt)")
+        if not path:
+            return
+        try:
+            methods.write(self.summary, path)
+        except OSError as error:
+            QMessageBox.warning(self, "Save BibTeX", f"could not write {path}:\n{error}")
 
     def apply(self) -> None:
         """Set the frame times that changed."""

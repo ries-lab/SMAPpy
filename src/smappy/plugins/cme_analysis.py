@@ -17,7 +17,7 @@ from typing import Optional
 
 import numpy as np
 
-from . import (
+from . import (Cite, 
     Context,
     FormState,
     Notice,
@@ -235,6 +235,8 @@ class CMEAnalysis(Plugin):
                    "intensity traces.")
     Settings = CMEAnalysisSettings
     changes_locs = True
+    cites = (Cite("10.1016/j.devcel.2013.06.019", "categories, cohorts and lifetimes of clathrin-coated structures (cmeAnalysis)"),
+             Cite("10.1371/journal.pbio.1000057", "the lifetime populations"))
     grouping = "ungrouped"
     version = "2"
 

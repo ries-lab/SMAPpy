@@ -58,7 +58,7 @@ import numpy as np
 # the algorithm is shared with *Id statistics*' shape, which measures every
 # cluster of an id column at once; hull_measure is re-exported for callers here
 from ..id_statistics import covariance_axes, hull_measure, region_shapes  # noqa: F401
-from . import Context, Plot, Plugin, Result, param, register
+from . import Cite, Context, Plot, Plugin, Result, param, register
 
 # the points drawn per layer in a figure: a scatter of a million is a grey
 # square and seconds to draw
@@ -179,6 +179,7 @@ class ClusterShape(Plugin):
 
     Settings = ClusterShapeSettings
     changes_locs = False
+    cites = (Cite("10.1145/235815.235821", "the convex hull"),)
     per_region = True
     version = "1"
 

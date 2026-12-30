@@ -18,7 +18,7 @@ from typing import Optional
 
 import numpy as np
 
-from . import layer_param, Context, FormState, Plot, Plugin, Result, param, register, settings_values
+from . import Cite, layer_param, Context, FormState, Plot, Plugin, Result, param, register, settings_values
 from .region_statistics import _id_choices, id_column
 
 LABEL = "Trace statistics"
@@ -73,6 +73,7 @@ class TraceStatistics(Plugin):
 
     Settings = TraceStatisticsSettings
     changes_locs = True
+    cites = (Cite("10.1126/science.ade2676", "tracks turned onto their axes, precision from consecutive differences"),)
     grouping = "ungrouped"
     # 2: the rotated track also writes track_angle_deg and track_length_nm
     version = "3"

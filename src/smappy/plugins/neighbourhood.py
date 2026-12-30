@@ -83,7 +83,7 @@ from typing import Any, Callable, Dict, Optional, Tuple
 import numpy as np
 
 from ..locs import Localizations
-from . import (Context, FormState, Notice, Plot, Plugin, Result, Stopped, param,
+from . import (Cite, Context, FormState, Notice, Plot, Plugin, Result, Stopped, param,
                register)
 
 # the scatter of the figure shows this many points at most
@@ -722,6 +722,9 @@ class Neighbourhood(Plugin):
     Settings = NeighbourhoodSettings
     name = "Neighbourhood per localization"
     changes_locs = True
+    cites = (Cite("10.1038/nmeth.3579", "the Voronoi density", when={"quantity": "voronoi"}),
+             Cite("10.2307/1938452", "the local L function",
+                  when={"quantity": "count", "express_as": "local_l"}))
     version = "2"
 
     def describe(self, ctx: Optional[Context], settings: NeighbourhoodSettings

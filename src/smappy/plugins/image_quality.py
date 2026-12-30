@@ -34,7 +34,7 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
-from . import Context, FormState, Notice, Plot, Plugin, Result, param, register
+from . import Cite, Context, FormState, Notice, Plot, Plugin, Result, param, register
 from ..frc import DEFAULT_BLOCKS, LOCAL_TILE_NM, MIN_LOCS as MIN_FRC_LOCS, FRCMap
 from ..images import find_image, shown_images
 from ..locs import Localizations
@@ -218,6 +218,11 @@ class ImageQuality(Plugin):
                    "layers or as TIFFs, and ranked by QnR across layers.")
     Settings = ImageQualitySettings
     changes_locs = False
+    cites = (Cite("10.1038/nmeth.4605", "NanoJ-SQUIRREL, the error map", when={"error_map": True}),
+             Cite("10.1038/nmeth.2448", "Fourier ring correlation", when={"frc_map": True}),
+             Cite("10.1038/nmeth.4605", "the FRC map in blocks (NanoJ-SQUIRREL)",
+                  when={"frc_map": True}),
+             Cite("10.1038/s41592-023-02057-w", "QnR", when={"qnr": True}))
     grouping = "ungrouped"
     version = "1"
 

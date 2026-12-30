@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from ..drift import merge_from_session
 from ..rcc import RCCSettings, estimate_drift_rcc
-from . import layer_param, Context, Plugin, Result, register
+from . import Cite, layer_param, Context, Plugin, Result, register
 from .drift_result import KeepsDrift, drift_result, estimate_per_file
 
 
@@ -25,6 +25,8 @@ class RCCDrift(KeepsDrift, Plugin):
     description = ("Estimate drift by cross-correlating rendered time windows "
                    "(RCC) and subtract it from all localizations.")
     changes_locs = True
+    cites = (Cite("10.1364/OE.22.015982", "redundant cross-correlation"),
+             Cite("10.1364/OE.19.015009", "drift in z by cross-correlation"))
     # the correction moves every localization, and the estimate reads frames
     grouping = "ungrouped"
     Settings = RCCLayerSettings

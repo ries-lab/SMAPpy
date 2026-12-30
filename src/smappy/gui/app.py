@@ -336,7 +336,8 @@ class ControlWindow(QMainWindow):
         menu.addSeparator()
         self._action(menu, "Session name...", None, self.rename_session)
         self._action(menu, "File properties...", None, self.edit_file_properties).setToolTip(
-            "the open files' frame times: what turns frames into seconds")
+            "the open files' frame times, which turn frames into seconds, and "
+            "their methods: what was done to them, with the papers to cite")
         # a lambda: `triggered` hands on `checked` (False), which would land
         # in `start` and make the offer without starting anything to take it
         self.new_window_action = self._action(menu, "Open in a new window",
@@ -1942,7 +1943,7 @@ class ControlWindow(QMainWindow):
             traceback.print_exc()
 
     def edit_file_properties(self) -> None:
-        """The open files' frame times (`dialogs.FilePropertiesDialog`)."""
+        """The open files' frame times and methods (`dialogs.FilePropertiesDialog`)."""
         from .dialogs import FilePropertiesDialog
         if not self.session.files:
             QMessageBox.information(self, "File properties", "no file is open")

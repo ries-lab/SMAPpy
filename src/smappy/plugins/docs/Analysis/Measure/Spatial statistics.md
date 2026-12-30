@@ -536,7 +536,9 @@ Based on SMAP's `SpatialPointPattern` with its helper `myRipleysK`, and the
 ## References
 
 * Ripley BD. Modelling spatial patterns. *J R Stat Soc B* 39, 172-212
-  (1977) -- the K function.
+  (1977).
+  [doi:10.1111/j.2517-6161.1977.tb01615.x](https://doi.org/10.1111/j.2517-6161.1977.tb01615.x)
+  -- the K function.
 * Getis A, Franklin J. Second-order neighborhood analysis of mapped point
   patterns. *Ecology* 68, 473-477 (1987).
   [doi:10.2307/1938452](https://doi.org/10.2307/1938452) -- L, and its

@@ -13,6 +13,7 @@ from pathlib import Path
 import numpy as np
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+from . import methods
 from .filter import LocFilter
 from .group import GROUP_COLUMNS, GroupSettings
 from .images import ImageData, load_images
@@ -317,7 +318,17 @@ def file_history(locs: Localizations) -> List[Dict]:
     found = locs.metadata.get("history") or []
     if not isinstance(found, list):
         return []
-    return [dict(e) for e in found if isinstance(e, dict)][-MAX_HISTORY:]
+    return capped([dict(e) for e in found if isinstance(e, dict)])
+
+
+def capped(history: List[Dict]) -> List[Dict]:
+    """The last `MAX_HISTORY` entries -- and before them the lines that brought
+    a file in with its own log: dropped, that file's past would be gone, which
+    no later entry says."""
+    if len(history) <= MAX_HISTORY:
+        return list(history)
+    old = history[:-MAX_HISTORY]
+    return [e for e in old if e.get("history")] + history[-MAX_HISTORY:]
 
 
 def read_localizations(path, progress: Optional[Callable[[str], None]] = None,
@@ -414,6 +425,9 @@ class Session:
         # them; the Render tab offers them all as its sources.
         self.images: List[ImageData] = []
         self.history: List[Dict] = []
+        # which measurements were run, a line per plugin and its papers
+        # (`methods.record`): what the log leaves out, for *Methods*
+        self.analyses: List[Dict] = []
         # what the tools that ran on this file left behind, by plugin path:
         # enough to draw their figures again, saved with the file and read
         # back when it is opened.  See `Plugin.keep`.
@@ -636,6 +650,11 @@ class Session:
             # opened as one stays, as its layer does
             self.images = [im for im in self.images if im.kind != "raw"]
         number = len(self.files)
+        # before the merge below, which keeps the first file's metadata alone:
+        # a second file's log goes into the line that says it was added
+        own = ({"history": file_history(locs),
+                "analyses": methods.read_analyses(locs.metadata.get("analyses"))}
+               if number else {})
         saved = _saved_files(locs, info)
         if saved:
             # a session of several files, saved: each comes back as the file
@@ -674,6 +693,7 @@ class Session:
             # else, and clearing it here is what used to lose it -- `save`
             # writes this list back over the file's
             self.history = file_history(locs)
+            self.analyses = methods.read_analyses(locs.metadata.get("analyses"))
             # and what the tools kept with the file comes back with it, by
             # whichever way it was opened -- the GUI and the File/Load
             # plugins come here without passing `load`, and the next save,
@@ -713,7 +733,9 @@ class Session:
                           label=f"add {info.name}", text=str(info.path))
             self._on_files(range(number))
         self.locs.metadata["files"] = [f.to_dict() for f in self.files]
-        self.log("load", str(info.path), append=append)
+        self.log("load", str(info.path), append=append, joined=number > 0,
+                 label=f"add {info.name}", origin=[methods.origin_of(f) for f in infos],
+                 **{k: v for k, v in own.items() if v})
         # a file opened is the table as saved; one added to it makes a table
         # no file holds yet
         self.set_unsaved(number > 0)
@@ -845,7 +867,7 @@ class Session:
                 layer.files = [n - 1 if n > number else n for n in layer.files if n != number]
         self.set_locs(locs, undoable=True, keep_layers=True,
                       label=f"remove {removed.name}")
-        self.log("remove file", removed.name, changed=True)
+        self.log("remove file", removed.name, changed=True, number=number)
 
     # ----------------------------------------------------- transformations
     def add_transformation(self, name: str, transformation) -> None:
@@ -988,7 +1010,11 @@ class Session:
         metadata = dict(self.locs.metadata)
         # all of it goes in one JSON attribute, so the log is capped rather
         # than allowed to grow without limit over a file's life
-        metadata["history"] = self.history[-MAX_HISTORY:]
+        metadata["history"] = capped(self.history)
+        if self.analyses:
+            metadata["analyses"] = self.analyses
+        else:
+            metadata.pop("analyses", None)
         if self.roi is not None:
             metadata["roi"] = self.roi.to_dict()
         else:
@@ -1445,6 +1471,7 @@ class Session:
         copy.files = list(self.files)
         copy.images = list(self.images)
         copy.history = list(self.history)
+        copy.analyses = [dict(e) for e in self.analyses]
         copy.roi, copy.slab, copy.slab_z = self.roi, self.slab, self.slab_z
         copy.select_in_slab = self.select_in_slab
         copy.slab_shown = self.slab_shown
@@ -1723,7 +1750,7 @@ class Session:
             self._restore(edit)
             done.append(entries[0].label)
         if done:
-            self.log(direction, ", ".join(done), changed=True)
+            self.log(direction, ", ".join(done), changed=True, labels=done)
             self.changed("locs")
             self.set_unsaved(True)
 
@@ -2254,6 +2281,10 @@ class Session:
             name = Path(where).name if where else plugin.path.rsplit("/", 1)[-1]
             self.add_file(result.locs, FileInfo(name=name, path=str(where or ""),
                                                 format=plugin.path, n=len(result.locs)))
+            # the steps run after a fit are in its table's log, for its file,
+            # and in the line this run gets below: once is enough here
+            steps = (result.log or {}).get("steps") or []
+            self.history = [e for e in self.history if e not in steps]
             if not where:
                 self.path = None         # nowhere to save back to until asked
         elif result.locs is not None and recipe is not None:
@@ -2292,7 +2323,11 @@ class Session:
         if plugin.logged if plugin.logged is not None else changed:
             self.log(plugin.path, result.text,
                      settings=asdict(settings) if is_dataclass(settings) else settings,
-                     changed=changed, **(result.log or {}))
+                     changed=changed, version=plugin.version, **(result.log or {}))
+        elif self.recording:
+            # it changed nothing, so it is no line of the log; that it was
+            # used is what a methods section needs to know
+            methods.record(self.analyses, plugin, settings)
         # A plugin that writes a column the user is meant to *filter* on says
         # so here, as `{field: (lo, hi)}`.  It cannot set the bound itself: a
         # filter belongs to the table it was built from, and the table the

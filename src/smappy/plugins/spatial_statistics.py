@@ -73,7 +73,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-from . import (Context, FormState, Plot, Plugin, PreflightChoice, PreflightQuestion,
+from . import (Cite, Context, FormState, Plot, Plugin, PreflightChoice, PreflightQuestion,
                Result, param, register)
 
 # the window's raster for a drawn shape: this many pixels along its longer
@@ -835,6 +835,15 @@ class SpatialStatistics(Plugin):
 
     Settings = SpatialStatisticsSettings
     changes_locs = False
+    cites = (Cite("10.1111/j.2517-6161.1977.tb01615.x", "the K function", when={"ripley_k": True}),
+             Cite("10.2307/1938452", "the L function", when={"ripley_l": True}),
+             Cite("10.1016/j.bpj.2009.05.039", "cluster size from the maximum of L(r) - r",
+                  when={"ripley_l": True}),
+             Cite("10.1038/nmeth.1704", "pair correlation of localizations",
+                  when={"pair_correlation": True}),
+             Cite("10.1371/journal.pone.0031457", "the normalisation by the window",
+                  when={"pair_correlation": True}),
+             Cite("10.1890/13-2042.1", "the global envelopes"))
     per_region = True
     version = "2"
 

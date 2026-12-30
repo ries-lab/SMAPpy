@@ -115,7 +115,7 @@ import numpy as np
 from ..locs import Localizations
 from ..regions import Region
 from ..render import positions
-from . import (Context, FormState, Notice, Plot, Plugin, Result, param,
+from . import (Cite, Context, FormState, Notice, Plot, Plugin, Result, param,
                register)
 
 PRECISION_FIELDS = ("xy_err_nm",)
@@ -1515,6 +1515,7 @@ class LineProfile(Plugin):
 
     Settings = LineProfileSettings
     changes_locs = False
+    cites = (Cite("10.1109/TAC.1974.1100705", "models compared by AIC"),)
     # 2: the two-Gaussian start tries peaks far apart; 3: z_err_nm; 4: the
     # EM starts are tried narrow as well, so a close pair is not merged; the
     # binned fit integrates over its bins; the z window is the filter's, in nm;

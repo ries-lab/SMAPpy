@@ -39,7 +39,7 @@ from typing import Any, Dict, List, Optional
 
 import numpy as np
 
-from . import (layer_param, NO_FRAME_TIME, Context, FormState, Plot, Plugin, Result, frame_time_notice,
+from . import (Cite, layer_param, NO_FRAME_TIME, Context, FormState, Plot, Plugin, Result, frame_time_notice,
                param, register, settings_values)
 
 # traces drawn over each other in a figure; more is a tangle
@@ -136,6 +136,8 @@ class Stability(Plugin):
 
     Settings = StabilitySettings
     changes_locs = False
+    cites = (Cite("10.1109/TAU.1967.1161901", "the amplitude spectrum", when={"vibrations": True}),
+             Cite("10.1109/PROC.1966.4634", "the Allan deviation", when={"scatter": True}))
     per_region = True
     # a bead is localized once per frame: its localizations, whatever the layer shows
     grouping = "ungrouped"

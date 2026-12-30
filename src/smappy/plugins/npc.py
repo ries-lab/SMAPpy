@@ -62,7 +62,7 @@ from typing import Any, Dict, List, Optional
 
 import numpy as np
 
-from . import layer_param, Context, Plot, Plugin, Result, param, register, settings_from
+from . import Cite, layer_param, Context, Plot, Plugin, Result, param, register, settings_from
 from .roi import EVALUATION_HELP, SiteAnalysisPlugin, auto_only
 # the circle fit and the ring filter are the segmenter's, in `smappy.segmentation`
 from ..segmentation import fit_circle, ring_kernel  # noqa: F401
@@ -213,6 +213,7 @@ class NPCCorners(Plugin):
 
     Settings = NPCCornersSettings
     changes_locs = False
+    cites = (Cite("10.1038/s41592-019-0574-9", "nuclear pores as a reference, corners counted"),)
     per_region = True
     version = "3"
 
@@ -565,6 +566,7 @@ class NPCLabelingEfficiency(SiteAnalysisPlugin):
 
     Settings = LabelingEfficiencySettings
     changes_locs = False
+    cites = (Cite("10.1038/s41592-019-0574-9", "the labelling efficiency from nuclear pores"),)
     version = "2"
 
     evaluator = CORNERS

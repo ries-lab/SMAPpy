@@ -99,3 +99,13 @@ finding uses only the spots the region keeps.
   spread functions for SMLM localization and microscope characterization.
   *Nat Methods* 21:1082–1093.
   [doi:10.1038/s41592-024-02282-x](https://doi.org/10.1038/s41592-024-02282-x)
+- Li Y, Mund M, Hoess P, et al. Real-time 3D single-molecule localization
+  using experimental point spread functions. *Nature Methods* 15, 367-369
+  (2018).
+  [doi:10.1038/nmeth.4661](https://doi.org/10.1038/nmeth.4661)
+  -- the bead average and its spline.
+- Huang B, Wang W, Bates M, Zhuang X. Three-Dimensional Super-Resolution
+  Imaging by Stochastic Optical Reconstruction Microscopy. *Science* 319,
+  810-813 (2008).
+  [doi:10.1126/science.1153529](https://doi.org/10.1126/science.1153529)
+  -- the width against z.

@@ -34,7 +34,7 @@ import numpy as np
 
 from ..calibrate.transform import ArrangementSettings, RegisterSettings, register_channels
 from ..locs import frames_apart, in_pixels
-from . import layer_param, Context, FormState, ParamInfo, Plot, Plugin, Result, param, register
+from . import Cite, layer_param, Context, FormState, ParamInfo, Plot, Plugin, Result, param, register
 
 TRANSFORM_FILTER = "Channel transformation (*_2ct.h5 *.h5 *.hdf5)"
 
@@ -150,6 +150,7 @@ class CalibrateChannelTransform(Plugin):
                    "the layout from the microscope or chosen, no initial "
                    "shift and no magnification needed.")
     changes_locs = False
+    cites = (Cite("10.1145/358669.358692", "RANSAC, the robust first fit"),)
     # bead pairs are matched frame by frame
     grouping = "ungrouped"
     # 2: a table in nm is weighted by its xy_err_nm too (it was unweighted)

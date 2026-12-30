@@ -1,6 +1,6 @@
 ---
 version: "1"
-covers: [smappy.plugins.history.entries, smappy.plugins.history.as_text, smappy.plugins.history.as_csv, smappy.plugins.history.write, smappy.session.file_history]
+covers: [smappy.plugins.history.entries, smappy.plugins.history.as_text, smappy.plugins.history.as_csv, smappy.plugins.history.write, smappy.session.file_history, smappy.session.capped, smappy.methods.replay, smappy.methods.record, smappy.methods.summary, smappy.methods.as_text, smappy.methods.as_bibtex]
 ---
 
 ## What it does
@@ -19,6 +19,11 @@ This plugin shows that log, oldest entry first.  It changes nothing.  With
 *export to* set, it also writes the log to a file, for a methods section, a
 lab notebook or a report about a file that looks wrong.
 
+With *show* set to *methods and papers* it writes the short form instead:
+which plugins the data went through, which measurements were run on it, and
+the papers behind them.  The same text is on the *Methods* page of *File >
+File properties*, where it can be copied or its papers saved as BibTeX.
+
 It is not the undo (*File > Undo* goes back through the session's own undo
 steps), and it is not the saved result of a measurement: what a measurement
 such as *Localization Statistics* worked out is stored with its figure, not
@@ -28,7 +33,8 @@ in the log.
 
 **What is logged.**  A run is logged when it hands back a new table or opens
 files.  A run that only measures is not: it can be repeated on the file at
-any time, so logging it would only record that somebody looked.  A few
+any time, so logging it would only record that somebody looked.  That it was
+used is kept apart, for *methods and papers* (below).  A few
 plugins are logged although they change no localization, because what they
 did is not visible in the table: saving a file and exporting a picture.  The
 session adds its own lines -- a file being loaded or removed, new *merge
@@ -41,6 +47,28 @@ each of its steps under it.
 (`Analysis/Drift/RCC`), its report, its settings, and whether it changed the
 localizations.  The changes are marked with a `*`, and the last line counts
 them.
+
+**Methods and papers.**  The short form is worked out from the log, and leaves
+out what was undone: a correction that was tried and taken back is in the
+log, with the undo after it, but not in the methods.  It has three parts:
+
+* *Processing*: for each file, the fitter that made it and the plugins that
+  changed it since, in order.  Files that went the same way share an entry.
+* *Analyses*: the measurements run on the table, each once however often it
+  was run, and the steps run on every ROI or cluster.
+* *References*: each paper with the plugins that used it and what for.  A
+  plugin with several methods names the papers of the method that was chosen:
+  *Find clusters* cites SR-Tesseler for *Voronoi*, not for *DBSCAN*.
+
+It is a list to start from.  A measurement that was tried and not used is in
+it, so go through it and delete what is not in the paper; a plugin's name
+beside each reference says which one goes with it.  Not every plugin has a
+paper, and a plugin without one is listed by its name alone.
+
+**Several files in one table.**  A file added to an open one brings its own
+log along, kept in the line that says it was added, and shown under it as
+*done to it before*.  The methods list each file with what was done to it
+before and after it joined.
 
 **Where it lives.**  The log is part of the session.  Saving the table writes
 it into the file; opening the file reads it back, and the log goes on from
@@ -87,7 +115,23 @@ fig.text(0.01, 0.97, text, family="monospace", fontsize=8, va="top")
 $n$ entries, the newest $\min(n, 500)$ are written.  The whole
 metadata block is written as a single attribute of the HDF5 file, so the
 oldest entries are dropped rather than risking a file that cannot be written.
-The same cap applies when a file is read.
+The same cap applies when a file is read.  The lines that added a file with
+its own log are kept beyond the cap, since nothing else says what was done to
+that file.
+
+**Measurements.**  Kept beside the log, in the file too: the plugin, its
+version, the papers its settings called for, when it first and last ran and
+how often -- not its settings.  Previews and a measurement that follows the
+ROI are not counted, and neither are loading, saving and exporting.  A
+measurement does not mark the file as changed, so it is kept only if the file
+is saved afterwards.  Those of the per-region steps are read from the results
+they left, and go when the results do.
+
+**What the methods cannot know.**  A file from another program is named with
+that program, not with what was done in it.  A file fitted by an older
+version, before the fitter was recorded, has its fitter worked out from what
+was recorded, and is said to be *not recorded* where that is not possible.
+Measurements run before the list existed are not in it.
 
 **When an entry is written.**  After the run has finished and its table has
 been set.  A save is therefore logged after the file was written, and the
@@ -106,19 +150,26 @@ dropped rather than being allowed to stop the file from opening.
 
 **The export.**  The extension of *export to* chooses the form:
 
+* `.bib` -- the papers, whatever *show* says, each with a note naming the
+  plugins that used it, for a reference manager or LaTeX;
 * `.csv` -- one row per entry with the columns `time`, `what`, `changed`,
   `text` and `settings`; the settings are one JSON cell, because the
   settings of a fit and of a drift correction have nothing in common and a
-  column per setting would make a table of mostly empty cells;
+  column per setting would make a table of mostly empty cells.  The entries
+  of an added file follow the line that added it, marked with its name;
 * `.yaml` or `.json` -- the entries as they are, the settings kept as nested
   values, for a script;
 * anything else -- the text shown in the window.
 
 ## Parameters
 
+### show
+*the log* to repeat an analysis or check a setting; *methods and papers* when
+writing it up.
+
 ### changes_only
-Useful for a methods section: what is left is exactly the chain of runs that
-produced these numbers.
+What is left is the chain of runs that produced these numbers, with every
+setting: for a supplement, or to repeat it.
 
 ### show_settings
 Nested settings are written as `part.name = value`.  Off, the log is a list
@@ -135,7 +186,8 @@ leaves out what *only what changed the localizations* leaves out.
   path, the settings in brackets, and for a chain one line per step.  The
   last line says how many of the entries changed the table.
 * **The file**, when *export to* is set; its path is added below the log.
-* For a script, the entries themselves are in the result's `data["history"]`.
+* For a script, the entries themselves are in the result's `data["history"]`,
+  and with *methods and papers* the papers in `data["papers"]`.
 
 A log that says *nothing has been done to this table* is normal for a table
 fitted or loaded in this session from a file that carried no log -- a file
@@ -154,5 +206,7 @@ and copies them to the clipboard.
 * An entry carries the time and the plugin's own report (how far the drift
   went, how many localizations were removed) besides its settings, and says
   whether it changed the localizations.
+* The methods and papers, and each added file's own log, have no counterpart
+  in SMAP.
 * The log can be cut down to the changes, and written to a file in a form a
   spreadsheet or a script reads, instead of the clipboard.

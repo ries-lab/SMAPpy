@@ -31,7 +31,7 @@ import numpy as np
 from ..calibrate.psf_source import FILE, FOURPI_SOURCES, SOURCE_LABEL, PSFSource
 from ..channels import FourPiChannelsSettings
 from ..figure_layout import best_grid
-from . import Context, FormState, Notice, Plot, Result, param, register
+from . import Cite, Context, FormState, Notice, Plot, Result, param, register
 from .fit import (_FitPlugin, _Finishing, _Reading, _Writing, CameraMetadata, channel_photons,
                   preview_index)
 
@@ -317,6 +317,11 @@ class FourPiFit(_FitPlugin):
     """Fit 4Pi data: each molecule in every phase channel at once, with the IAB spline model, for x, y, the envelope's z and the interference phase."""
 
     Settings = FourPiFitSettings
+    cites = (Cite("10.1364/OL.397754", "the IAB model of the 4Pi PSF"),
+             Cite("10.1038/s41467-022-30719-4", "the global fit of the channels"),
+             Cite("10.1038/s41592-024-02282-x", "the 4Pi model learnt from beads (uiPSF)"),
+             Cite("10.1038/nmeth.2488", "the camera's noise per pixel",
+                  when={"fit.per_pixel_noise": True}))
     # 2: positions on the camera chip, where channel 0 saw them, not in its own pixels
     # 3: a fit region's part on any channel copied onto channel 0 (`fit.region_copies`)
     # 5: two fits of one frame within a pixel are one molecule's (`pipeline.one_per_molecule`)

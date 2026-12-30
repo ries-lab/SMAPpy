@@ -29,7 +29,7 @@ from typing import Any, Dict, Optional, Tuple
 
 import numpy as np
 
-from . import NO_FRAME_TIME, Context, FormState, Plot, Plugin, Result, param, register
+from . import Cite, NO_FRAME_TIME, Context, FormState, Plot, Plugin, Result, param, register
 from .. import binding_kinetics as bk
 from .blinking import _localizations
 from .roi import EVALUATION_HELP, SiteAnalysisPlugin, auto_only
@@ -194,6 +194,8 @@ class BindingKinetics(Plugin):
 
     Settings = BindingKineticsSettings
     changes_locs = False
+    cites = (Cite("10.1038/nmeth.3804", "qPAINT, sites from the binding rate"),
+             Cite("10.1038/nprot.2017.024", "the kinetics of a pick (Picasso)"))
     per_region = True
     follow_roi = True
     version = "3"        # 3: each visible layer, its values ending _L2, _L3
@@ -405,6 +407,8 @@ class Qpaint(SiteAnalysisPlugin):
     Settings = QpaintSettings
     name = "qPAINT"
     changes_locs = False
+    cites = (Cite("10.1038/nmeth.3804", "qPAINT"),
+             Cite("10.1038/nprot.2017.024", "the influx calibration (Picasso)"))
     version = "2"        # 2: a qPAINT per layer Binding kinetics measured
     evaluator = PATH
 

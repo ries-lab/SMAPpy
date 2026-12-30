@@ -23,7 +23,7 @@ import numpy as np
 from ..locs import Localizations
 from ..mathparse import remember
 from ..render import positions
-from . import Context, FormState, Plugin, Result, param, register
+from . import Cite, Context, FormState, Plugin, Result, param, register
 
 INSIDE, OUTSIDE = 1.0, 0.0
 
@@ -99,6 +99,8 @@ class MarkRegion(Plugin):
     name = "Mark region"
     Settings = MarkSettings
     changes_locs = True
+    cites = (Cite("10.1109/TSMC.1979.4310076", "the image's threshold",
+                  when={"region": "image", "image.threshold": "otsu"}),)
     grouping = "ungrouped"
     version = "1"
 

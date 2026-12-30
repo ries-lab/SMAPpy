@@ -76,7 +76,9 @@ that is all.  A help page like this one, tests, and a version number are
 yours to decide on.  An assistant will offer them, and for a plugin you mean
 to keep they are worth having: a help page (`cluster_sizes.md` beside
 `cluster_sizes.py`) opens with the **?** like any other, and a test on
-simulated data is how you know the numbers are right.
+simulated data is how you know the numbers are right.  A plugin whose method
+comes from a paper can name it (`cites`), and the paper is then listed with
+the plugin under *File > File properties > Methods*.
 
 ## Sharing a plugin
 

@@ -44,7 +44,7 @@ from typing import Dict, Optional, Tuple
 import numpy as np
 
 from ..locs import Localizations
-from . import layer_param, Context, Plot, Plugin, Result, param, register
+from . import Cite, layer_param, Context, Plot, Plugin, Result, param, register
 
 SIM_FILTER = "Simulations (*.sim.yaml);;All files (*)"
 
@@ -364,6 +364,7 @@ class GroundTruth(Plugin):
     Settings = GroundTruthSettings
     name = "Compare to ground truth"
     changes_locs = False
+    cites = (Cite("10.1038/s41592-019-0364-4", "pairing with the truth and the Jaccard index"),)
     # the truth is matched frame by frame
     grouping = "ungrouped"
     # 2: dim spots not counted by default; a z radius.  3: a drift-corrected

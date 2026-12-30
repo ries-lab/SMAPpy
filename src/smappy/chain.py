@@ -631,7 +631,11 @@ class ChainPlugin(Plugin):
                             "version": cls.version, "grouping": grouping or "layer",
                             "changed": changed, "seconds": round(seconds, 3),
                             "text": result.text,
-                            "values": _plain(settings_values(own))})
+                            "values": _plain(settings_values(own)),
+                            # what the step's own record adds: a fit's *after
+                            # the fit*, an inner chain's steps, the papers
+                            **{k: v for k, v in (result.log or {}).items()
+                               if k in ("steps", "cites")}})
             results[key] = result
             for figure in result.figures():
                 name = f"{label}: {figure.name}" if figure.name else label

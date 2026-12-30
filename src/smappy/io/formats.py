@@ -30,7 +30,7 @@ from .column_types import narrow, narrow_all, stored_itemsize
 # acquisition of one file: a file's own metadata is everything else
 # (`own_metadata`).  Kept out of `FileInfo.metadata`, which would otherwise
 # hold a saved session's history and file list inside each of its files.
-SESSION_KEYS = ("files", "history", "roi", "roi_project", "id_regions", "session",
+SESSION_KEYS = ("files", "history", "analyses", "roi", "roi_project", "id_regions", "session",
                 "named_transformations", "gui", "bounds", "derived", "grouped")
 
 

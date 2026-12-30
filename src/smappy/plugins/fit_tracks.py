@@ -37,7 +37,7 @@ from ..traces import (
     WALK_MIN_PROGRESS,
 )
 from ..track_fit import LOOSE_FILTER, USUAL_FILTER
-from . import Context, FormState, Plot, Result, param, register
+from . import Cite, Context, FormState, Plot, Result, param, register
 from .after_fit import Finished
 from .fit import (
     CameraSettings,
@@ -313,6 +313,7 @@ class FitTracks(_FitPlugin):
                    "layer taken out, dim fits kept along the motion filter's paths, two colours' "
                    "halves overlaid by beads, linked into tracks, the tracks as regions.")
     Settings = TrackFitSettings
+    cites = (Cite("10.1038/nmeth.1449", "the maximum likelihood fit"),)
     version = "3"
     channel_part = "choice"
     preview_help = ("one frame of each half with the frames the median needs around it: raw, "

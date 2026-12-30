@@ -28,7 +28,7 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
-from . import Context, FormState, Notice, Plot, Plugin, Result, Stopped, param, register
+from . import Cite, Context, FormState, Notice, Plot, Plugin, Result, Stopped, param, register
 
 TIFF_FILTER = "Bead scans (*.tif *.tiff *.ome.tif *.msr *.obf);;All files (*)"
 
@@ -289,6 +289,8 @@ class ScannedBeamCalibration(Plugin):
                    "enters the objective, the SLM pattern's place, step and size, the aberrations -- to "
                    "characterise and align it")
     changes_locs = False
+    cites = (Cite("10.1038/s41592-024-02282-x", "the model it extends (uiPSF)"),
+             Cite("10.1098/rspa.1959.0200", "vectorial focusing"))
     Settings = ScannedBeamSettings
     version = "3"
 

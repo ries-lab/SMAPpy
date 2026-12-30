@@ -186,7 +186,7 @@ import numpy as np
 from ..frc import (FPC, FRC, THRESHOLD as THRESHOLD_LINE, blur_envelope,
                    envelope_resolution, fpc_resolution, frc_resolution)
 from ..locs import Localizations, frames_apart
-from . import Context, Plot, Plugin, Result, param, register
+from . import Cite, Context, Plot, Plugin, Result, param, register
 from .statistics import (MIN_FOR_FIT, PRECISION_FIELDS, PRECISION_Z_FIELDS,
                          precision_density, precision_model)
 
@@ -1454,6 +1454,10 @@ class LocalizationPrecision(Plugin):
 
     Settings = PrecisionSettings
     changes_locs = False
+    cites = (Cite("10.1007/s00418-014-1192-3", "NeNA", when={"pairwise": True}),
+             Cite("10.1073/pnas.0409487102", "the distribution of the distance between two localizations",
+                  when={"pairwise": True}),
+             Cite("10.1038/nmeth.2448", "Fourier ring correlation", when={"frc": True}))
     # NeNA pairs a localization with the next frame's: the repeats grouping merges
     grouping = "ungrouped"
     version = "8"        # 2: finds a SMAPpy 3D fit's z precision, z_err_nm

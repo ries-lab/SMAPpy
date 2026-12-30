@@ -36,7 +36,7 @@ import numpy as np
 
 from .. import molecules as mol
 from ..locs import Localizations
-from . import (layer_param, Context, FormState, Plot, Plugin, Result, Stopped, param, register,
+from . import (Cite, layer_param, Context, FormState, Plot, Plugin, Result, Stopped, param, register,
                settings_values)
 
 METHODS = (("centres", "centres (RESI)"), ("g5m", "G5M"))
@@ -117,6 +117,10 @@ class MolecularMapping(Plugin):
 
     Settings = MolecularMappingSettings
     changes_locs = True
+    cites = (Cite("10.1038/s41586-023-05925-9", "RESI, one centre per cluster",
+                  when={"method": "centres"}),
+             Cite("10.1038/s41467-026-70198-5", "G5M", when={"method": "g5m"}),
+             Cite("10.1038/nprot.2017.024", "the code it is ported from (Picasso)"))
     grouping = "ungrouped"
     version = "3"
     # 3: from all visible layers together, or the one *layer* names, where it read layer 1

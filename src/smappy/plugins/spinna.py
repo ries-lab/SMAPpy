@@ -30,7 +30,7 @@ from typing import Any, Dict, List, Optional
 
 import numpy as np
 
-from . import (Context, FormState, Notice, Plot, Plugin, PreflightChoice, PreflightQuestion,
+from . import (Cite, Context, FormState, Notice, Plot, Plugin, PreflightChoice, PreflightQuestion,
                Result, Stopped, param, register)
 
 SHIPPED = Path(__file__).resolve().parent.parent / "data" / "spinna_structures"
@@ -176,6 +176,10 @@ class Spinna(Plugin):
 
     Settings = SpinnaSettings
     changes_locs = False
+    cites = (Cite("10.1038/s41467-025-59500-z", "SPINNA"),
+             Cite("10.1038/s41592-024-02242-5", "the labelling efficiency from a reference tag",
+                  when={"fit": "efficiency"}),
+             Cite("10.1038/nprot.2017.024", "the code it is ported from (Picasso)"))
     per_region = True
     version = "1"
 

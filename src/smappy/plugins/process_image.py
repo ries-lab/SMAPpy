@@ -30,7 +30,7 @@ from typing import Callable, List, Optional, Tuple
 
 import numpy as np
 
-from . import Context, FormState, Notice, Plot, Plugin, Result, param, register
+from . import Cite, Context, FormState, Notice, Plot, Plugin, Result, param, register
 
 
 def _no_image():
@@ -150,6 +150,10 @@ class ProcessImage(Plugin):
                    "layer at the original's place.")
     Settings = ProcessImageSettings
     changes_locs = False
+    cites = (Cite("10.1364/OE.20.002081", "the wavelet background",
+                  when={"background": True, "bg.method": "wavelet"}),
+             Cite("10.1109/MC.1983.1654163", "the rolling ball",
+                  when={"background": True, "bg.method": "ball"}))
     version = "1"
     preview_help = "the original, the background and the result, nothing added"
 

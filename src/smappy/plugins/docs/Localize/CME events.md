@@ -249,3 +249,13 @@ rate too low for the events.
   functions of an endocytic checkpoint.  *Dev Cell* 26:279–291.
   [doi:10.1016/j.devcel.2013.06.019](https://doi.org/10.1016/j.devcel.2013.06.019)
   -- the buffers, categories, significance and the method this follows.
+* Smith CS, Joseph N, Rieger B, Lidke KA. Fast, single-molecule localization
+  that achieves theoretically minimum uncertainty. *Nature Methods* 7, 373-375
+  (2010).
+  [doi:10.1038/nmeth.1449](https://doi.org/10.1038/nmeth.1449)
+  -- the maximum likelihood fit.
+* Huang F, Hartwich TMP, Rivera-Molina FE, et al. Video-rate nanoscopy using
+  sCMOS camera–specific single-molecule localization algorithms. *Nature
+  Methods* 10, 653-658 (2013).
+  [doi:10.1038/nmeth.2488](https://doi.org/10.1038/nmeth.2488)
+  -- the camera's noise per pixel.

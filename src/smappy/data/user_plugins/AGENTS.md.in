@@ -191,6 +191,12 @@ table is made from the localizations, not the merged blinks).
 * `follow_roi = True` -- for work taking tens of milliseconds: a tick that
   re-runs it while the ROI is dragged.
 * `version = "2"` -- bump it when a change moves the numbers.
+* `cites = (Cite("10.1038/nmeth.3579", "Voronoi clustering",
+  reference="Levet F, et al. SR-Tesseler. Nat Methods 12, 1065 (2015)."),)`
+  -- the papers the method, idea or code came from (`from smappy.plugins
+  import Cite`), listed with the plugin's name under *File > File properties >
+  Methods*.  `when={"algorithm": "voronoi"}`: only for that setting.  Optional;
+  only papers you have checked.
 
 ## Checking it
 

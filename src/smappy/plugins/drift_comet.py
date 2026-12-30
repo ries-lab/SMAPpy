@@ -15,7 +15,7 @@ from typing import Dict, Optional
 
 from ..drift import (DriftSettings, estimate_cost, estimate_drift, is_fourpi,
                      merge_from_session, z_knot_frames)
-from . import (layer_param, Context, FormState, ParamInfo, Plugin, PreflightChoice,
+from . import (Cite, layer_param, Context, FormState, ParamInfo, Plugin, PreflightChoice,
                PreflightQuestion, Result, register)
 from .drift_result import KeepsDrift, drift_result, estimate_per_file, merged_blinks
 
@@ -36,6 +36,9 @@ class CometDrift(KeepsDrift, Plugin):
     description = ("Estimate drift from the selected localizations with COMET "
                    "and subtract it from all of them.")
     changes_locs = True
+    cites = (Cite("10.64898/2026.03.27.714864", "COMET, the method and its code"),
+             Cite("10.1364/OE.426620", "the precision weighting and the error from split halves (DME)"),
+             Cite("10.1364/OE.22.015982", "the RCC run first", when={"rcc_prepass": True}))
     # the correction moves every localization, and the estimate reads frames
     grouping = "ungrouped"
     Settings = CometLayerSettings

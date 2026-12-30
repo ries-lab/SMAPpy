@@ -26,7 +26,7 @@ from typing import Optional
 
 import numpy as np
 
-from . import layer_param, Context, FormState, Plot, Plugin, Result, param, register
+from . import Cite, layer_param, Context, FormState, Plot, Plugin, Result, param, register
 
 #: the share of localizations with a measured cfr above which a bound is set
 MEASURED_FOR_BOUND = 0.5
@@ -52,6 +52,7 @@ class QualityFilter(Plugin):
     Settings = QualityFilterSettings
     # writes trace_cfr where cfr is measured once a trace
     changes_locs = True
+    cites = (Cite("pyminflux", "the automatic cfr and efo thresholds"),)
     grouping = "ungrouped"
     # 2: cfr measured once a trace cut per trace, on trace_cfr
     version = "3"

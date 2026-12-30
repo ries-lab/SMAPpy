@@ -55,7 +55,7 @@ from typing import Optional
 
 import numpy as np
 
-from . import layer_param, Context, FormState, Plot, Plugin, Result, Stopped, param, register
+from . import Cite, layer_param, Context, FormState, Plot, Plugin, Result, Stopped, param, register
 from ..group import TRACK_COLUMNS_KEY, length_column
 from ..locs import Localizations
 from ..region_runs import merge_ids, replaced_rows
@@ -155,6 +155,7 @@ class LinkTracks(Plugin):
 
     Settings = LinkTracksSettings
     changes_locs = True
+    cites = (Cite("10.1006/jcis.1996.0217", "the global assignment", when={"algorithm": "global"}),)
     # tracks are of localizations: a merged blink is a piece of a track
     grouping = "ungrouped"
     version = "6"

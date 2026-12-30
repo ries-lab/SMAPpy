@@ -27,7 +27,7 @@ from typing import Optional
 import numpy as np
 
 from ..locs import Localizations
-from . import Context, FormState, Notice, Plot, Plugin, Result, param, register
+from . import Cite, Context, FormState, Notice, Plot, Plugin, Result, param, register
 
 NEEDS = ("phase_rad", "phase_err_rad")
 SOURCES = (("fit", "as fitted"), ("file", "from a model file"))
@@ -299,6 +299,9 @@ class FourPiZ(Plugin):
 
     Settings = FourPiZSettings
     changes_locs = True
+    cites = (Cite("10.1016/j.cell.2016.06.016", "the phase unwrapped by the astigmatic z"),
+             Cite("10.1364/OL.397754", "the IAB model, phase and envelope apart"),
+             Cite("10.1038/s41592-022-01465-8", "following the cavity's phase over time"))
     grouping = "ungrouped"
     version = "2"
 

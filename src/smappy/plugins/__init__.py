@@ -17,6 +17,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Type
 
 import numpy as np
 
+from ..citations import Cite  # noqa: F401  (re-exported)
 from ..locs import Localizations
 from ..params import _META, ParamInfo, param  # noqa: F401  (re-exported)
 from .discovery import USER_GROUP, USER_ROOT, Diagnostic, PluginRef, scan
@@ -1212,6 +1213,11 @@ class Plugin:
     # changed and skips one whose have not: a fix that leaves this alone is a
     # fix the old results are taken to agree with.
     version: str = "1"
+    # The papers its method, its idea or its code came from (`citations.Cite`),
+    # each with the settings under which it applies where the plugin offers
+    # several methods.  What *File properties > Methods* lists beside the
+    # plugin's name (`smappy.methods`); empty for a plugin with none.
+    cites: Tuple[Cite, ...] = ()
     # "grouped" or "ungrouped" for a plugin that can only work on one of the
     # two tables; None for one that takes whichever the layer, the chain or
     # the user says (see `Context.table`).  A requirement, not a preference:

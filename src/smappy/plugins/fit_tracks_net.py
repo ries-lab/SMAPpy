@@ -29,7 +29,7 @@ from ..traces import (
     WALK_MIN_ECCENTRICITY,
     WALK_MIN_PROGRESS,
 )
-from . import Context, FormState, Plot, Result, param, register
+from . import Cite, Context, FormState, Plot, Result, param, register
 from ..track_net import LINKERS
 from .after_fit import Finished
 from .fit import (
@@ -210,6 +210,7 @@ class FitTracksNet(FitTracks):
                    "the frame before and each localization's motion state, linked in two layers, cut at jumps "
                    "and walking turns, the halves overlaid by beads, the tracks as regions.")
     Settings = NetTrackFitSettings
+    cites = (Cite("10.1038/s41592-021-01236-x", "the network it descends from (DECODE)"),)
     version = "4"            # 2: a Gaussian model's widths in the data's pixels (`gaussian_psf.as_widths`)
     # 4: linked by the motion states, forwards and backwards (`tracking.states.link_states_both`)
     #                          3: *auto*, the shipped tier each half's levels call for, by default

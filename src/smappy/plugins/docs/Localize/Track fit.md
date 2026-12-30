@@ -420,3 +420,11 @@ paths' points.  A good result has the walkers' fits on the dynamic layer
 where the raw frame shows a blur of static spots, and the paths' points on
 spots that move from frame to frame.  The far-red half is drawn mirrored, as
 its pixels are cut.
+
+## References
+
+* Smith CS, Joseph N, Rieger B, Lidke KA. Fast, single-molecule localization
+  that achieves theoretically minimum uncertainty. *Nature Methods* 7, 373-375
+  (2010).
+  [doi:10.1038/nmeth.1449](https://doi.org/10.1038/nmeth.1449)
+  -- the maximum likelihood fit.

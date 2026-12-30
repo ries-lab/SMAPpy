@@ -494,3 +494,8 @@ SMAP's 4Pi fitter is `MLE_4Pi`, which ran uiPSF's closed-source fitter
 - Ries J (2020). SMAP: a modular super-resolution microscopy analysis
   platform for SMLM data. *Nat Methods* 17:870-872.
   [doi:10.1038/s41592-020-0938-1](https://doi.org/10.1038/s41592-020-0938-1).
+- Huang F, Hartwich TMP, Rivera-Molina FE, et al. Video-rate nanoscopy using
+  sCMOS camera–specific single-molecule localization algorithms. *Nature
+  Methods* 10, 653-658 (2013).
+  [doi:10.1038/nmeth.2488](https://doi.org/10.1038/nmeth.2488)
+  -- the camera's noise per pixel.

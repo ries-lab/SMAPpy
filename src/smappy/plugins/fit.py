@@ -24,6 +24,7 @@ import numpy as np
 
 # the region's shapes, the test and the copies onto a split chip's other channels are one module's,
 # the PSF calibration's region too (`drawn_region`); kept importable from here
+from .. import citations, methods
 from ..drawn_region import (REGION_STYLE, RegionSettings, _clip_to_rectangle,  # noqa: F401
                             channel_masks, channel_region, in_region, outline, region_copies)
 from ..drawn_region import draw as draw_region  # noqa: F401
@@ -44,7 +45,7 @@ from ..calibrate.medium import (cleared, differs, for_drawing, index_field, medi
                                settle)
 from ..pipeline import FitSettings, fit_stack, provenance
 from ..psf import GaussianPSF, SplinePSF
-from . import (Context, FormState, Notice, ParamInfo, Plot, Plugin, PreflightChoice,
+from . import (Cite, Context, FormState, Notice, ParamInfo, Plot, Plugin, PreflightChoice,
                PreflightQuestion, Result, ShapeEdit, param, register)
 from .after_fit import AfterFitSettings, Finished, finish_localizations  # noqa: F401 (re-exported)
 
@@ -534,6 +535,10 @@ def camera_resolution(settings):
 
 
 # -------------------------------------------------------------------- wrappers
+#: uiPSF, where the pupil models come from (`_FitPlugin.papers`)
+UIPSF = "10.1038/s41592-024-02282-x"
+
+
 class _FitPlugin(Plugin):
     """What every fitter shares: opening the source, the camera, detection,
     streaming, saving.  The four fitters are thin subclasses that say which
@@ -877,6 +882,22 @@ class _FitPlugin(Plugin):
         """The fitted file's record of how it was fitted (`pipeline.provenance`); a fitter
         without a peak finder or a PSF fit (DECODE) records its own."""
         return provenance(camera, finder, model, settings.fit, source=source)
+
+    def papers(self, settings, model) -> List[Dict[str, str]]:
+        """The papers this fit rests on, kept with the fitted file: the class's (`cites`) and, for a
+        calibration file, what made it -- which the settings do not say and the file may not be there to
+        ask later.  A calibration with a pupil model is uiPSF's."""
+        out = citations.cited(self, settings)
+        calibration = getattr(model, "calibration", None) or next(
+            iter(getattr(model, "calibrations", None) or ()), None)
+        try:
+            from ..calibrate.depth import has_model
+            pupil = calibration is not None and has_model(calibration)
+        except Exception:
+            pupil = False
+        if pupil and all(c["key"] != UIPSF for c in out):
+            out.append({"key": UIPSF, "what": "the PSF model learnt from beads (uiPSF)"})
+        return out
 
     def carried_calibration(self, ctx: Context, settings) -> Optional[bytes]:
         """The calibration this run fits with, as the fitted file keeps it (`io.embedded`): the file the
@@ -1670,6 +1691,8 @@ class _FitPlugin(Plugin):
         if carried is not None:
             record[embedded.KEY] = carried
         record["acquisition"] = acquisition(source)
+        cites = self.papers(settings, model)
+        record["fitter"] = methods.fitter_record(self, cites)
         writer = None
         if out is not None:
             writer = LocalizationWriter(out)
@@ -1793,7 +1816,7 @@ class _FitPlugin(Plugin):
         # out *layout: microscope* from it, and without it *after the fit*'s overlay failed
         # (2026-11).  The calibration and DECODE's model too: *Field correction* draws the spline
         # the fit used again from them
-        for key in ("camera", "frame_tags", "acquisition", "warnings", "channels", "calibration",
+        for key in ("fitter", "camera", "frame_tags", "acquisition", "warnings", "channels", "calibration",
                     embedded.KEY, "decode"):
             if record.get(key):
                 collected.metadata[key] = record[key]
@@ -1865,7 +1888,11 @@ class _FitPlugin(Plugin):
                       data={"stats": stats, "kept": finished.kept},
                       written=None if out is None else str(out), saved=out is not None,
                       stopped=stopped, images=[raw] if raw is not None else [],
-                      settings=settings, again=finished.again)
+                      settings=settings, again=finished.again,
+                      # with the run in the session's log: the table's own
+                      # metadata has them, and a save writes the session's
+                      log={"cites": cites,
+                           **({"steps": finished.history} if finished.history else {})})
 
 
 # how often a live fit looks for new frames.  Each block read is fitted at once
@@ -2352,6 +2379,10 @@ class DualSplineFitSettings(_Finishing, _Writing, _Reading):
 class GaussianFit(_FitPlugin):
     description = "Detect and fit with a free-width Gaussian PSF: x, y, photons, sigma."
     Settings = GaussianFitSettings
+    cites = (Cite("10.1038/nmeth.1449", "the maximum likelihood fit and its precision"),
+             Cite("10.1038/nmeth.4661", "the fitter it follows"),
+             Cite("10.1038/nmeth.2488", "the camera's noise per pixel",
+                  when={"fit.per_pixel_noise": True}))
     # 2: the camera's read noise in the likelihood (1 e- without EM gain)
     # 3: nm columns only; the pixel ones (`x_pix`, ...) are no longer written
     # 4: the dynamic cutoff's quantiles nearest-rank, as SMAP takes them
@@ -2417,6 +2448,11 @@ class SplineFit(_LearnsAtRun, _FitPlugin):
     description = ("Detect and fit with an experimental spline PSF from a bead "
                    "calibration: adds z.")
     Settings = SplineFitSettings
+    cites = (Cite("10.1038/nmeth.4661", "the spline PSF model and the fitter"),
+             Cite("10.1038/s41592-024-02282-x", "the PSF model from a pupil, learnt or the microscope's (uiPSF)",
+                  when={"model.source": ("microscope", "insitu")}),
+             Cite("10.1038/nmeth.2488", "the camera's noise per pixel",
+                  when={"fit.per_pixel_noise": True}))
     # 2: the camera's read noise in the likelihood (1 e- without EM gain)
     # 3: a SMAP calibration is x-flipped only if SMAP flipped its beads
     #    (`EMon`), no longer for any non-zero `emmirror` ("no mirror" is 2)
@@ -3542,6 +3578,12 @@ class DualSplineFit(_LearnsAtRun, _TwoChannelFit):
     #     (`psf.signal_integral`), a linked N the total over both halves (Jonas, 2026-11-22)
     # 19: *map* from this movie measured with each half's spline, not a Gaussian (`_ChannelSplines`)
     version = "19"
+    cites = (Cite("10.1038/s41467-022-30719-4", "the global fit of two channels (globLoc)"),
+             Cite("10.1038/nmeth.4661", "the spline PSF model and the fitter"),
+             Cite("10.1038/s41592-024-02282-x", "the PSF model learnt from the data (uiPSF)",
+                  when={"model.source": "insitu"}),
+             Cite("10.1038/nmeth.2488", "the camera's noise per pixel",
+                  when={"fit.per_pixel_noise": True}))
     Settings = DualSplineFitSettings
     calibration_kind = "dual"
 
@@ -4070,6 +4112,10 @@ class DualGaussianFit(_TwoChannelFit):
     # 14: one *channel registration*, the map and the move; over the movie's own map no move unless over time
     # 15: the fit box 7 px by default
     version = "15"
+    cites = (Cite("10.1038/s41467-022-30719-4", "the global fit of two channels (globLoc)"),
+             Cite("10.1038/nmeth.1449", "the maximum likelihood fit and its precision"),
+             Cite("10.1038/nmeth.2488", "the camera's noise per pixel",
+                  when={"fit.per_pixel_noise": True}))
     Settings = DualGaussianFitSettings
 
     def model(self, settings, camera):

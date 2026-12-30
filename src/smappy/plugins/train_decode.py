@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from . import Context, Plugin, Result, register
+from . import Cite, Context, Plugin, Result, register
 
 
 @dataclass
@@ -23,6 +23,7 @@ class TrainDecode(Plugin):
     description = ("train a DECODE network for the DECODE fitter: a prefit of the movie sets what the training "
                    "simulates, the job trains here or on a workstation, and the window follows it; opens its own window")
     changes_locs = False
+    cites = (Cite("10.1038/s41592-021-01236-x", "DECODE"),)
     Settings = TrainDecodeSettings
     version = "1"
     window = "decode training"

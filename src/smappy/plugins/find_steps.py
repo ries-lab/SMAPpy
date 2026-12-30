@@ -17,7 +17,7 @@ from typing import Optional
 
 import numpy as np
 
-from . import layer_param, Context, FormState, Plot, Plugin, Result, param, register, settings_values
+from . import Cite, layer_param, Context, FormState, Plot, Plugin, Result, param, register, settings_values
 from .region_statistics import _id_choices, id_column
 
 LABEL = "Find steps"
@@ -157,6 +157,12 @@ class FindSteps(Plugin):
 
     Settings = FindStepsSettings
     changes_locs = True
+    cites = (Cite("10.1016/j.patter.2021.100256", "AutoStepFinder",
+                  when={"method": "autostepfinder"}),
+             Cite("10.1038/nature04928", "the greedy fit and the counter-fit",
+                  when={"method": "autostepfinder"}),
+             Cite("10.1016/j.bpj.2024.01.008", "BNP-Step, the method and its code",
+                  when={"method": "bnp"}))
     grouping = "ungrouped"
     # in an ROI (the per-region steps) it measures the ROI's molecule and
     # proposes its moving direction as the ROI's angle

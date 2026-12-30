@@ -77,7 +77,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-from . import (layer_param, Context, FormState, Notice, Plot, Result, param, register,
+from . import (Cite, layer_param, Context, FormState, Notice, Plot, Result, param, register,
                settings_values)
 from .. import segmentation
 from .region_column import (TRACE_VALUES, ColumnROIsSettings, column_regions, region_values,
@@ -418,6 +418,9 @@ class SegmentRegions(SegmenterPlugin):
 
     Settings = SegmentSettings
     changes_locs = False
+    cites = (Cite("10.1038/nprot.2017.024", "pick similar (Picasso)", when={"method": "similar"}),
+             Cite("10.1038/s41592-019-0574-9", "the ring template for nuclear pores",
+                  when={"method": "circle"}))
     # from an id column reads the localizations, whose ids they are (the
     # circle template and beads read the ROI manager's own table)
     grouping = "ungrouped"

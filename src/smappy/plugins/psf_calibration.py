@@ -30,7 +30,7 @@ from ..calibrate.insitu_run import InSituModelSettings
 from ..calibrate.molecule_stack import MoleculeStackSettings
 from ..calibrate.pupil import BeadSettings, OpticsSettings, RunSettings, SplineSettings
 from ..drawn_region import RegionSettings
-from . import Context, FormState, Notice, Plot, Plugin, Result, param, register
+from . import Cite, Context, FormState, Notice, Plot, Plugin, Result, param, register
 
 #: the methods by key, as `calibrate.psf_methods.METHODS` has them; the sample follows from the method
 METHOD_KEYS = ("pupil", "average", "elliptical", "molecules", "molecules elliptical", "insitu")
@@ -152,6 +152,12 @@ class PSFCalibration(Plugin):
                    "average or a physical model of the pupil and its aberrations learnt with uiPSF v2; or that "
                    "model learnt in situ from the blinking molecules of a measurement; opens its own window")
     changes_locs = False
+    cites = (Cite("10.1038/s41592-024-02282-x", "the PSF model learnt from the data (uiPSF)",
+                  when={"method": ("pupil", "molecules", "insitu")}),
+             Cite("10.1038/nmeth.4661", "the bead average and its spline",
+                  when={"method": "average"}),
+             Cite("10.1126/science.1153529", "the width against z",
+                  when={"method": ("elliptical", "molecules elliptical")}))
     Settings = PSFCalibrationSettings
     # 2: the bead detection's: merged neighbours cost isolation, doubles by shape left out (`core.judge_shapes`)
     # 3: a run without the window, from settings: detect, calibrate, finish, saved and listed

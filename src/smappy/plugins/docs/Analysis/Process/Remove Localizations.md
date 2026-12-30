@@ -320,3 +320,7 @@ Based on SMAP's `Process/Modify/RemoveLocs`
 * Ries J. SMAP: a modular super-resolution microscopy analysis platform for
   SMLM data. *Nat Methods* 17, 870 (2020).
   [doi:10.1038/s41592-020-0938-1](https://doi.org/10.1038/s41592-020-0938-1)
+* Otsu N. A Threshold Selection Method from Gray-Level Histograms. *IEEE
+  Transactions on Systems, Man, and Cybernetics* 9, 62-66 (1979).
+  [doi:10.1109/TSMC.1979.4310076](https://doi.org/10.1109/TSMC.1979.4310076)
+  -- the image's threshold.

@@ -4,6 +4,7 @@
 include csrc/*.hpp
 include scripts/ci_smoke.py
 include src/smappy/data/*.json
+include src/smappy/data/references.yaml
 include src/smappy/data/*.gui.yaml
 recursive-include src/smappy/data/icons *.svg *.png
 recursive-include src/smappy/data/csv_conversions *.yaml

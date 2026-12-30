@@ -50,7 +50,7 @@ from ..locs import KEPT_BOUNDS, Localizations
 from ..mathparse import remember
 from ..regions import Region
 from ..render import positions
-from . import layer_param, Context, FormState, Plugin, Result, param, register
+from . import Cite, layer_param, Context, FormState, Plugin, Result, param, register
 from .mark_region import ImageMaskSettings
 
 # What the flag means, and the bound a run opens the filter at.  0 and 1
@@ -249,6 +249,12 @@ class RemoveLocalizations(Plugin):
 
     Settings = RemoveSettings
     changes_locs = True
+    cites = (Cite("10.1038/s41592-024-02374-8", "the cores of binding events",
+                  when={"region": "edges"}),
+             Cite("10.1038/nprot.2017.024", "the selection of the cores (Picasso)",
+                  when={"region": "edges"}),
+             Cite("10.1109/TSMC.1979.4310076", "the image's threshold",
+                  when={"region": "image", "image.threshold": "otsu"}))
     # it removes or flags localizations, not blinks
     grouping = "ungrouped"
     version = "2"

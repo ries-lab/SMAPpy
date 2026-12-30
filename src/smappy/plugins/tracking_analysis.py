@@ -43,7 +43,7 @@ from typing import Any, Dict, List, Optional
 
 import numpy as np
 
-from . import (NO_FRAME_TIME, Context, FormState, Plot, Plugin, Result, Stopped,
+from . import (Cite, NO_FRAME_TIME, Context, FormState, Plot, Plugin, Result, Stopped,
                frame_time_notice, param, register, settings_values)
 from ..locs import Localizations
 
@@ -139,6 +139,13 @@ class TrackingAnalysis(Plugin):
 
     Settings = TrackingAnalysisSettings
     changes_locs = False
+    cites = (Cite("10.1103/PhysRevE.82.041914", "the number of MSD points fitted",
+                  when={"msd": True}),
+             Cite("10.1103/PhysRevE.85.061916", "D with the localization error", when={"msd": True}),
+             Cite("10.7554/eLife.33125", "jump distances at several lags (Spot-On)",
+                  when={"jumps": True}),
+             Cite("10.7554/eLife.70169", "the spectrum of D (saSPT)", when={"spectrum": True}),
+             Cite("10.1083/jcb.202208059", "switching states (ExTrack)", when={"switching": True}))
     per_region = True
     # tracks are of localizations, whatever the layer shows
     grouping = "ungrouped"

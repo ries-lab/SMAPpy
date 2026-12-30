@@ -281,7 +281,9 @@ def actions_of(window) -> Dict[str, Action]:
                {"name": {"type": "string"}, "colour": {"type": "string"}},
                ("name",), shows=True),
         Action("File/File properties", "A file's frame time, which turns frames "
-               "into seconds; null: not known.", frame_time,
+               "into seconds; null: not known.  (Its Methods page -- what was "
+               "done, with the papers to cite -- is run_plugin "
+               "Analysis/Process/History with show = \"methods\".)", frame_time,
                {"frame_time_ms": {"type": ["number", "null"]},
                 "file": {"type": "integer", "description": "the file's number, default 0"}},
                ("frame_time_ms",)),

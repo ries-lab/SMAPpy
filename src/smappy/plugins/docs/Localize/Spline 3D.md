@@ -794,3 +794,13 @@ main changes:
 * Ries J. SMAP: a modular super-resolution microscopy analysis platform for
   SMLM data. *Nat Methods* 17, 870 (2020).
   [doi:10.1038/s41592-020-0938-1](https://doi.org/10.1038/s41592-020-0938-1)
+* Liu S, Chen J, Hellgoth J, et al. Universal inverse modeling of point spread
+  functions for SMLM localization and microscope characterization. *Nature
+  Methods* 21, 1082-1093 (2024).
+  [doi:10.1038/s41592-024-02282-x](https://doi.org/10.1038/s41592-024-02282-x)
+  -- the PSF model from a pupil, learnt or the microscope's (uiPSF).
+* Huang F, Hartwich TMP, Rivera-Molina FE, et al. Video-rate nanoscopy using
+  sCMOS camera–specific single-molecule localization algorithms. *Nature
+  Methods* 10, 653-658 (2013).
+  [doi:10.1038/nmeth.2488](https://doi.org/10.1038/nmeth.2488)
+  -- the camera's noise per pixel.

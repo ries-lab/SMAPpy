@@ -18,3 +18,11 @@ fitter's movie, camera and calibration as its start.
 This section only opens the window, with the *Open* button in its title bar.
 In a script, a job folder is prepared with `smappy.training.job.write` and
 trained with `smappy-decode train FOLDER`.
+
+## References
+
+* Speiser A, Müller LR, Hoess P, et al. Deep learning enables fast and dense
+  single-molecule localization with high accuracy. *Nature Methods* 18,
+  1082-1090 (2021).
+  [doi:10.1038/s41592-021-01236-x](https://doi.org/10.1038/s41592-021-01236-x)
+  -- DECODE.

@@ -52,7 +52,7 @@ from typing import Optional
 import numpy as np
 
 from ..channels import FourPiChannelsSettings
-from . import Context, FormState, Notice, Plot, Result, param, register
+from . import Cite, Context, FormState, Notice, Plot, Result, param, register
 from .fit import (
     CameraMetadata,
     CameraSettings,
@@ -497,6 +497,7 @@ def last_verdict(ctx: Optional[Context], settings) -> list:
 class DecodeFit(_FitPlugin):
     description = "Deep-learning fitter for high densities (DECODE)."
     Settings = DecodeFitSettings
+    cites = (Cite("10.1038/s41592-021-01236-x", "localization by a neural network (DECODE)"),)
     version = "4"            # 3: a Gaussian model's widths in the data's pixels (`gaussian_psf.as_widths`); 4: another
     #                          camera's frames rescaled by the excess noise (`suited.noise_scale`)
     channel_part = "none"
@@ -635,6 +636,16 @@ class DecodeFit(_FitPlugin):
     def engine(self, settings, camera, finder, model, source=None):
         from ..window_engine import WindowEngine
         return WindowEngine(camera, model)
+
+    def papers(self, settings, model) -> list:
+        """DECODE's, and those of the network the model file says it is."""
+        out = super().papers(settings, model)
+        meta = getattr(model, "metadata", None) or {}
+        if meta.get("method") == "decode-plex":
+            out.append({"key": "10.64898/2026.07.24.740199", "what": "the network for two channels (DECODE-Plex)"})
+        if meta.get("field"):
+            out.append({"key": "10.1038/s41592-023-01775-5", "what": "a PSF that depends on the field (FD-DeepLoc)"})
+        return out
 
     def provenance(self, camera, finder, model, settings, source) -> dict:
         from ..pipeline import _version

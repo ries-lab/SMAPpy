@@ -17,7 +17,7 @@ from typing import Dict, Optional
 
 import numpy as np
 
-from . import (layer_param, 
+from . import (Cite, layer_param, 
     Context,
     FormState,
     Notice,
@@ -210,6 +210,7 @@ class ClassifyTracks(Plugin):
                    "chance, and counted per lit area.")
     Settings = ClassifyTracksSettings
     changes_locs = True
+    cites = (Cite("10.1103/PhysRevE.82.011917", "the motion blur of diffusing tracks"),)
     grouping = "ungrouped"
     version = "6"
     # 4: from all visible layers together, or the one *layer* names, where it read layer 1

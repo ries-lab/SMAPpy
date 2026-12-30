@@ -1,0 +1,964 @@
+# The papers the plugins cite (`smappy.citations`), by DOI; one without a DOI under a name.
+# From Crossref (2026-12).  To add one: the key a plugin's `Cite` names, authors as
+# "Family, Given", the journal in full; `type` for what is not a journal article
+# (preprint, chapter, software) and `url` where there is no DOI.
+10.1006/jcis.1996.0217:
+  authors:
+  - Crocker, John C.
+  - Grier, David G.
+  title: Methods of Digital Video Microscopy for Colloidal Studies
+  journal: Journal of Colloid and Interface Science
+  volume: '179'
+  pages: 298-310
+  year: 1996
+10.1007/978-3-642-37456-2_14:
+  authors:
+  - Campello, Ricardo J. G. B.
+  - Moulavi, Davoud
+  - Sander, Joerg
+  title: Density-Based Clustering Based on Hierarchical Density Estimates
+  type: chapter
+  journal: Lecture Notes in Computer Science
+  pages: 160-172
+  year: 2013
+10.1007/s00418-014-1192-3:
+  authors:
+  - Endesfelder, Ulrike
+  - Malkusch, Sebastian
+  - Fricke, Franziska
+  - Heilemann, Mike
+  title: A simple method to estimate the average localization precision of a single-molecule localization
+    microscopy experiment
+  journal: Histochemistry and Cell Biology
+  volume: '141'
+  pages: 629-638
+  year: 2014
+10.1016/j.bpj.2009.05.039:
+  authors:
+  - Kiskowski, Maria A.
+  - Hancock, John F.
+  - Kenworthy, Anne K.
+  title: On the Use of Ripley's K-Function and Its Derivatives to Analyze Domain Size
+  journal: Biophysical Journal
+  volume: '97'
+  pages: 1095-1103
+  year: 2009
+10.1016/j.bpj.2024.01.008:
+  authors:
+  - Rojewski, Alex
+  - Schweiger, Max
+  - Sgouralis, Ioannis
+  - Comstock, Matthew
+  - Pressé, Steve
+  title: An accurate probabilistic step finder for time-series analysis
+  journal: Biophysical Journal
+  volume: '123'
+  pages: 2749-2764
+  year: 2024
+10.1016/j.cell.2016.06.016:
+  authors:
+  - Huang, Fang
+  - Sirinakis, George
+  - Allgeyer, Edward S.
+  - Schroeder, Lena K.
+  - Duim, Whitney C.
+  - Kromann, Emil B.
+  - Phan, Thomy
+  - Rivera-Molina, Felix E.
+  - Myers, Jordan R.
+  - Irnov, Irnov
+  - Lessard, Mark
+  - Zhang, Yongdeng
+  - Handel, Mary Ann
+  - Jacobs-Wagner, Christine
+  - Lusk, C. Patrick
+  - Rothman, James E.
+  - Toomre, Derek
+  - Booth, Martin J.
+  - Bewersdorf, Joerg
+  title: Ultra-High Resolution 3D Imaging of Whole Cells
+  journal: Cell
+  volume: '166'
+  pages: 1028-1040
+  year: 2016
+10.1016/j.devcel.2013.06.019:
+  authors:
+  - Aguet, François
+  - Antonescu, Costin N.
+  - Mettlen, Marcel
+  - Schmid, Sandra L.
+  - Danuser, Gaudenz
+  title: Advances in Analysis of Low Signal-to-Noise Images Link Dynamin and AP2 to the Functions of an
+    Endocytic Checkpoint
+  journal: Developmental Cell
+  volume: '26'
+  pages: 279-291
+  year: 2013
+10.1016/j.patter.2021.100256:
+  authors:
+  - Loeff, Luuk
+  - Kerssemakers, Jacob W.J.
+  - Joo, Chirlmin
+  - Dekker, Cees
+  title: 'AutoStepfinder: A fast and automated step detection method for single-molecule analysis'
+  journal: Patterns
+  volume: '2'
+  pages: '100256'
+  year: 2021
+10.1021/nl801471d:
+  authors:
+  - Bossi, Mariano
+  - Fölling, Jonas
+  - Belov, Vladimir N.
+  - Boyarskiy, Vadim P.
+  - Medda, Rebecca
+  - Egner, Alexander
+  - Eggeling, Christian
+  - Schönle, Andreas
+  - Hell, Stefan W.
+  title: Multicolor Far-Field Fluorescence Nanoscopy through Isolated Detection of Distinct Molecular
+    Species
+  journal: Nano Letters
+  volume: '8'
+  pages: 2463-2468
+  year: 2008
+10.1038/nature04928:
+  authors:
+  - Kerssemakers, Jacob W. J.
+  - Laura Munteanu, E.
+  - Laan, Liedewij
+  - Noetzel, Tim L.
+  - Janson, Marcel E.
+  - Dogterom, Marileen
+  title: Assembly dynamics of microtubules at molecular resolution
+  journal: Nature
+  volume: '442'
+  pages: 709-712
+  year: 2006
+10.1038/nmeth.1449:
+  authors:
+  - Smith, Carlas S
+  - Joseph, Nikolai
+  - Rieger, Bernd
+  - Lidke, Keith A
+  title: Fast, single-molecule localization that achieves theoretically minimum uncertainty
+  journal: Nature Methods
+  volume: '7'
+  pages: 373-375
+  year: 2010
+10.1038/nmeth.1704:
+  authors:
+  - Sengupta, Prabuddha
+  - Jovanovic-Talisman, Tijana
+  - Skoko, Dunja
+  - Renz, Malte
+  - Veatch, Sarah L
+  - Lippincott-Schwartz, Jennifer
+  title: Probing protein heterogeneity in the plasma membrane using PALM and pair correlation analysis
+  journal: Nature Methods
+  volume: '8'
+  pages: 969-975
+  year: 2011
+10.1038/nmeth.2448:
+  authors:
+  - Nieuwenhuizen, Robert P J
+  - Lidke, Keith A
+  - Bates, Mark
+  - Puig, Daniela Leyton
+  - Grünwald, David
+  - Stallinga, Sjoerd
+  - Rieger, Bernd
+  title: Measuring image resolution in optical nanoscopy
+  journal: Nature Methods
+  volume: '10'
+  pages: 557-562
+  year: 2013
+10.1038/nmeth.2488:
+  authors:
+  - Huang, Fang
+  - Hartwich, Tobias M P
+  - Rivera-Molina, Felix E
+  - Lin, Yu
+  - Duim, Whitney C
+  - Long, Jane J
+  - Uchil, Pradeep D
+  - Myers, Jordan R
+  - Baird, Michelle A
+  - Mothes, Walther
+  - Davidson, Michael W
+  - Toomre, Derek
+  - Bewersdorf, Joerg
+  title: Video-rate nanoscopy using sCMOS camera–specific single-molecule localization algorithms
+  journal: Nature Methods
+  volume: '10'
+  pages: 653-658
+  year: 2013
+10.1038/nmeth.3579:
+  authors:
+  - Levet, Florian
+  - Hosy, Eric
+  - Kechkar, Adel
+  - Butler, Corey
+  - Beghin, Anne
+  - Choquet, Daniel
+  - Sibarita, Jean-Baptiste
+  title: 'SR-Tesseler: a method to segment and quantify localization-based super-resolution microscopy
+    data'
+  journal: Nature Methods
+  volume: '12'
+  pages: 1065-1071
+  year: 2015
+10.1038/nmeth.3804:
+  authors:
+  - Jungmann, Ralf
+  - Avendaño, Maier S
+  - Dai, Mingjie
+  - Woehrstein, Johannes B
+  - Agasti, Sarit S
+  - Feiger, Zachary
+  - Rodal, Avital
+  - Yin, Peng
+  title: Quantitative super-resolution imaging with qPAINT
+  journal: Nature Methods
+  volume: '13'
+  pages: 439-442
+  year: 2016
+10.1038/nmeth.4605:
+  authors:
+  - Culley, Siân
+  - Albrecht, David
+  - Jacobs, Caron
+  - Pereira, Pedro Matos
+  - Leterrier, Christophe
+  - Mercer, Jason
+  - Henriques, Ricardo
+  title: Quantitative mapping and minimization of super-resolution optical imaging artifacts
+  journal: Nature Methods
+  volume: '15'
+  pages: 263-266
+  year: 2018
+10.1038/nmeth.4661:
+  authors:
+  - Li, Yiming
+  - Mund, Markus
+  - Hoess, Philipp
+  - Deschamps, Joran
+  - Matti, Ulf
+  - Nijmeijer, Bianca
+  - Sabinina, Vilma Jimenez
+  - Ellenberg, Jan
+  - Schoen, Ingmar
+  - Ries, Jonas
+  title: Real-time 3D single-molecule localization using experimental point spread functions
+  journal: Nature Methods
+  volume: '15'
+  pages: 367-369
+  year: 2018
+10.1038/nprot.2017.024:
+  authors:
+  - Schnitzbauer, Joerg
+  - Strauss, Maximilian T
+  - Schlichthaerle, Thomas
+  - Schueder, Florian
+  - Jungmann, Ralf
+  title: Super-resolution microscopy with DNA-PAINT
+  journal: Nature Protocols
+  volume: '12'
+  pages: 1198-1228
+  year: 2017
+10.1038/s41467-021-22606-1:
+  authors:
+  - Schlichthaerle, Thomas
+  - Lindner, Caroline
+  - Jungmann, Ralf
+  title: Super-resolved visualization of single DNA-based tension sensors in cell adhesion
+  journal: Nature Communications
+  volume: '12'
+  pages: '2510'
+  year: 2021
+10.1038/s41467-022-30719-4:
+  authors:
+  - Li, Yiming
+  - Shi, Wei
+  - Liu, Sheng
+  - Cavka, Ivana
+  - Wu, Yu-Le
+  - Matti, Ulf
+  - Wu, Decheng
+  - Koehler, Simone
+  - Ries, Jonas
+  title: Global fitting for high-accuracy multi-channel single-molecule localization
+  journal: Nature Communications
+  volume: '13'
+  pages: '3133'
+  year: 2022
+10.1038/s41467-025-59500-z:
+  authors:
+  - Masullo, Luciano A.
+  - Kowalewski, Rafal
+  - Honsa, Monique
+  - Heinze, Larissa
+  - Xu, Shuhan
+  - Steen, Philipp R.
+  - Grabmayr, Heinrich
+  - Pachmayr, Isabelle
+  - Reinhardt, Susanne C. M.
+  - Perovic, Ana
+  - Kwon, Jisoo
+  - Oxley, Ethan P.
+  - Dickins, Ross A.
+  - Bastings, Maartje M. C.
+  - Parish, Ian A.
+  - Jungmann, Ralf
+  title: Spatial and stoichiometric in situ analysis of biomolecular oligomerization at single-protein
+    resolution
+  journal: Nature Communications
+  volume: '16'
+  pages: '4202'
+  year: 2025
+10.1038/s41467-026-70198-5:
+  authors:
+  - Kowalewski, Rafal
+  - Reinhardt, Susanne C. M.
+  - Pachmayr, Isabelle
+  - Xu, Shuhan
+  - Masullo, Luciano A.
+  - Jungmann, Ralf
+  title: Molecular mapping in DNA-PAINT via modified Gaussian Mixture Modeling
+  journal: Nature Communications
+  volume: '17'
+  pages: '2315'
+  year: 2026
+10.1038/s41586-023-05925-9:
+  authors:
+  - Reinhardt, Susanne C. M.
+  - Masullo, Luciano A.
+  - Baudrexel, Isabelle
+  - Steen, Philipp R.
+  - Kowalewski, Rafal
+  - Eklund, Alexandra S.
+  - Strauss, Sebastian
+  - Unterauer, Eduard M.
+  - Schlichthaerle, Thomas
+  - Strauss, Maximilian T.
+  - Klein, Christian
+  - Jungmann, Ralf
+  title: Ångström-resolution fluorescence microscopy
+  journal: Nature
+  volume: '617'
+  pages: 711-716
+  year: 2023
+10.1038/s41592-019-0364-4:
+  authors:
+  - Sage, Daniel
+  - Pham, Thanh-An
+  - Babcock, Hazen
+  - Lukes, Tomas
+  - Pengo, Thomas
+  - Chao, Jerry
+  - Velmurugan, Ramraj
+  - Herbert, Alex
+  - Agrawal, Anurag
+  - Colabrese, Silvia
+  - Wheeler, Ann
+  - Archetti, Anna
+  - Rieger, Bernd
+  - Ober, Raimund
+  - Hagen, Guy M.
+  - Sibarita, Jean-Baptiste
+  - Ries, Jonas
+  - Henriques, Ricardo
+  - Unser, Michael
+  - Holden, Seamus
+  title: 'Super-resolution fight club: assessment of 2D and 3D single-molecule localization microscopy
+    software'
+  journal: Nature Methods
+  volume: '16'
+  pages: 387-395
+  year: 2019
+10.1038/s41592-019-0574-9:
+  authors:
+  - Thevathasan, Jervis Vermal
+  - Kahnwald, Maurice
+  - Cieśliński, Konstanty
+  - Hoess, Philipp
+  - Peneti, Sudheer Kumar
+  - Reitberger, Manuel
+  - Heid, Daniel
+  - Kasuba, Krishna Chaitanya
+  - Hoerner, Sarah Janice
+  - Li, Yiming
+  - Wu, Yu-Le
+  - Mund, Markus
+  - Matti, Ulf
+  - Pereira, Pedro Matos
+  - Henriques, Ricardo
+  - Nijmeijer, Bianca
+  - Kueblbeck, Moritz
+  - Sabinina, Vilma Jimenez
+  - Ellenberg, Jan
+  - Ries, Jonas
+  title: Nuclear pores as versatile reference standards for quantitative superresolution microscopy
+  journal: Nature Methods
+  volume: '16'
+  pages: 1045-1053
+  year: 2019
+10.1038/s41592-020-0938-1:
+  authors:
+  - Ries, Jonas
+  title: 'SMAP: a modular super-resolution microscopy analysis platform for SMLM data'
+  journal: Nature Methods
+  volume: '17'
+  pages: 870-872
+  year: 2020
+10.1038/s41592-021-01236-x:
+  authors:
+  - Speiser, Artur
+  - Müller, Lucas-Raphael
+  - Hoess, Philipp
+  - Matti, Ulf
+  - Obara, Christopher J.
+  - Legant, Wesley R.
+  - Kreshuk, Anna
+  - Macke, Jakob H.
+  - Ries, Jonas
+  - Turaga, Srinivas C.
+  title: Deep learning enables fast and dense single-molecule localization with high accuracy
+  journal: Nature Methods
+  volume: '18'
+  pages: 1082-1090
+  year: 2021
+10.1038/s41592-022-01465-8:
+  authors:
+  - Bates, Mark
+  - Keller-Findeisen, Jan
+  - Przybylski, Adrian
+  - Hüper, Andreas
+  - Stephan, Till
+  - Ilgen, Peter
+  - Cereceda Delgado, Angel R.
+  - D’Este, Elisa
+  - Egner, Alexander
+  - Jakobs, Stefan
+  - Sahl, Steffen J.
+  - Hell, Stefan W.
+  title: Optimal precision and accuracy in 4Pi-STORM using dynamic spline PSF models
+  journal: Nature Methods
+  volume: '19'
+  pages: 603-612
+  year: 2022
+10.1038/s41592-023-01775-5:
+  authors:
+  - Fu, Shuang
+  - Shi, Wei
+  - Luo, Tingdan
+  - He, Yingchuan
+  - Zhou, Lulu
+  - Yang, Jie
+  - Yang, Zhichao
+  - Liu, Jiadong
+  - Liu, Xiaotian
+  - Guo, Zhiyong
+  - Yang, Chengyu
+  - Liu, Chao
+  - Huang, Zhen-li
+  - Ries, Jonas
+  - Zhang, Mingjie
+  - Xi, Peng
+  - Jin, Dayong
+  - Li, Yiming
+  title: Field-dependent deep learning enables high-throughput whole-cell 3D super-resolution imaging
+  journal: Nature Methods
+  volume: '20'
+  pages: 459-468
+  year: 2023
+10.1038/s41592-023-02057-w:
+  authors:
+  - Laine, Romain F.
+  - Heil, Hannah S.
+  - Coelho, Simao
+  - Nixon-Abell, Jonathon
+  - Jimenez, Angélique
+  - Wiesner, Theresa
+  - Martínez, Damián
+  - Galgani, Tommaso
+  - Régnier, Louise
+  - Stubb, Aki
+  - Follain, Gautier
+  - Webster, Samantha
+  - Goyette, Jesse
+  - Dauphin, Aurelien
+  - Salles, Audrey
+  - Culley, Siân
+  - Jacquemet, Guillaume
+  - Hajj, Bassam
+  - Leterrier, Christophe
+  - Henriques, Ricardo
+  title: High-fidelity 3D live-cell nanoscopy through data-driven enhanced super-resolution radial fluctuation
+  journal: Nature Methods
+  volume: '20'
+  pages: 1949-1956
+  year: 2023
+10.1038/s41592-024-02242-5:
+  authors:
+  - Hellmeier, Joschka
+  - Strauss, Sebastian
+  - Xu, Shuhan
+  - Masullo, Luciano A.
+  - Unterauer, Eduard M.
+  - Kowalewski, Rafal
+  - Jungmann, Ralf
+  title: Quantification of absolute labeling efficiency at the single-protein level
+  journal: Nature Methods
+  volume: '21'
+  pages: 1702-1707
+  year: 2024
+10.1038/s41592-024-02282-x:
+  authors:
+  - Liu, Sheng
+  - Chen, Jianwei
+  - Hellgoth, Jonas
+  - Müller, Lucas-Raphael
+  - Ferdman, Boris
+  - Karras, Christian
+  - Xiao, Dafei
+  - Lidke, Keith A.
+  - Heintzmann, Rainer
+  - Shechtman, Yoav
+  - Li, Yiming
+  - Ries, Jonas
+  title: Universal inverse modeling of point spread functions for SMLM localization and microscope characterization
+  journal: Nature Methods
+  volume: '21'
+  pages: 1082-1093
+  year: 2024
+10.1038/s41592-024-02374-8:
+  authors:
+  - Steen, Philipp R.
+  - Unterauer, Eduard M.
+  - Masullo, Luciano A.
+  - Kwon, Jisoo
+  - Perovic, Ana
+  - Jevdokimenko, Kristina
+  - Opazo, Felipe
+  - Fornasiero, Eugenio F.
+  - Jungmann, Ralf
+  title: 'The DNA-PAINT palette: a comprehensive performance analysis of fluorescent dyes'
+  journal: Nature Methods
+  volume: '21'
+  pages: 1755-1762
+  year: 2024
+10.1073/pnas.0409487102:
+  authors:
+  - Churchman, L. Stirling
+  - Ökten, Zeynep
+  - Rock, Ronald S.
+  - Dawson, John F.
+  - Spudich, James A.
+  title: Single molecule high-resolution colocalization of Cy3 and Cy5 attached to macromolecules measures
+    intramolecular distances through time
+  journal: Proceedings of the National Academy of Sciences
+  volume: '102'
+  pages: 1419-1423
+  year: 2005
+10.1083/jcb.202208059:
+  authors:
+  - Simon, François
+  - Tinevez, Jean-Yves
+  - van Teeffelen, Sven
+  title: ExTrack characterizes transition kinetics and diffusion in noisy single-particle tracks
+  journal: Journal of Cell Biology
+  volume: '222'
+  pages: e202208059
+  year: 2023
+10.1093/bioinformatics/btu202:
+  authors:
+  - Ovesný, Martin
+  - Křížek, Pavel
+  - Borkovec, Josef
+  - Švindrych, Zdeněk
+  - Hagen, Guy M.
+  title: 'ThunderSTORM: a comprehensive ImageJ plug-in for PALM and STORM data analysis and super-resolution
+    imaging'
+  journal: Bioinformatics
+  volume: '30'
+  pages: 2389-2390
+  year: 2014
+10.1098/rspa.1959.0200:
+  authors:
+  - Richards, B.
+  - Wolf, E.
+  title: Electromagnetic diffraction in optical systems, II. Structure of the image field in an aplanatic
+    system
+  journal: Proceedings of the Royal Society of London. Series A. Mathematical and Physical Sciences
+  volume: '253'
+  pages: 358-379
+  year: 1959
+10.1103/PhysRevE.82.011917:
+  authors:
+  - Berglund, Andrew J.
+  title: Statistics of camera-based single-particle tracking
+  journal: Physical Review E
+  volume: '82'
+  pages: 011917
+  year: 2010
+10.1103/PhysRevE.82.041914:
+  authors:
+  - Michalet, Xavier
+  title: 'Mean square displacement analysis of single-particle trajectories with localization error: Brownian
+    motion in an isotropic medium'
+  journal: Physical Review E
+  volume: '82'
+  pages: 041914
+  year: 2010
+10.1103/PhysRevE.85.061916:
+  authors:
+  - Michalet, Xavier
+  - Berglund, Andrew J.
+  title: Optimal diffusion coefficient estimation in single-particle tracking
+  journal: Physical Review E
+  volume: '85'
+  pages: 061916
+  year: 2012
+10.1107/S0567739476001873:
+  authors:
+  - Kabsch, W.
+  title: A solution for the best rotation to relate two sets of vectors
+  journal: Acta Crystallographica Section A
+  volume: '32'
+  pages: 922-923
+  year: 1976
+10.1109/MC.1983.1654163:
+  authors:
+  - Sternberg, Stanley R.
+  title: Biomedical Image Processing
+  journal: Computer
+  volume: '16'
+  pages: 22-34
+  year: 1983
+10.1109/PROC.1966.4634:
+  authors:
+  - Allan, D.W.
+  title: Statistics of atomic frequency standards
+  journal: Proceedings of the IEEE
+  volume: '54'
+  pages: 221-230
+  year: 1966
+10.1109/TAC.1974.1100705:
+  authors:
+  - Akaike, H.
+  title: A new look at the statistical model identification
+  journal: IEEE Transactions on Automatic Control
+  volume: '19'
+  pages: 716-723
+  year: 1974
+10.1109/TAU.1967.1161901:
+  authors:
+  - Welch, P.
+  title: 'The use of fast Fourier transform for the estimation of power spectra: A method based on time
+    averaging over short, modified periodograms'
+  journal: IEEE Transactions on Audio and Electroacoustics
+  volume: '15'
+  pages: 70-73
+  year: 1967
+10.1109/TSMC.1979.4310076:
+  authors:
+  - Otsu, Nobuyuki
+  title: A Threshold Selection Method from Gray-Level Histograms
+  journal: IEEE Transactions on Systems, Man, and Cybernetics
+  volume: '9'
+  pages: 62-66
+  year: 1979
+10.1111/j.2517-6161.1977.tb01615.x:
+  authors:
+  - Ripley, B. D.
+  title: Modelling Spatial Patterns
+  journal: 'Journal of the Royal Statistical Society Series B: Statistical Methodology'
+  volume: '39'
+  pages: 172-192
+  year: 1977
+10.1126/science.1153529:
+  authors:
+  - Huang, Bo
+  - Wang, Wenqin
+  - Bates, Mark
+  - Zhuang, Xiaowei
+  title: Three-Dimensional Super-Resolution Imaging by Stochastic Optical Reconstruction Microscopy
+  journal: Science
+  volume: '319'
+  pages: 810-813
+  year: 2008
+10.1126/science.aak9913:
+  authors:
+  - Balzarotti, Francisco
+  - Eilers, Yvan
+  - Gwosch, Klaus C.
+  - Gynnå, Arvid H.
+  - Westphal, Volker
+  - Stefani, Fernando D.
+  - Elf, Johan
+  - Hell, Stefan W.
+  title: Nanometer resolution imaging and tracking of fluorescent molecules with minimal photon fluxes
+  journal: Science
+  volume: '355'
+  pages: 606-612
+  year: 2017
+10.1126/science.ade2676:
+  authors:
+  - Deguchi, Takahiro
+  - Iwanski, Malina K.
+  - Schentarra, Eva-Maria
+  - Heidebrecht, Christopher
+  - Schmidt, Lisa
+  - Heck, Jennifer
+  - Weihs, Tobias
+  - Schnorrenberg, Sebastian
+  - Hoess, Philipp
+  - Liu, Sheng
+  - Chevyreva, Veronika
+  - Noh, Kyung-Min
+  - Kapitein, Lukas C.
+  - Ries, Jonas
+  title: Direct observation of motor protein stepping in living cells using MINFLUX
+  journal: Science
+  volume: '379'
+  pages: 1010-1015
+  year: 2023
+10.1145/235815.235821:
+  authors:
+  - Barber, C. Bradford
+  - Dobkin, David P.
+  - Huhdanpaa, Hannu
+  title: The quickhull algorithm for convex hulls
+  journal: ACM Transactions on Mathematical Software
+  volume: '22'
+  pages: 469-483
+  year: 1996
+10.1145/358669.358692:
+  authors:
+  - Fischler, Martin A.
+  - Bolles, Robert C.
+  title: 'Random sample consensus: a paradigm for model fitting with applications to image analysis and
+    automated cartography'
+  journal: Communications of the ACM
+  volume: '24'
+  pages: 381-395
+  year: 1981
+10.1364/OE.19.015009:
+  authors:
+  - Mlodzianoski, Michael J.
+  - Schreiner, John M.
+  - Callahan, Steven P.
+  - Smolková, Katarina
+  - Dlasková, Andrea
+  - Šantorová, Jitka
+  - Ježek, Petr
+  - Bewersdorf, Joerg
+  title: Sample drift correction in 3D fluorescence photoactivation localization microscopy
+  journal: Optics Express
+  volume: '19'
+  pages: '15009'
+  year: 2011
+10.1364/OE.20.002081:
+  authors:
+  - Izeddin, I.
+  - Boulanger, J.
+  - Racine, V.
+  - Specht, C.G.
+  - Kechkar, A.
+  - Nair, D.
+  - Triller, A.
+  - Choquet, D.
+  - Dahan, M.
+  - Sibarita, J.B.
+  title: Wavelet analysis for single molecule localization microscopy
+  journal: Optics Express
+  volume: '20'
+  pages: '2081'
+  year: 2012
+10.1364/OE.22.015982:
+  authors:
+  - Wang, Yina
+  - Schnitzbauer, Joerg
+  - Hu, Zhe
+  - Li, Xueming
+  - Cheng, Yifan
+  - Huang, Zhen-Li
+  - Huang, Bo
+  title: Localization events-based sample drift correction for localization microscopy with redundant
+    cross-correlation algorithm
+  journal: Optics Express
+  volume: '22'
+  pages: '15982'
+  year: 2014
+10.1364/OE.426620:
+  authors:
+  - Cnossen, Jelmer
+  - Cui, Tao Ju
+  - Joo, Chirlmin
+  - Smith, Carlas
+  title: Drift correction in localization microscopy using entropy minimization
+  journal: Optics Express
+  volume: '29'
+  pages: '27961'
+  year: 2021
+10.1364/OL.397754:
+  authors:
+  - Li, Yiming
+  - Buglakova, Elena
+  - Zhang, Yongdeng
+  - Thevathasan, Jervis Vermal
+  - Bewersdorf, Joerg
+  - Ries, Jonas
+  title: Accurate 4Pi single-molecule localization using an experimental PSF model
+  journal: Optics Letters
+  volume: '45'
+  pages: '3765'
+  year: 2020
+10.1371/journal.pbio.1000057:
+  authors:
+  - Loerke, Dinah
+  - Mettlen, Marcel
+  - Yarar, Defne
+  - Jaqaman, Khuloud
+  - Jaqaman, Henry
+  - Danuser, Gaudenz
+  - Schmid, Sandra L
+  title: Cargo and Dynamin Regulate Clathrin-Coated Pit Maturation
+  journal: PLoS Biology
+  volume: '7'
+  pages: e1000057
+  year: 2009
+10.1371/journal.pcbi.1004634:
+  authors:
+  - Caetano, Fabiana A.
+  - Dirk, Brennan S.
+  - Tam, Joshua H. K.
+  - Cavanagh, P. Craig
+  - Goiko, Maria
+  - Ferguson, Stephen S. G.
+  - Pasternak, Stephen H.
+  - Dikeakos, Jimmy D.
+  - de Bruyn, John R.
+  - Heit, Bryan
+  title: 'MIiSR: Molecular Interactions in Super-Resolution Imaging Enables the Analysis of Protein Interactions,
+    Dynamics and Formation of Multi-protein Structures'
+  journal: PLOS Computational Biology
+  volume: '11'
+  pages: e1004634
+  year: 2015
+10.1371/journal.pone.0031457:
+  authors:
+  - Veatch, Sarah L.
+  - Machta, Benjamin B.
+  - Shelby, Sarah A.
+  - Chiang, Ethan N.
+  - Holowka, David A.
+  - Baird, Barbara A.
+  title: Correlation Functions Quantify Super-Resolution Images and Estimate Apparent Clustering Due to
+    Over-Counting
+  journal: PLoS ONE
+  volume: '7'
+  pages: e31457
+  year: 2012
+10.1890/13-2042.1:
+  authors:
+  - Baddeley, Adrian
+  - Diggle, Peter J.
+  - Hardegen, Andrew
+  - Lawrence, Thomas
+  - Milne, Robin K.
+  - Nair, Gopalan
+  title: On tests of spatial pattern based on simulation envelopes
+  journal: Ecological Monographs
+  volume: '84'
+  pages: 477-489
+  year: 2014
+10.21105/joss.00205:
+  authors:
+  - McInnes, Leland
+  - Healy, John
+  - Astels, Steve
+  title: 'hdbscan: Hierarchical density based clustering'
+  journal: The Journal of Open Source Software
+  volume: '2'
+  pages: '205'
+  year: 2017
+10.2307/1938452:
+  authors:
+  - Getis, Arthur
+  - Franklin, Janet
+  title: Second-Order Neighborhood Analysis of Mapped Point Patterns
+  journal: Ecology
+  volume: '68'
+  pages: 473-477
+  year: 1987
+10.64898/2026.03.27.714864:
+  authors:
+  - Reinkensmeier, Lenny
+  - Aufmkolk, Sarah
+  - Farabella, Irene
+  - Egner, Alexander
+  - Bates, Mark
+  title: Cost-function Optimized Maximal Overlap Drift Estimation for Single Molecule Localization Microscopy
+  type: preprint
+  journal: bioRxiv
+  year: 2026
+10.64898/2026.07.24.740199:
+  authors:
+  - Sha, Hao
+  - Müller, Lucas-Raphael
+  - Castillo Duque de Estrada, Nestor Miguel
+  - Mathieu, Maxime
+  - Jaques, Arthur
+  - Marin, Zach
+  - Zhang, Yongbing
+  - Macke, Jakob H.
+  - Ries, Jonas
+  title: Multi-channel high-density single-molecule localization
+  type: preprint
+  journal: bioRxiv
+  year: 2026
+10.7554/eLife.33125:
+  authors:
+  - Hansen, Anders S
+  - Woringer, Maxime
+  - Grimm, Jonathan B
+  - Lavis, Luke D
+  - Tjian, Robert
+  - Darzacq, Xavier
+  title: Robust model-based analysis of single-particle tracking experiments with Spot-On
+  journal: eLife
+  volume: '7'
+  pages: e33125
+  year: 2018
+10.7554/eLife.70169:
+  authors:
+  - Heckert, Alec
+  - Dahal, Liza
+  - Tjian, Robert
+  - Darzacq, Xavier
+  title: Recovering mixtures of fast-diffusing states from short single-particle trajectories
+  journal: eLife
+  volume: '11'
+  pages: e70169
+  year: 2022
+ester1996:
+  type: chapter
+  authors:
+  - Ester, Martin
+  - Kriegel, Hans-Peter
+  - Sander, Jörg
+  - Xu, Xiaowei
+  title: A density-based algorithm for discovering clusters in large spatial databases with noise
+  journal: Proceedings of the Second International Conference on Knowledge Discovery and Data Mining (KDD-96)
+  pages: 226-231
+  year: 1996
+pyminflux:
+  type: software
+  authors:
+  - pyMINFLUX developers
+  title: pyMINFLUX
+  journal: software, ETH Zurich D-BSSE
+  year: 2023
+  url: https://github.com/bsse-scf/pyMINFLUX

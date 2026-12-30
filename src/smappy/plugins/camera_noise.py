@@ -14,7 +14,7 @@ from typing import Optional
 
 import numpy as np
 
-from . import Context, Plot, Plugin, Result, param, register
+from . import Cite, Context, Plot, Plugin, Result, param, register
 
 TIFF_FILTER = "Image stacks (*.tif *.tiff *.ome.tif);;All files (*)"
 
@@ -55,6 +55,7 @@ class CameraNoiseCalibration(Plugin):
                    "movie, and keep it as the camera's noise map for fits with per-pixel "
                    "noise")
     changes_locs = False
+    cites = (Cite("10.1038/nmeth.2488", "the noise of an sCMOS per pixel"),)
     Settings = CameraNoiseSettings
     version = "1"
 

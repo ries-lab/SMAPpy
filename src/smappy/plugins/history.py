@@ -26,7 +26,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence
 
-from . import Context, Plugin, Result, param, register
+from .. import methods
+from . import Context, FormState, Plugin, Result, param, register
 
 
 def entries(session, changes_only: bool = False) -> List[Dict]:
@@ -71,6 +72,11 @@ def as_text(found: Sequence[Dict], settings: bool = True) -> str:
         if entry.get("text"):
             for line in str(entry["text"]).splitlines():
                 lines.append(f"      {line}")
+        own = entry.get("history")
+        if isinstance(own, list) and own:
+            # a file added to the table: what was done to it before
+            lines.append("      done to it before:")
+            lines += [f"        {line}" for line in as_text(own, settings).splitlines()[:-2]]
         steps = entry.get("steps")
         if isinstance(steps, list):
             # a chain: its steps are the record, each with its own settings,
@@ -80,10 +86,11 @@ def as_text(found: Sequence[Dict], settings: bool = True) -> str:
                     continue
                 mark = "*" if step.get("changed") else " "
                 first = str(step.get("text") or "").splitlines()[:1]
-                lines.append(f"    {mark} {step.get('label', '')} ({step.get('plugin', '')})"
+                lines.append(f"    {mark} {step.get('label') or step.get('what', '')}"
+                             + (f" ({step['plugin']})" if step.get("plugin") else "")
                              + (f": {first[0]}" if first else ""))
                 if settings:
-                    written = _settings_text(step.get("values"))
+                    written = _settings_text(step.get("values", step.get("settings")))
                     if written:
                         lines.append(f"          [{written}]")
         elif settings:
@@ -113,6 +120,11 @@ def as_csv(found: Sequence[Dict]) -> str:
                          int(bool(entry.get("changed"))),
                          str(entry.get("text", "")).replace("\n", " "),
                          json.dumps(entry.get("settings"), default=str)])
+        for own in entry.get("history") or ():      # an added file's own past
+            writer.writerow([own.get("time", ""), f"{entry.get('label', 'added')}: {own.get('what', '')}",
+                             int(bool(own.get("changed"))),
+                             str(own.get("text", "")).replace("\n", " "),
+                             json.dumps(own.get("settings"), default=str)])
     return out.getvalue()
 
 
@@ -143,6 +155,10 @@ def write(found: Sequence[Dict], path) -> Path:
 
 @dataclass
 class HistorySettings:
+    show: str = param("log", label="show",
+                      choices=(("log", "the log"), ("methods", "methods and papers")),
+                      help="every run with its settings, or what was used, in "
+                           "short, with the papers to cite")
     changes_only: bool = param(
         False, label="only what changed the localizations",
         help="keep only the entries marked *, the runs the numbers in this "
@@ -152,9 +168,9 @@ class HistorySettings:
                                 help="the parameters each run was given")
     path: str = param("", label="export to", kind="save_file",
                       file_filter="CSV (*.csv);;YAML (*.yaml);;JSON (*.json);;"
-                                  "Text (*.txt)",
-                      help="optional: also write the log to a file, in the "
-                           "form the extension asks for")
+                                  "Text (*.txt);;BibTeX (*.bib)",
+                      help="optional: also write it to a file, in the form "
+                           "the extension asks for; .bib: the papers")
 
 
 @register("Analysis/Process/History")
@@ -164,8 +180,27 @@ class History(Plugin):
     Settings = HistorySettings
     changes_locs = False
     text_window = True        # the log is the result, and it is long
+    logged = False            # reading the record is no part of it
+
+    def describe(self, ctx: Optional[Context], settings: HistorySettings) -> FormState:
+        log = settings.show == "log"
+        return FormState(active={"changes_only": log, "show_settings": log})
 
     def run(self, ctx: Context, settings: HistorySettings) -> Result:
+        # a .bib is the papers whatever is shown: the log has no such form
+        bib = Path(settings.path).suffix.lower() == ".bib" if settings.path else False
+        if settings.show == "methods" or bib:
+            if ctx.session is None:
+                raise ValueError("the methods are the session's, and there is none")
+            found = methods.summary(ctx.session)
+            text = methods.as_text(found)
+            written = methods.write(found, settings.path) if settings.path else None
+            if written:
+                text = f"{text}\n\nwritten to {written}"
+            return Result(text=text, settings=settings,
+                          data={"papers": [{**p, "used_by": sorted({n for n, _ in uses})}
+                                           for p, uses in found.papers()]},
+                          written=str(written) if written else None)
         found = entries(ctx.session, settings.changes_only)
         text = as_text(found, settings.show_settings)
         written: Optional[Path] = None

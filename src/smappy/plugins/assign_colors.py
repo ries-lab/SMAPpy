@@ -48,7 +48,7 @@ from typing import Any, Dict, Optional, Sequence, Tuple
 import numpy as np
 
 from ..locs import Localizations
-from . import Context, FormState, ColumnRecipe, Plugin, Result, param, register
+from . import Cite, Context, FormState, ColumnRecipe, Plugin, Result, param, register
 
 # candidate column pairs, in the order they are looked for: what the paired
 # fit writes first, then the 1-based spelling a hand-made table uses, then
@@ -726,6 +726,8 @@ class AssignColors(Plugin):
                    "where the probabilities are too close to choose between "
                    "and where no colour fits at all.")
     changes_locs = True
+    cites = (Cite("10.1021/nl801471d", "colours from the split between two channels"),
+             Cite("10.1038/s41467-022-30719-4", "colour assignment from the global fit's photons"))
     # a colour per localization, written onto the table
     grouping = "ungrouped"
     preview_help = ("draw the histogram of r with the modes, the boundaries "

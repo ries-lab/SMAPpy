@@ -192,6 +192,24 @@ a file; `False` for never), and `Analysis/Process/History` shows the log and
 exports it.  A chain logs once, its steps under `steps`, whether or not it
 changed the table.
 
+That a measurement was *used* is kept beside the log, for a methods section:
+`Session.analyses`, one line per plugin, version and set of papers
+(`methods.record`), in the file as `metadata["analyses"]`.  A plugin names the
+papers its method, idea or code came from in `cites`:
+
+```python
+cites = (Cite("10.1038/nmeth.3579", "Voronoi clustering", when={"algorithm": "voronoi"}),)
+```
+
+the DOI, what it is cited for, and the settings under which it applies (a
+tuple of values: any of them; `part.field` for a part's).  The reference is in
+`data/references.yaml`, once; a plugin outside the package gives its own,
+`reference="..."`.  `smappy.methods.summary(session)` replays the log -- without
+what was undone, each file with its own past, an added file's log being nested
+in its *load* line -- and *File > File properties > Methods*, or History's
+*methods and papers*, shows it.  A fitter's papers are `_FitPlugin.papers`,
+kept in the file's `metadata["fitter"]`.
+
 That is why a plugin returns the settings it actually used, and why one that
 changes the table hands back a new one rather than editing `ctx.locs`: the
 undo and the record both hang off the result.

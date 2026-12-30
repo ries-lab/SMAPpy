@@ -34,7 +34,7 @@ import numpy as np
 from ..beads import BeadView, draw_bead_tracks, format_overrides, parse_overrides
 from ..fiducials import (BEAD_KNOT, MARKERS, SOURCES, STRUCTURE_KNOT, FiducialSettings,
                          describe, estimate_drift_fiducials, find_and_choose)
-from . import layer_param, Context, FormState, Notice, Plot, Plugin, Result, register, settings_values
+from . import Cite, layer_param, Context, FormState, Notice, Plot, Plugin, Result, register, settings_values
 from .drift_result import KeepsDrift
 
 
@@ -94,6 +94,8 @@ class FiducialDrift(KeepsDrift, Plugin):
                    "and their binding sites -- and subtract it from all "
                    "localizations.")
     changes_locs = True
+    cites = (Cite("10.1038/nprot.2017.024", "drift from picked structures (Picasso)",
+                  when={"markers": "structures"}),)
     # beads are tracks of localizations, and the correction moves every one
     grouping = "ungrouped"
     Settings = FiducialLayerSettings
