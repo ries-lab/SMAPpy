@@ -770,3 +770,26 @@ def test_in_situ_learns_the_phase_up_to_the_order_asked_never_the_start_models(m
     with pytest.raises(Stop):
         depth._insitu(cal, ["movie.tif"], CAMERA, 1.33, 590.0, "phase", InSituSettings(), 4, None, None, order=asked)
     assert seen["order"] == (AUTO_ORDER if asked is None else asked)
+
+
+@pytest.mark.parametrize("microscope", [None, {"name": "Lens the other way", "values": {"astigmatism_nm": -73.0}}])
+def test_a_pupil_handed_in_starts_with_its_own_astigmatism_not_the_entrys(movie_file, monkeypatch, microscope):
+    # Spline 3D's *start from* = microscope hands the theory's pupil in: its Noll 6 was overwritten by the
+    # recording's entry, and a movie whose metadata names no microscope stopped although the start had one
+    import smappy.calibrate.insitu_run as run
+    from smappy.calibrate.pupil import RunSettings
+    path, _ = movie_file
+    seen = {}
+
+    class Seen(Exception):
+        pass
+
+    def start_shared(model, start_from, astigmatism_nm, wavelength_nm, pupil=None):
+        seen["nm"] = astigmatism_nm
+        raise Seen
+    monkeypatch.setattr(run, "start_shared", start_shared)
+    with pytest.raises(Seen):
+        run.run_insitu([path], OPTICS_SETTINGS, small(), InSituModelSettings(focus_nm=500.0, max_rounds=1), SELECTION,
+                       camera=replace(CAMERA, microscope=microscope), pupil=KEPT_MINIMAL,
+                       run=RunSettings(save_model=False))
+    assert seen["nm"] == 60.0

@@ -399,7 +399,13 @@ def run_insitu(paths, optics, model, insitu: InSituModelSettings, detection: InS
     from .pupil import load_start
     kept = pupil if pupil is not None else pupil_of(getattr(rois.camera, "microscope", None))
     every = insitu.held == "all"
-    astigmatism, why = start_astigmatism(insitu, rois.camera)
+    given = ((pupil or {}).get("phase_nm") or {}).get("6")
+    if insitu.astigmatism_nm is None and given is not None:
+        # the pupil handed in is the start whole: the recording's microscope is not asked again, which overwrote
+        # its astigmatism with the entry's and stopped where the movie's own metadata names no microscope
+        astigmatism, why = float(given), "the pupil started from"
+    else:
+        astigmatism, why = start_astigmatism(insitu, rois.camera)
     if every and not (run.start_from or kept):
         raise ValueError("holding every aberration needs a pupil to hold: a bead model to start from, or one "
                          "kept with the microscope")
