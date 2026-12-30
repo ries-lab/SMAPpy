@@ -8,8 +8,8 @@ grown into ``x.ome.tif`` and ``x_1.ome.tif`` as two acquisitions, an NDTiff
 folder as one per file inside it, and never found a DCIMG at all, while the
 calibration windows read the same folder correctly.
 
-A data set is named by one path: a file, the first file of a series, or an
-NDTiff folder.  `parts` gives the files it is written in, which is what a
+A data set is named by one path: a file, the first file of a series -- of a
+folder written as one TIFF per frame, its first image -- or an NDTiff folder.  `parts` gives the files it is written in, which is what a
 watch looks at to tell when it is complete.
 
 There are two kinds, and which is wanted is the reader's to say -- for the
@@ -64,10 +64,29 @@ def kind_of(path) -> Optional[str]:
     return None
 
 
+def _single_images(path: Path) -> List[Path]:
+    """The images of the one-TIFF-per-frame acquisition ``path`` is one of, in order; [] when it is not.
+
+    The rule is `io.singles`', which `open_stack` reads such a folder by: any image of it opens the whole
+    movie, so naming each a data set of its own listed the 40000 frames of a movie as 40000 movies, each
+    read whole -- a batch of 40000 jobs, an in situ calibration that never ended (2026-12)."""
+    if path.suffix.lower() not in (".tif", ".tiff") or path.name.lower().endswith((".ome.tif", ".ome.tiff")):
+        return []
+    from .io.singles import single_image_files
+    files = single_image_files(path.parent)
+    return files if path in files else []
+
+
 def canonical(path) -> Path:
     """The path that names the data set ``path`` belongs to: the first file
     of a series, the NDTiff folder of one of its files, else ``path``."""
     path = Path(path)
+    images = _single_images(path) if path.is_file() else []
+    return images[0] if images else _of_series(path)
+
+
+def _of_series(path: Path) -> Path:
+    """`canonical` for what is not one image per frame, which `find` asks once per folder instead."""
     if path.is_file() and is_ndtiff(path.parent) and path.suffix.lower() in (".tif", ".tiff"):
         return path.parent
     name = path.name.lower()
@@ -94,7 +113,7 @@ def parts(path) -> List[Path]:
                                    and kind_of(path) == "images"):
         from .io.quadrants import numbered_series
         return numbered_series(path)
-    return [path]
+    return _single_images(path) or [path]
 
 
 def has_frames(path, n: int) -> bool:
@@ -109,8 +128,9 @@ def has_frames(path, n: int) -> bool:
         return True
     try:
         if path.is_file() and path.suffix.lower() in (".tif", ".tiff"):
-            if len(parts(path)) > 1:
-                return True
+            files = parts(path)
+            if len(files) > 1:                      # a series; one image per file has as many as files
+                return len(files) >= n if _single_images(path) else True
             import tifffile
             with tifffile.TiffFile(path) as tf:
                 try:
@@ -200,10 +220,15 @@ def find(paths, kind: str, recursive: bool = True,
             if kind_of(root) == kind:
                 found.setdefault(canonical(root).resolve(), None)
             continue
+        images = {}                    # folder -> the images of its one acquisition, {} for none: asked once
         for candidate in _walk(root, recursive, skip):
+            if candidate in images.get(candidate.parent, ()):
+                continue                                    # found with its first
             if kind_of(candidate) != kind:
                 continue
-            data = canonical(candidate)
+            if kind == "images" and candidate.parent not in images:
+                images[candidate.parent] = dict.fromkeys(_single_images(candidate))
+            data = next(iter(images.get(candidate.parent) or ()), None) or _of_series(candidate)
             if keep is not None and not keep(relative(data, root)):
                 continue
             found.setdefault(data.resolve(), None)

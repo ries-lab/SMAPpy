@@ -64,6 +64,27 @@ def test_a_part_of_a_series_names_the_series_and_its_parts_are_every_file(day):
                                                                      "NDTiff.index"}
 
 
+def test_a_folder_of_one_tiff_per_frame_is_one_data_set_found_by_the_folder_or_any_image(tmp_path):
+    """Each image opens as the whole movie, so listing them all ran it once per frame."""
+    movie = tmp_path / "run_1_Pos0"
+    movie.mkdir()
+    for i in range(12):                 # the last numbers a digit longer: ordered by the number, not the text
+        _tif(movie / f"img_{i + 95}_Default_000.tif", 1)
+    _tif(tmp_path / "other.tif", 3)
+    first = (movie / "img_95_Default_000.tif").resolve()
+    assert datasets.find(tmp_path, "images") == sorted([first, (tmp_path / "other.tif").resolve()],
+                                                       key=lambda p: str(p).lower())
+    assert datasets.find([movie / "img_101_Default_000.tif", movie], "images") == [first]
+    assert len(datasets.parts(first)) == 12
+    assert datasets.has_frames(first, 12) and not datasets.has_frames(first, 13)
+
+
+def test_several_stacks_in_a_folder_stay_a_data_set_each(tmp_path):
+    for name in ("a", "b", "c"):
+        _tif(tmp_path / f"{name}.tif", 3)
+    assert len(datasets.find(tmp_path, "images")) == 3
+
+
 def test_the_calibration_windows_search_is_the_same_engine(day):
     from smappy.calibrate.input import discover_acquisitions
     assert discover_acquisitions([day]) == datasets.find([day], "images")
