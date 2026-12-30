@@ -108,10 +108,36 @@ if not any(isinstance(f, _TiffMetadataNoise) for f in _logging.getLogger("tifffi
     _logging.getLogger("tifffile").addFilter(_TiffMetadataNoise())
 
 
+def _checkout_version(package=__file__) -> str:
+    """The version in the ``pyproject.toml`` of the checkout ``package`` runs from; "" outside one.
+
+    An editable install writes its version down once, when it is installed, and a ``git pull`` moves
+    only the code: Jonas's Mac stamped 0.7.7 on what 0.7.21 had fitted.  A wheel has no such file
+    beside it, and the name is checked, so another project's is never read."""
+    from pathlib import Path
+    try:
+        source = Path(package).resolve().parents[1]
+        if source.name != "src":
+            return ""
+        project = (source.parent / "pyproject.toml").read_text(encoding="utf-8")
+    except (OSError, IndexError, UnicodeDecodeError):
+        return ""
+    # a pattern, not tomllib: this runs at every import of smappy
+    head = _re.search(r"^\[project\]$(.*?)(?=^\[|\Z)", project, _re.M | _re.S)
+    found = dict(_re.findall(r'^(name|version)\s*=\s*"([^"]+)"', head[1], _re.M)) if head else {}
+    return found.get("version", "") if found.get("name") == "smappy-smlm" else ""
+
+
+#: read at the import, with the code: a pull under a running SMAPpy changes the file, not what runs
+_CHECKOUT_VERSION = _checkout_version()
+
+
 def _installed_version() -> str:
-    """The installed version, ``smappy-smlm``'s.  Here, not in `pipeline` as it was, so that asking
-    for it loads nothing: a training machine with SMAPpy's sources and no fitter asks too
-    (`decode_smlm.training`)."""
+    """The version that runs, ``smappy-smlm``'s: the checkout's, or the installed one.  Here, not in
+    `pipeline` as it was, so that asking for it loads nothing: a training machine with SMAPpy's
+    sources and no fitter asks too (`decode_smlm.training`)."""
+    if _CHECKOUT_VERSION:
+        return _CHECKOUT_VERSION
     try:
         from importlib.metadata import version
         return version("smappy-smlm")
