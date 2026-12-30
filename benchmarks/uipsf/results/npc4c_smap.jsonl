@@ -1,0 +1,7 @@
+{"run": "beads", "n": 45443, "matched": 0.861, "z_slope": 0.9428, "z_sd_nm": 16.6, "same_dye": 0.9737, "dyes": [0.349, 0.387, 0.132, 0.131]}
+{"run": "beads_blur", "n": 61078, "matched": 0.903, "z_slope": 0.7978, "z_sd_nm": 7.8, "same_dye": 0.9795, "dyes": [0.327, 0.419, 0.128, 0.127]}
+{"run": "theory_200", "n": 51118, "matched": 0.882, "z_slope": 0.9008, "z_sd_nm": 15.1, "same_dye": 0.9735, "dyes": [0.331, 0.413, 0.128, 0.128]}
+{"run": "theory_500", "n": 50555, "matched": 0.879, "z_slope": 0.9133, "z_sd_nm": 15.8, "same_dye": 0.9738, "dyes": [0.329, 0.414, 0.128, 0.129]}
+{"run": "theory_500_half", "n": 51700, "matched": 0.889, "z_slope": 0.8739, "z_sd_nm": 13.9, "same_dye": 0.9743, "dyes": [0.335, 0.41, 0.127, 0.129]}
+{"run": "theory_500_sign", "n": 58701, "matched": 0.892, "z_slope": -0.9311, "z_sd_nm": 6.0, "same_dye": 0.9821, "dyes": [0.196, 0.542, 0.13, 0.132]}
+{"run": "theory_900", "n": 51461, "matched": 0.889, "z_slope": 0.8811, "z_sd_nm": 14.1, "same_dye": 0.974, "dyes": [0.329, 0.415, 0.127, 0.129]}
