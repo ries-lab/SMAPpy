@@ -28,8 +28,8 @@ def entry(astigmatism):
     values = {"wavelength_nm": 680.0, "pixel_nm": PIXEL_NM.tolist()}
     if astigmatism:
         values["astigmatism_nm"] = astigmatism
-    return {"name": "M2 2019", "camera": "Evolve 1", "objective": {"NA": 1.43, "n_immersion": 1.516}, "parameters": values,
-            "channels": {"lower": {"side": "lower"}, "upper": {"side": "upper", "mirror": "y"}}}
+    return {"name": "M2 2019", "camera": "Evolve 1", "objective": {"NA": 1.43, "n_immersion": 1.516},
+            "parameters": values, "channels": {"lower": {"side": "lower"}, "upper": {"side": "upper", "mirror": "y"}}}
 
 
 def main():

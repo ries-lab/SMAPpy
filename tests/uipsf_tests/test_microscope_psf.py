@@ -292,7 +292,8 @@ def test_two_arms_are_a_dual_calibration_in_theory_drawn_again_at_depth(config):
     deep = depth.dual_depth_calibration(dual, 600.0)
     assert deep.main.parameters["sample_depth"]["focus_nm"] == 600.0
     # the other half as the main one: its own emission first
-    assert [r["optics"]["wavelength_nm"] for r in mpsf.dual_record(SPLIT, "right-left", "right")["channels"]] == [710, 670]
+    turned = mpsf.dual_record(SPLIT, "right-left", "right")["channels"]
+    assert [r["optics"]["wavelength_nm"] for r in turned] == [710, 670]
 
 
 def test_the_edge_is_read_from_either_channel(config):

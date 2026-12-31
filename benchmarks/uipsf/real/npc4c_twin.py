@@ -6,7 +6,8 @@ PSF model decided), and none is dropped afterwards: each is localised on every m
 its deviance taken over the same pixels.  Differences are per molecule, their errors by a bootstrap over blinks.  The
 models are put together from the values `npc4c_insitu.jsonl` keeps (to 0.1 nm), as `run_insitu_dual` made them.
 
-    PYTHONPATH=src python benchmarks/uipsf/real/npc4c_twin.py ROIS BEADS_3dcal.h5 OUT.npz [--n 3000] [--score "theory 500 sign"]
+    PYTHONPATH=src python benchmarks/uipsf/real/npc4c_twin.py ROIS BEADS_3dcal.h5 OUT.npz
+        [--n 3000] [--score "theory 500 sign"]
 """
 import argparse
 import json
@@ -38,6 +39,7 @@ def learnt(row, beads, rois, device):
     from smappy.calibrate.depth import resolved_medium
     from smappy.calibrate.insitu_dual import _optics
     from smappy.calibrate.pupil import BeadSettings
+
     from uipsf.model.build import held_from
     from uipsf.model.channels import view
     from uipsf.workflows import insitu_model, start_values
@@ -84,6 +86,7 @@ def main():
     import torch
     from smappy.calibrate import depth
     from smappy.calibrate.dual import load_dual_color_calibration
+
     from uipsf.workflows.insitu_rounds import FOCUS_SEARCH_NM, FOCUS_SEARCH_STEP_NM, localise_units
     rois = pickle.loads(Path(args.rois).read_bytes())
     u, rng = rois.units, np.random.default_rng(0)
@@ -120,7 +123,8 @@ def main():
     if args.score:
         return
     np.savez(args.out, ids=ids, held=np.isin(ids, held), blink=blink, pixels=pixels,
-             **{f"{k}_{m}".replace(" ", "_"): v[m] for k, v in (("dev", dev), ("h", h), ("n", photons)) for m in MODELS})
+             **{f"{k}_{m}".replace(" ", "_"): v[m]
+                for k, v in (("dev", dev), ("h", h), ("n", photons)) for m in MODELS})
     ok = np.all([np.isfinite(v) for v in dev.values()], 0)
     for name in MODELS[1:]:
         d = dev[name] - dev[REFERENCE]                       # > 0: the reference explains the molecule better
@@ -130,7 +134,7 @@ def main():
         row["without_2pct_largest"] = difference(d[trimmed], blink[trimmed], rng)
         e = np.quantile(h[REFERENCE][ok], np.linspace(0, 1, 7))
         row["by_height"] = [[round(float(a)), round(float(b)), *difference(d[q], blink[q], rng)]
-                            for a, b in zip(e[:-1], e[1:])
+                            for a, b in zip(e[:-1], e[1:], strict=True)
                             for q in [ok & (h[REFERENCE] >= a) & (h[REFERENCE] <= b)]]
         print(json.dumps(row), flush=True)
         with (RESULTS / "npc4c_twin.jsonl").open("a") as fh:
