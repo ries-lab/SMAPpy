@@ -241,4 +241,8 @@ with a warning; the cache is used on a second run.  Slow tier.
   averages the two by their errors; simulated, with a dim main channel, the z proxy's error falls from 1.6 to
   0.5 px², and with two equal ones from 0.37 to 0.26.  The curve is fitted with every molecule alike: weighted by
   each one's own errors, dim spots fitted too narrow claimed to be precise and bent it.
+  The average had the same fault at first: weighted by the fits' own errors it pulled the spots far from focus to it
+  (the z proxy ended at 12 px² where the main channel's went to 36), and the models learnt explained the movie's
+  molecules 0.8--2.2 nats each worse than the old selection's, from all four starts.  Now each channel weighs by its
+  light over its background, and a channel whose fit strayed is left out.
 * Whether *auto* should one day also find recent fitted files of the same microscope.

@@ -49,6 +49,16 @@ PAIR_PX = 2.0
 MIN_COMMON = 30
 
 
+def _strayed(gauss: dict, c: int, roi: int) -> np.ndarray:
+    """[U] whether channel ``c``'s Gaussian is not the molecule: spread over the background (`insitu.measure`'s rule,
+    a third of the region), or gone from the region's centre to a neighbour.  A region the map put where its
+    channel shows nothing fitted 10,000 photons 24 px wide, more light than the molecule."""
+    off = np.hypot(gauss[f"x_roi_ch{c}"] - roi // 2, gauss[f"y_roi_ch{c}"] - roi // 2)
+    wide = np.fmax(gauss[f"sigma_x_pix_ch{c}"], gauss[f"sigma_y_pix_ch{c}"])
+    with np.errstate(invalid="ignore"):
+        return (wide > roi / 3) | (off > PAIR_PX + 1)              # + 1: the region's corner is rounded
+
+
 def _measured(gauss: dict, c: int):
     """(σx², σy² of channel ``c`` [U, 2], their variances), px²; the variance infinite where it has no fit."""
     s = np.c_[gauss[f"sigma_x_pix_ch{c}"], gauss[f"sigma_y_pix_ch{c}"]]
@@ -98,6 +108,20 @@ def _on_main(second, var2, main, var1):
     return out, var
 
 
+#: the two channels see one molecule while their widths² agree within this many standard errors
+AGREE = 3.0
+
+
+def _light(photons, background, width):
+    """What each channel says of a molecule's widths: the inverse of the variance expected of σ² for its photons on
+    its background, at the same ``width`` (σ², px²) in both -- never the fit's own error, which a dim spot fitted too
+    narrow makes small: weighted by it, the spots far from focus were pulled to it (the four-colour NPCs' z proxy
+    ended at 12 px² where the main channel's went to 36) and the pupil learnt without them fitted worse."""
+    with np.errstate(invalid="ignore", divide="ignore"):
+        w = photons / (1 + 8 * np.pi * width * np.maximum(background, 0) / photons)
+    return np.where(np.isfinite(w) & (photons > 0), w, 0)
+
+
 def combined(u: Units) -> Units:
     """``u`` (every block's, each channel's Gaussian under ``<name>_ch0`` / ``_ch1``) with what `insitu.select` and the
     rounds read, from both channels: ``sigma_x_pix``, ``sigma_y_pix`` on the main channel's scale and
@@ -105,16 +129,31 @@ def combined(u: Units) -> Units:
     from dataclasses import replace
     if not len(u.reason):
         return replace(u, gauss=dict(u.gauss, **{k: np.zeros(0) for k in ("sigma_x_pix", "sigma_y_pix", "photons")}))
-    main, var1 = _measured(u.gauss, 0)
-    second, var2 = _on_main(*_measured(u.gauss, 1), main, var1)
-    w1, w2 = 1 / var1, 1 / var2
-    total = w1 + w2
+    roi = int(u.regions.shape[-1])
+    gauss = {k: np.where(_strayed(u.gauss, int(k[-1]), roi), np.nan, v) if k[-4:] in ("_ch0", "_ch1") else v
+             for k, v in u.gauss.items()}
+    main, var1 = _measured(gauss, 0)
+    second, var2 = _on_main(*_measured(gauss, 1), main, var1)
+    seen = np.stack([np.isfinite(var1).all(1), np.isfinite(var2).all(1)])
+    widths = np.stack([main, second])
+    n = np.stack([gauss["photons_ch0"], gauss["photons_ch1"]])
+    weight = np.where(seen, _light(n, np.stack([gauss["background_ch0"], gauss["background_ch1"]]),
+                                   np.nanmean(np.where(seen[:, :, None], widths, np.nan), (0, 2))), 0)
+    # two channels that do not see one molecule: the better one's word alone, the other's region holds a neighbour or
+    # too little light to fit
+    better = weight.argmax(0)
+    var = np.stack([var1, var2])
+    with np.errstate(invalid="ignore"):
+        apart = seen.all(0) & (np.abs(main - second) > AGREE * np.sqrt(var.sum(0))).any(1)
+    alone = apart & (np.arange(2)[:, None] != better)
+    weight = np.where(alone, 0, weight)
     with np.errstate(invalid="ignore", divide="ignore"):
-        widths = (np.where(w1 > 0, main, 0) * w1 + np.where(w2 > 0, second, 0) * w2) / total
-    sigma = np.sqrt(np.where(total > 0, widths, np.nan))
-    n = np.stack([u.gauss["photons_ch0"], u.gauss["photons_ch1"]])
+        combined_widths = (np.where(weight[:, :, None] > 0, widths, 0) * weight[:, :, None]).sum(0) / \
+            weight.sum(0)[:, None]
+    sigma = np.sqrt(combined_widths)
+    n = np.where(alone, np.nan, n)
     photons = np.where(np.isfinite(n).any(0), np.nansum(n, 0), np.nan)
-    return replace(u, gauss=dict(u.gauss, sigma_x_pix=sigma[:, 0], sigma_y_pix=sigma[:, 1], photons=photons))
+    return replace(u, gauss=dict(gauss, sigma_x_pix=sigma[:, 0], sigma_y_pix=sigma[:, 1], photons=photons))
 
 
 @dataclass

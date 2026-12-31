@@ -437,8 +437,11 @@ that a dye is dim in it.  Each region has a Gaussian fitted; the second half's
 squared widths are put on the main half's scale by a curve measured on the
 molecules both see, $a + b\,p + c\,q + d\,p^2$ with $p = \sigma_x^2 - \sigma_y^2$
 and $q = \sigma_x^2 + \sigma_y^2$ of the second, which holds for two focal planes
-and for a half mirrored or turned; the two are averaged by their errors into
-the z proxy; the photons are the sum; and a molecule's shape is judged in each
+and for a half mirrored or turned; the two are averaged into the z proxy, each
+weighing by the light it holds over its background (not by its own fit's error,
+which a dim spot fitted too narrow makes small).  A half whose fit spread over
+the background, went to a neighbour, or disagrees with the brighter half by more
+than 3 standard errors is left out; the photons are the sum of the rest; and a molecule's shape is judged in each
 half that measured it.  (Until version 19 all this was the main half's alone.)
 The later rounds judge by the model's fit to both.  Both regions
 are fitted together by one emitter (`uipsf.ForwardModel` of two channels):

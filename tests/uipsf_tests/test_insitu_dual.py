@@ -426,3 +426,30 @@ def test_a_dual_pupil_calibration_keeps_the_beads_em_gain_on_disk(tmp_path):
         save_dual_color_calibration(path, pupil_module.dual_calibration(learned, 20.0, 700.0, 17, camera=camera))
         read = load_dual_color_calibration(path)
         assert read.main.em_on is em and read.secondary.em_on is em
+
+
+def test_a_channel_that_holds_no_molecule_or_a_dim_one_does_not_pull_the_widths():
+    """The two failures of the four-colour NPC movie: a dim channel's too narrow fit claims to be precise, and an
+    empty region's fit is a spot as wide as the region with more photons than the molecule."""
+    from smappy.calibrate.insitu import Units
+    from smappy.calibrate.insitu_dual import combined
+    n, roi = 400, 25
+    rng = np.random.default_rng(1)
+    wide = np.linspace(1.2, 5.0, n)                               # σx in the main channel; σy stays in focus
+    g = {}
+    for c, photons, noise in ((0, 2500.0, 0.03), (1, 150.0, 0.35)):
+        sx, sy = wide * np.exp(rng.normal(0, noise, n)), 1.2 * np.exp(rng.normal(0, noise, n))
+        g.update({f"x_roi_ch{c}": np.full(n, 12.0), f"y_roi_ch{c}": np.full(n, 12.0),
+                  f"photons_ch{c}": np.full(n, photons), f"background_ch{c}": np.full(n, 10.0),
+                  f"sigma_x_pix_ch{c}": sx, f"sigma_y_pix_ch{c}": sy,
+                  f"sigma_x_err_pix_ch{c}": sx * noise, f"sigma_y_err_pix_ch{c}": sy * noise})
+    empty = np.arange(0, n, 10)
+    for k, v in (("sigma_x_pix_ch1", 24.0), ("sigma_y_pix_ch1", 22.0), ("photons_ch1", 1e4)):
+        g[k][empty] = v
+    units = Units(None, None, None, None, None, np.zeros((n, roi, roi), np.float32), None, g, [None] * n)
+    out = combined(units).gauss
+    proxy = out["sigma_x_pix"] ** 2 - out["sigma_y_pix"] ** 2
+    true = wide ** 2 - 1.2 ** 2
+    assert np.allclose(np.median(proxy[wide > 3] / true[wide > 3]), 1, atol=0.05)
+    assert np.nanquantile(proxy, 0.99) > 0.85 * true.max()        # the spots far from focus are still there
+    assert np.allclose(out["photons"][empty], 2500)
