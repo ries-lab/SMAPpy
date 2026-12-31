@@ -1,6 +1,6 @@
 """How precisely this experiment placed a molecule -- measured on the data.
 
-Three numbers, and they are meant to disagree.
+Three kinds of number, and they are meant to disagree.
 
 **The CRLB histogram** is what the fitter believes: from the photons, the
 background and the PSF width, the Cramer-Rao bound says how well *that* spot
@@ -16,6 +16,17 @@ PSF, no assumption about photons.  The closest published method is the pair
 correlation at the shortest time lag (Shaw et al., *Biophys J* 2022); NeNA
 (Endesfelder et al., *Histochem Cell Biol* 2014) is related but another method:
 it takes only the nearest neighbour in the next frame, this takes every pair.
+
+**NeNA** itself is an option, off by default, for a number to compare with the
+papers that report it (`nearest_in_next_frame`, `fit_nena`): one distance per
+localization, histogrammed, and the paper's three-term function fitted to the
+bins.  The two fail in opposite directions where molecules crowd on a
+structure: NeNA reads low, because a nearer stranger replaces the partner, and
+the pairwise displacement high, because its background is taken as uniform and
+the structure is not.  NeNA also reads low on sparse data whose photons vary:
+its Gaussian term, meant for strangers, takes the tail of the dim pairs (7.4 nm
+for a median of 8.7, where the paper's first term alone gives 9.0).  That is
+the method, not the bins.  The help page has the numbers.
 
 **FRC** measures the picture rather than the localizations: it splits the
 acquisition in two, renders both halves and asks up to which spatial frequency
@@ -206,6 +217,12 @@ THIN_SLAB = 4.0
 MOTION_SIGMAS = 2.0
 # starting fractions tried when a fit is set going
 START_FRACTIONS = (0.5, 0.15, 0.85)
+# NeNA's histogram, when its range is not given: this many times the median
+# precision, as in the paper's figure 2b (100 nm for 10.5 nm).  Its fit is on
+# the bins, so their number is part of the method and not a drawing choice.
+NENA_REACH = 10.0
+NENA_BINS = 50
+NENA_RESAMPLES = 20          # its error: the spread over this many redrawn histograms
 
 
 # ------------------------------------------------------------------ the pairs
@@ -655,6 +672,142 @@ def drift_free_sigma(gaps: Sequence[int], sigmas: Sequence[float],
     return out
 
 
+# ----------------------------------------------------------------------- NeNA
+
+@dataclass
+class NenaFit:
+    """Endesfelder's ``p(d)`` fitted to the nearest-neighbour histogram.
+
+    ``a1``, ``a2``, ``a3`` are the paper's amplitudes on a histogram
+    normalized to unit area over ``0..d_max``; ``signal`` is the share of that
+    area the single-molecule term holds.
+    """
+    sigma: float = float("nan")
+    sigma_error: float = float("nan")
+    a1: float = float("nan")
+    a2: float = float("nan")
+    a3: float = float("nan")
+    centre: float = float("nan")       # d_c of the short-range term
+    width: float = float("nan")        # omega of it
+    signal: float = float("nan")
+    n: int = 0                         # distances inside the range
+    n_neighbours: int = 0              # all of them: one per localization
+    d_max: float = 0.0
+    counts: Optional[np.ndarray] = None
+    edges: Optional[np.ndarray] = None
+    message: str = ""
+
+    @property
+    def ok(self) -> bool:
+        return bool(np.isfinite(self.sigma) and self.sigma > 0)
+
+
+def nearest_in_next_frame(x, y, frame, max_frame_pairs: int = 20000
+                          ) -> Tuple[np.ndarray, np.ndarray]:
+    """``(rows, distances)``: each localization's nearest one a frame later.
+
+    One neighbour and one distance per localization, whatever else is close:
+    this is what makes it NeNA and not the pairwise displacement.  There is no
+    search radius here, as in the paper -- the histogram has the range.  A
+    localization whose next frame is empty has no neighbour and no row.  The
+    neighbour is the lateral one also for 3D data, because the distribution
+    fitted to the distances is the two-dimensional one.
+    """
+    from scipy.spatial import cKDTree
+
+    frame = np.asarray(frame)
+    order = np.argsort(frame, kind="stable")
+    points = np.column_stack([np.asarray(x, dtype=float)[order],
+                              np.asarray(y, dtype=float)[order]])
+    values, starts = np.unique(frame[order], return_index=True)
+    ends = np.append(starts[1:], len(order))
+    first = np.flatnonzero(np.diff(values) == 1)
+    if len(first) > max_frame_pairs:         # as the pairs: evenly spaced
+        first = first[np.linspace(0, len(first) - 1, max_frame_pairs).astype(int)]
+    rows, distances = [], []
+    for k in first:
+        here, there = slice(starts[k], ends[k]), slice(starts[k + 1], ends[k + 1])
+        distances.append(cKDTree(points[there]).query(points[here])[0])
+        rows.append(order[here])
+    if not rows:
+        return np.empty(0, dtype=np.int64), np.empty(0)
+    return np.concatenate(rows), np.concatenate(distances)
+
+
+def nena_density(d, sigma: float, a1: float, a2: float, a3: float,
+                 centre: float, width: float) -> np.ndarray:
+    """Endesfelder et al. 2014, the fit function ``p(d)``, term by term: one
+    molecule seen twice, a Gaussian for the short-range order of other
+    molecules, and a line for the long-range order."""
+    d = np.asarray(d, dtype=float)
+    single = d / (2 * sigma ** 2) * np.exp(-d ** 2 / (4 * sigma ** 2))
+    short = (np.exp(-(d - centre) ** 2 / (2 * width ** 2))
+             / np.sqrt(2 * np.pi * width ** 2))
+    return a1 * single + a2 * short + a3 * d
+
+
+def _nena_minimum(centres: np.ndarray, height: np.ndarray) -> np.ndarray:
+    """The best ``(sigma, a1, a2, a3, d_c, omega)`` for one histogram, in units
+    of its range: least squares from several starts."""
+    from scipy.optimize import least_squares
+
+    step = centres[1] - centres[0]
+    peak = max(centres[int(np.argmax(height))], step) / np.sqrt(2)
+    lower = np.array([0.1 * step, 0, 0, 0, 0, step])
+    upper = np.array([1.0, np.inf, np.inf, np.inf, 1.0, 1.0])
+    best = None
+    for sigma in (peak, 0.6 * peak):
+        for a1, a2, a3 in ((0.8, 0.1, 0.1), (0.4, 0.4, 0.2), (0.2, 0.1, 1.4)):
+            start = np.clip([sigma, a1, a2, a3, min(4 * sigma, 0.9), 2 * sigma],
+                            lower * 1.01 + 1e-9, np.minimum(upper, 1e6) * 0.99)
+            got = least_squares(lambda p: nena_density(centres, *p) - height,
+                                start, bounds=(lower, upper),
+                                x_scale=(0.1, 1, 1, 1, 0.3, 0.3), max_nfev=300)
+            if best is None or got.cost < best.cost:
+                best = got
+    return best.x
+
+
+def fit_nena(distances, d_max: float, bins: int = NENA_BINS,
+             seed: int = 0) -> NenaFit:
+    """``sigma`` from the nearest-neighbour distances, as the paper does it:
+    a histogram, and ``p(d)`` fitted to it by least squares.
+
+    The paper's main text leaves the bins, the range and the start open, and
+    states no bounds.  Here the amplitudes cannot be negative, and the fit is
+    started from several places: six parameters on one peak with a shoulder
+    have more than one minimum, and a single start remembers itself.
+    """
+    distances = np.asarray(distances, dtype=float)
+    distances = distances[np.isfinite(distances)]
+    inside = distances[distances <= d_max]
+    counts, edges = np.histogram(inside, bins=bins, range=(0, d_max))
+    fit = NenaFit(n=len(inside), n_neighbours=len(distances), d_max=float(d_max),
+                  counts=counts, edges=edges)
+    if len(inside) < MIN_PAIRS:
+        fit.message = f"NeNA: {len(inside)} nearest neighbours: too few to fit"
+        return fit
+    # in units of the range, so that every parameter is of order one
+    centres = 0.5 * (edges[:-1] + edges[1:]) / d_max
+    best = _nena_minimum(centres, counts * bins / len(inside))
+    sigma, a1, a2, a3, centre, width = best
+    # the curvature of the fit claimed a quarter of the scatter of repeated
+    # simulations: the terms trade against each other along a flat valley, and
+    # only fitting again shows how far
+    rng = np.random.default_rng(seed)
+    again = [_nena_minimum(centres, drawn * bins / max(drawn.sum(), 1))[0]
+             for drawn in rng.poisson(counts, (NENA_RESAMPLES, bins))]
+    fit.sigma_error = float(np.std(again, ddof=1) * d_max)
+    fit.sigma, fit.centre, fit.width = (float(v * d_max)
+                                        for v in (sigma, centre, width))
+    fit.a1, fit.a2, fit.a3 = float(a1), float(a2), float(a3 / d_max ** 2)
+    fit.signal = float(a1 * (1 - np.exp(-1 / (4 * sigma ** 2))))
+    if fit.signal < 0.1:
+        fit.message = ("NeNA: almost no nearest neighbour is the same molecule: "
+                       "its sigma is not to be trusted")
+    return fit
+
+
 # --------------------------------------------------------------- the analysis
 
 @dataclass
@@ -663,6 +816,7 @@ class Measurement:
     name: str
     n_locs: int
     radial: Optional[Fit] = None
+    nena: Optional[NenaFit] = None             # nearest neighbours only
     photon_law: Optional[Fit] = None           # the same pairs against 1/N
     scaled: Optional[Fit] = None               # the same pairs against the CRLB
     axes: Dict[str, Fit] = field(default_factory=dict)
@@ -706,8 +860,9 @@ def measure(locs: Localizations, name: str = "", reach: float = 0.0,
             bounds: Optional[Dict[str, Tuple]] = None,
             max_frame_pairs: int = 20000, max_pairs: int = 2_000_000,
             seed: int = 0, slab_nm: Optional[float] = None,
-            report=None) -> Measurement:
-    """Both measurements over one table: the displacements and the CRLB.
+            report=None, nena: bool = False, nena_range: float = 0.0
+            ) -> Measurement:
+    """The measurements over one table: the displacements, the CRLB, NeNA.
 
     Takes a table and returns numbers -- a script, a test or a notebook gets
     the same answer as the plugin without a session or a window.  ``slab_nm``
@@ -734,17 +889,32 @@ def measure(locs: Localizations, name: str = "", reach: float = 0.0,
             out.notes.append("no z: the per-axis resolution needs 3D data")
         elif out.fpc.message:
             out.notes.append(f"FPC: {out.fpc.message}")
-    if not pairwise:
+    if not (pairwise or nena):
         return out
 
+    method = "the pairwise displacement" if pairwise else "NeNA"
     if "frame" not in locs:
-        raise ValueError("the pairwise displacement needs a frame attribute; the "
+        raise ValueError(f"{method} needs a frame attribute; the "
                          f"table has {', '.join(sorted(locs.keys()))}")
     x_name = first_present(locs, ("x_nm",))
     y_name = first_present(locs, ("y_nm",))
     if x_name is None or y_name is None:
-        raise ValueError("the pairwise displacement needs positions; the table "
+        raise ValueError(f"{method} needs positions; the table "
                          f"has {', '.join(sorted(locs.keys()))}")
+    if nena:
+        if report:
+            report("nearest neighbours in the next frame")
+        if nena_range <= 0:
+            nena_range = (NENA_REACH * lateral if np.isfinite(lateral)
+                          and lateral > 0 else 100.0)
+        # one file at a time, as the pairs below
+        _, distances = nearest_in_next_frame(
+            locs[x_name], locs[y_name], frames_apart(locs), max_frame_pairs)
+        out.nena = fit_nena(distances, nena_range, seed=seed)
+        if out.nena.message:
+            out.notes.append(out.nena.message)
+    if not pairwise:
+        return out
     z = np.asarray(locs["z_nm"], dtype=float) if "z_nm" in locs else None
     if z is not None and not np.any(np.isfinite(z) & (z != 0)):
         z = None                             # a column of zeros is not 3D data
@@ -974,6 +1144,12 @@ def summary(found: Sequence[Measurement]) -> str:
                 lines.append(f"  sigma_{axis}   = {axis_fit.sigma:.2f} +/- "
                              f"{axis_fit.sigma_error:.2f} {au} "
                              f"(mean shift over the gap {axis_fit.offset:+.2f} {au})")
+        nearest = measurement.nena
+        if nearest is not None and nearest.ok:
+            lines.append(f"  NeNA      sigma = {nearest.sigma:.2f} +/- "
+                         f"{nearest.sigma_error:.2f} {u}, {nearest.n} nearest "
+                         f"neighbours within {nearest.d_max:.3g} {u}, "
+                         f"{100 * nearest.signal:.0f}% in its peak")
         law, photons = measurement.photon_law, measurement.photons
         if law is not None and law.ok and photons:
             lines.append(f"  law       sigma = sqrt(A/N), A^0.5 = "
@@ -1146,6 +1322,38 @@ def _radial_title(found: Sequence[Measurement]) -> str:
             parts.append(_named(measurement, found, text))
     return _title("Pairwise displacement: distance between a molecule's "
                   "localizations in consecutive frames", parts, "no fit")
+
+
+def draw_nena(ax, found: Sequence[Measurement]) -> None:
+    """The nearest-neighbour histogram, the paper's fit and its two
+    corrections for other molecules."""
+    parts = []
+    for index, measurement in enumerate(found):
+        fit = measurement.nena
+        if fit is None or not fit.n:
+            continue
+        color = _colour(measurement, index)
+        centres = 0.5 * (fit.edges[:-1] + fit.edges[1:])
+        ax.step(centres, fit.counts, where="mid", color=color, linewidth=1.0,
+                label=measurement.name)
+        if fit.ok:
+            x = np.linspace(0, fit.d_max, 400)
+            scale = fit.n * (fit.edges[1] - fit.edges[0])
+            shape = (fit.centre, fit.width)
+            ax.plot(x, scale * nena_density(x, fit.sigma, fit.a1, fit.a2, fit.a3,
+                                            *shape), color=color, linewidth=1.6)
+            ax.plot(x, scale * nena_density(x, fit.sigma, 0, fit.a2, fit.a3,
+                                            *shape),
+                    color=color, linewidth=0.9, linestyle="--")
+            ax.axvline(np.sqrt(2) * fit.sigma, color=color, linewidth=0.8,
+                       linestyle=":")
+            parts.append(_named(measurement, found, f"sigma = {fit.sigma:.2f} "
+                                f"+/- {fit.sigma_error:.2f} {measurement.unit}"))
+    ax.set_xlabel(f"distance to the nearest neighbour ({_unit(found)})")
+    ax.set_ylabel("localizations")
+    ax.legend(fontsize=7, frameon=False)
+    ax.set_title(_title("NeNA: distance to the nearest localization in the next "
+                        "frame", parts, "no fit"), fontsize=7.5, color="0.25")
 
 
 def draw_axes(figure, found: Sequence[Measurement], bins: int = 80) -> None:
@@ -1396,6 +1604,10 @@ class PrecisionSettings:
                            help="the experimental precision, from molecules "
                                 "localized in more than one frame: all pairs "
                                 "in consecutive frames")
+    nena: bool = param(False, label="NeNA (nearest neighbour)",
+                       help="Endesfelder et al. 2014: only the nearest "
+                            "neighbour in the next frame, to compare with "
+                            "published values")
     crlb: bool = param(True, label="CRLB histogram",
                        help="what the fitter expected, from the photons")
     frc: bool = param(True, label="FRC resolution",
@@ -1410,6 +1622,11 @@ class PrecisionSettings:
                               advanced=True,
                               help=f"3D data only.  0: {REACH_Z:g} x the median "
                                    "axial precision")
+    nena_range_nm: float = param(0.0, label="NeNA range", unit="nm", min=0.0,
+                                 advanced=True,
+                                 help="the histogram NeNA is fitted to ends "
+                                      f"here.  0: {NENA_REACH:g} x the median "
+                                      "precision")
     frc_axes: bool = param(False, label="FRC per axis (3D)",
                            help="the resolution along x, y and z separately, "
                                 "from planes of the 3D transform rather than "
@@ -1417,7 +1634,8 @@ class PrecisionSettings:
                                 "than a whole field of view")
     diagnostics: bool = param(False, label="diagnostic plots",
                               help="the pairwise displacement per axis and "
-                                   "against the frame gap: drift, motion and an anisotropic PSF")
+                                   "against the frame gap: drift, motion and "
+                                   "an anisotropic PSF")
     frc_blocks: int = param(20, label="FRC blocks", min=2, advanced=True,
                             help="the acquisition is cut into this many "
                                  "stretches of frames before the two halves "
@@ -1456,7 +1674,9 @@ class LocalizationPrecision(Plugin):
 
     Settings = PrecisionSettings
     changes_locs = False
-    cites = (Cite("10.1016/j.bpj.2022.06.036",
+    # the first that applies is the one listed: NeNA is itself when it is run
+    cites = (Cite("10.1007/s00418-014-1192-3", "NeNA", when={"nena": True}),
+             Cite("10.1016/j.bpj.2022.06.036",
                   "the closest published method: the pair correlation at the shortest time lag",
                   when={"pairwise": True}),
              Cite("10.1007/s00418-014-1192-3",
@@ -1467,7 +1687,7 @@ class LocalizationPrecision(Plugin):
              Cite("10.1038/nmeth.2448", "Fourier ring correlation", when={"frc": True}))
     # a localization is paired with the next frame's: the repeats grouping merges
     grouping = "ungrouped"
-    version = "8"        # 2: finds a SMAPpy 3D fit's z precision, z_err_nm
+    version = "9"        # 2: finds a SMAPpy 3D fit's z precision, z_err_nm
     #                      3: a filter cut honoured by the CRLB fit; the FRC's
     #                         automatic pixel on a large field; motion only
     #                         when the slope is significant
@@ -1479,9 +1699,11 @@ class LocalizationPrecision(Plugin):
     #                         beside the error map
     #                      8: each visible layer measured, drawn over each
     #                         other in its colour (*localizations*)
+    #                      9: NeNA proper as an option; what was called NeNA
+    #                         is the pairwise displacement, its numbers the same
 
     def run(self, ctx: Context, settings: PrecisionSettings) -> Result:
-        if not (settings.pairwise or settings.crlb or settings.frc
+        if not (settings.pairwise or settings.nena or settings.crlb or settings.frc
                 or settings.frc_axes):
             raise ValueError("nothing to measure: tick a method")
         # What is plotted, and only that: each visible layer's filter, the ROI
@@ -1502,7 +1724,8 @@ class LocalizationPrecision(Plugin):
                 bounds=bounds if filtered else {},
                 max_frame_pairs=settings.max_frame_pairs,
                 max_pairs=settings.max_pairs, seed=settings.seed,
-                slab_nm=slab if filtered else None, report=ctx.report)
+                slab_nm=slab if filtered else None, report=ctx.report,
+                nena=settings.nena, nena_range=settings.nena_range_nm)
             measurement.colour = colour
             found.append(measurement)
 
@@ -1513,6 +1736,9 @@ class LocalizationPrecision(Plugin):
             plots["Pairwise displacement"] = Plot(
                 draw=lambda ax: draw_radial(ax, found, settings.bins),
                 size=(5.5, 3.4))
+        if settings.nena and any(m.nena is not None for m in found):
+            plots["NeNA"] = Plot(draw=lambda ax: draw_nena(ax, found),
+                                 size=(5.5, 3.4))
         if settings.crlb and any(m.crlb for m in found):
             plots["CRLB"] = Plot(
                 draw=lambda figure: draw_crlb(figure, found, settings.bins),
@@ -1541,6 +1767,7 @@ class LocalizationPrecision(Plugin):
         main = (replace(plots.pop(first), name=first)
                 if first is not None else None)
         methods = [m for m, on in (("Pairwise displacement", settings.pairwise),
+                                   ("NeNA", settings.nena),
                                    ("CRLB", settings.crlb),
                                    ("FRC", settings.frc or settings.frc_axes))
                    if on]
@@ -1551,6 +1778,8 @@ class LocalizationPrecision(Plugin):
         data = {"measurements": found,
                 "sigma": {m.name: (m.radial.sigma if m.radial and m.radial.ok
                                    else float("nan")) for m in found},
+                "nena": {m.name: (m.nena.sigma if m.nena and m.nena.ok
+                                  else float("nan")) for m in found},
                 "kappa": {m.name: (m.scaled.kappa if m.scaled and m.scaled.ok
                                    else float("nan")) for m in found},
                 "resolution": {m.name: (m.frc.resolution if m.frc and m.frc.ok
@@ -1585,6 +1814,10 @@ class LocalizationPrecision(Plugin):
                 entry.update(sigma=measurement.radial.sigma,
                              sigma_error=measurement.radial.sigma_error,
                              fraction=measurement.radial.fraction)
+            if measurement.nena is not None and measurement.nena.ok:
+                entry.update(nena_sigma=measurement.nena.sigma,
+                             nena_error=measurement.nena.sigma_error,
+                             nena_signal=measurement.nena.signal)
             if measurement.photon_law is not None and measurement.photon_law.ok:
                 entry.update(amplitude=measurement.photon_law.amplitude)
             if measurement.scaled is not None and measurement.scaled.ok:

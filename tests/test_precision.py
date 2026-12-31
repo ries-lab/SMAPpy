@@ -6,7 +6,8 @@ from smappy.locs import Localizations
 from smappy.plugins import Context, Selection
 from smappy.plugins.precision import (LocalizationPrecision, crlb_statistics,
                                       displacement_pairs, drift_free_sigma,
-                                      fit_axis, fit_radial, measure,
+                                      fit_axis, fit_nena, fit_radial, measure,
+                                      nearest_in_next_frame,
                                       sigma_at_photons, summary)
 
 
@@ -318,6 +319,120 @@ def test_each_panel_title_says_which_method_it_shows():
         titles = [ax.get_title() for ax in figure.axes]
         assert titles and all(t.startswith(plot.name.split(" per ")[0].split(" vs ")[0])
                               for t in titles), titles
+
+
+# ------------------------------------------------------------------- NeNA
+
+def crowd(density, lines=False, sigma=10.0, extent=2500.0, n_frames=600,
+          on_time=2.5, seed=0):
+    """``density`` molecules on per frame and um^2, each on for a geometric
+    number of frames: spread evenly, or on filaments 250 nm apart that are
+    35 nm wide, like labelled microtubules."""
+    rng = np.random.default_rng(seed)
+    n = int(density * (extent / 1000) ** 2 * n_frames / on_time)
+    on, start = rng.geometric(1 / on_time, n), rng.integers(0, n_frames, n)
+    xy = rng.uniform(0, extent, (n, 2))
+    if lines:
+        xy[:, 1] = (250.0 * rng.integers(0, int(extent / 250), n) + 100
+                    + 17.5 * np.cos(rng.uniform(0, 2 * np.pi, n)))
+    molecule = np.repeat(np.arange(n), on)
+    frame = np.repeat(start, on) + np.concatenate([np.arange(k) for k in on])
+    xy = (xy[molecule] + rng.normal(0, sigma, (len(molecule), 2)))[frame < n_frames]
+    return Localizations({"x_nm": xy[:, 0], "y_nm": xy[:, 1],
+                          "frame": frame[frame < n_frames],
+                          "xy_err_nm": np.full(len(xy), sigma)}, {"units": "nm"})
+
+
+def both_sigmas(locs):
+    found = measure(locs, max_gap=1, crlb=False, nena=True)
+    return found.radial.sigma, found.nena.sigma
+
+
+def test_nena_takes_exactly_one_neighbour_per_localization_and_the_nearest():
+    # three localizations in frame 0 beside two in frame 1; frame 3 has no next
+    x = np.array([0.0, 1.0, 50.0, 2.0, 47.0, 0.0])
+    frame = np.array([0, 0, 0, 1, 1, 3])
+    rows, d = nearest_in_next_frame(x, np.zeros(6), frame)
+    assert rows.tolist() == [0, 1, 2]                  # each once, however close
+    assert d.tolist() == [2.0, 1.0, 3.0]
+    assert displacement_pairs(x, np.zeros(6), frame, 100.0)[1].n_found == 6
+
+    locs = crowd(20.0, n_frames=30)
+    f = np.asarray(locs["frame"])
+    rows, d = nearest_in_next_frame(locs["x_nm"], locs["y_nm"], f)
+    assert len(np.unique(rows)) == len(rows) == np.isin(f + 1, f).sum()
+    here = rows[0]
+    there = f == f[here] + 1
+    assert d[0] == pytest.approx(np.hypot(locs["x_nm"][there] - locs["x_nm"][here],
+                                          locs["y_nm"][there] - locs["y_nm"][here]).min())
+
+
+def test_nena_never_takes_a_neighbour_from_another_file():
+    locs = blinking(sigma=8.0, n_emitters=200, seed=4)
+    twice = {k: np.concatenate([np.asarray(locs[k])] * 2) for k in locs.keys()}
+    twice["filenumber"] = np.repeat([0, 1], len(locs))
+    one = measure(locs, pairwise=False, crlb=False, nena=True).nena
+    two = measure(Localizations(twice, {}), pairwise=False, crlb=False, nena=True).nena
+    # the copy lies on top of the original: a partner across files would be at
+    # the same distances, but there would then be more of them near
+    assert two.n_neighbours == 2 * one.n_neighbours
+    assert two.sigma == pytest.approx(one.sigma, rel=1e-3)
+
+
+def test_both_methods_find_the_precision_of_sparse_molecules():
+    pairwise, nena = both_sigmas(crowd(1.0, extent=5000.0, n_frames=3000))
+    assert pairwise == pytest.approx(10.0, rel=0.02)
+    assert nena == pytest.approx(10.0, rel=0.03)
+
+
+def test_nena_reads_low_when_the_brightness_varies_even_if_sparse():
+    """Its Gaussian term takes the dim pairs' tail for other molecules, whatever
+    the bins; the help page says so."""
+    locs = blinking(sigma=8.0, spread=True, n_emitters=2000, n_frames=2000, seed=2)
+    median = float(np.median(locs["xy_err_nm"]))
+    pairwise, nena = both_sigmas(locs)
+    assert median == pytest.approx(8.7, abs=0.1)
+    assert pairwise == pytest.approx(9.05, abs=0.2)
+    assert 6.6 < nena < 8.2
+    _, d = nearest_in_next_frame(locs["x_nm"], locs["y_nm"], locs["frame"])
+    for bins in (20, 100):
+        assert 6.6 < fit_nena(d, 10 * median, bins).sigma < 8.2
+
+
+@pytest.mark.slow
+def test_nena_reads_low_and_the_pairwise_displacement_high_on_dense_structures():
+    """The help page's table.  Shaw et al. 2022 saw NeNA biased low on cellular
+    structures; spread evenly, the pairwise displacement stays right."""
+    pairwise, nena = both_sigmas(crowd(40.0, n_frames=200))
+    assert pairwise == pytest.approx(10.0, rel=0.015)
+    assert 9.6 < nena < 10.0
+    pairwise, nena = both_sigmas(crowd(40.0, lines=True, n_frames=200))
+    assert 11.2 < pairwise < 12.4
+    assert 9.0 < nena < 9.7
+
+
+def test_nena_is_an_option_with_its_own_figure_and_line():
+    import matplotlib
+    matplotlib.use("Agg")
+    from matplotlib.figure import Figure
+    locs = blinking(sigma=8.0, seed=13)
+    plugin = LocalizationPrecision()
+    assert "NeNA" not in plugin(ctx=Context(locs=locs), max_gap=1, frc=False).text
+    result = plugin(ctx=Context(locs=locs), max_gap=1, frc=False, nena=True)
+    assert [f.name for f in result.figures()] == ["Pairwise displacement", "NeNA", "CRLB"]
+    assert result.data["nena"]["all"] == pytest.approx(8.0, rel=0.04)
+    assert plugin.keep(result)["measurements"][0]["nena_sigma"] == result.data["nena"]["all"]
+    assert "NeNA      sigma" in result.text
+    figure = Figure()
+    result.plots["NeNA"].draw_into(figure)
+    assert figure.axes[0].get_title().startswith("NeNA: ")
+    alone = plugin(ctx=Context(locs=locs), pairwise=False, crlb=False, frc=False, nena=True)
+    assert [f.name for f in alone.figures()] == ["NeNA"]
+
+
+def test_nena_with_too_few_neighbours_says_so():
+    fit = fit_nena(np.linspace(1, 20, 50), 100.0)
+    assert not fit.ok and "too few" in fit.message
 
 
 def sigma_at_photons_of(amplitude, photons):

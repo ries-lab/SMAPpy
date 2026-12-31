@@ -1,6 +1,6 @@
 ---
-version: "8"
-covers: [smappy.plugins.precision.measure, smappy.plugins.precision.displacement_pairs, smappy.plugins.precision.fit_radial, smappy.plugins.precision.fit_axis, smappy.plugins.precision.radial_density, smappy.plugins.precision.axis_density, smappy.plugins.precision.drift_free_sigma, smappy.plugins.precision.sigma_at_photons, smappy.plugins.precision.crlb_statistics, smappy.plugins.precision.summary, smappy.plugins.precision.draw_radial, smappy.plugins.precision.draw_gaps, smappy.plugins.precision.draw_crlb, smappy.plugins.precision.draw_frc, smappy.frc.frc_resolution, smappy.frc.blur_envelope, smappy.frc.envelope_resolution]
+version: "9"
+covers: [smappy.plugins.precision.measure, smappy.plugins.precision.displacement_pairs, smappy.plugins.precision.fit_radial, smappy.plugins.precision.fit_axis, smappy.plugins.precision.nearest_in_next_frame, smappy.plugins.precision.nena_density, smappy.plugins.precision.fit_nena, smappy.plugins.precision.draw_nena, smappy.plugins.precision.radial_density, smappy.plugins.precision.axis_density, smappy.plugins.precision.drift_free_sigma, smappy.plugins.precision.sigma_at_photons, smappy.plugins.precision.crlb_statistics, smappy.plugins.precision.summary, smappy.plugins.precision.draw_radial, smappy.plugins.precision.draw_gaps, smappy.plugins.precision.draw_crlb, smappy.plugins.precision.draw_frc, smappy.frc.frc_resolution, smappy.frc.blur_envelope, smappy.frc.envelope_resolution]
 ---
 
 ## What it does
@@ -28,13 +28,22 @@ meant to disagree -- the way they disagree is the diagnosis:
   [NeNA](plugin:Panels/Glossary)
   ([Endesfelder et al. 2014](https://doi.org/10.1007/s00418-014-1192-3)) is
   related, but not the same: it uses only the nearest neighbour of each
-  localization, this plugin uses all pairs.
+  localization, the pairwise displacement uses all pairs.  NeNA is there as
+  an option, *NeNA (nearest neighbour)*, off by default.
 * **FRC**, Fourier ring correlation
   ([Nieuwenhuizen et al. 2013](https://doi.org/10.1038/nmeth.2448)) -- what
   the picture resolves.  The acquisition is split in two
   halves, both are rendered, and the plugin finds up to which level of detail
   the two images still agree.  This folds in the labelling density, the drift
   and the number of localizations as well as the precision.
+
+**Pairwise displacement or NeNA?**  Use the pairwise displacement: it is
+right at any density where molecules are spread evenly, and it comes with the
+photon law, $\kappa$, the axes and the frame gaps.  Use NeNA to compare with a
+published NeNA value, or as a warning on a dense structure: there the
+pairwise $\sigma$ reads too high and NeNA too low (step 4).  On sparse data
+the two agree only if all localizations are about equally precise; when the
+brightness varies, as in most experiments, NeNA reads lower.
 
 The FRC can also be measured tile by tile, as a map of where the picture
 resolves what: that is
@@ -82,13 +91,13 @@ which fits the same model to the precision histogram as this plugin does.
 from smappy.simulate import simulate
 from smappy.plugins.precision import (Measurement, measure, displacement_pairs,
     fit_radial, drift_free_sigma, sigma_at_photons, REACH_Z, median_precision,
-    draw_radial, draw_crlb, draw_gaps, draw_frc)
+    draw_nena, draw_radial, draw_crlb, draw_gaps, draw_frc)
 sim = simulate(n_frames=3000, seed=1)
 # the simulation keeps spots down to 10 photons; a cut at 200 stands in for a
 # fitter's detection threshold.  Its xy_err_nm is honest: every position was
 # displaced by a random error of exactly that size.
 locs = sim[np.asarray(sim["photons"]) > 200]
-found = measure(locs, name="simulated", max_gap=1, frc=True,
+found = measure(locs, name="simulated", max_gap=1, frc=True, nena=True,
                 frc_repeats=3)
 x, y = np.asarray(locs["x_nm"]), np.asarray(locs["y_nm"])
 z, frame = np.asarray(locs["z_nm"]), np.asarray(locs["frame"])
@@ -167,13 +176,56 @@ ax.set_xlabel("photons"); ax.set_ylabel("precision (nm)")
 ax.legend(fontsize=7, frameon=False)
 ```
 
-**4. Per axis** (a figure with *diagnostic plots*).  The same mixture is fitted to the signed displacements in
+**4. NeNA** (only with *NeNA (nearest neighbour)*).  For every localization,
+only the *nearest* localization in the next frame is taken: one distance per
+localization, however many others are close.  The distances are put into a
+histogram, and the function of Endesfelder et al. is fitted to it: the curve
+of step 2 for one molecule seen twice, plus a broad Gaussian and a straight
+line for neighbours that are other molecules.
+
+```figure The distance from each localization to its nearest neighbour in the next frame, for the simulated data (steps), with NeNA's fit (solid), its two terms for other molecules (dashed), and $\sqrt{2}\,\sigma$ (dotted).
+fig.set_size_inches(6.0, 3.0)
+draw_nena(fig.subplots(), [found])
+```
+
+**When the brightness varies**, NeNA reads low even on sparse data.  Pairs of
+dim localizations lie farther apart than the single $\sigma$ allows, and the
+Gaussian term, meant for other molecules, takes them.  In simulated sparse
+blinks with exponentially distributed photons and a median precision of
+8.7 nm, NeNA gave 7.4 nm and the pairwise displacement 9.1 nm.  Other bins or
+another range hardly change this (7.2 to 7.9 nm), and with the first term
+alone the same histogram gave 9.0 nm.  The figure above shows the same: the
+dashed curve is not small, although nearly all pairs are one molecule.
+
+**When molecules are dense**, the two methods go wrong in different ways.  For
+NeNA, another molecule can lie closer than the true partner and take its
+place, so the distances are too short.  The pairwise displacement keeps the
+true partner, but assumes that other molecules are spread evenly over the
+search disc.  On a narrow structure they are not: they crowd near the
+localization, and part of them is counted as the peak.  This is $\sigma$ in nm
+for simulated molecules that all have a true precision of 10 nm:
+
+| molecules on, per frame and µm² | even: pairwise | even: NeNA | filaments: pairwise | filaments: NeNA |
+| --- | --- | --- | --- | --- |
+| 1 | 10.0 | 10.0 | 10.1 | 10.0 |
+| 4 | 10.0 | 10.0 | 10.3 | 10.0 |
+| 10 | 10.0 | 10.0 | 10.6 | 9.9 |
+| 20 | 10.0 | 10.0 | 11.0 | 9.7 |
+| 40 | 10.0 | 9.8 | 11.8 | 9.4 |
+
+The filaments are 35 nm wide and 250 nm apart.  The highest densities are far
+above what a fitter can separate in one frame; they are there to show the
+trend.  Shaw et al. 2022 found the same for NeNA: a slight bias towards
+smaller values in images of cellular structures and good agreement for
+well-separated molecules.  They suspected the correction terms.
+
+**5. Per axis** (a figure with *diagnostic plots*).  The same mixture is fitted to the signed displacements in
 x, in y and, for 3D data, in z, each on its own.  This is how the axial
 precision is measured: the z fit needs no model of how the PSF changes with
 depth.  The mean of each displacement is printed as well: it is the drift
 over one frame.
 
-**5. Frame gap** (a figure with *diagnostic plots*; the numbers are always
+**6. Frame gap** (a figure with *diagnostic plots*; the numbers are always
 in the text).  The whole fit is repeated for localizations 2, 3, ... up to
 *frame gaps to* frames apart.  If nothing moves, a molecule is placed just as
 well two frames later and $\sigma$ stays flat.  If the sample drifts or
@@ -204,7 +256,7 @@ ax.plot(g, np.sqrt(series[0].by_gap[1].sigma ** 2 + 2.0 ** 2 * g / 2), color="0.
 draw_gaps(ax, series)
 ```
 
-**6. The CRLB histogram.**  The precision attribute is histogrammed and the
+**7. The CRLB histogram.**  The precision attribute is histogrammed and the
 distribution that exponentially distributed photons imply is fitted over it,
 exactly as in [Localization Statistics](plugin:Analysis/Measure/Localization Statistics):
 the single number $\sigma_c$ is the precision at the mean photon count.  The
@@ -217,7 +269,7 @@ draw_crlb(fig, [found])
 fig.subplots_adjust(hspace=0.6)
 ```
 
-**7. FRC.**  The frames are cut into *FRC blocks* -- equal stretches of the
+**8. FRC.**  The frames are cut into *FRC blocks* -- equal stretches of the
 acquisition -- and the blocks are dealt at random into two halves, so that
 all the frames of one blink land in the same half.  Both halves are rendered,
 and their Fourier transforms are compared ring by ring: the correlation is 1
@@ -263,6 +315,35 @@ radius, the pairs of different molecules are uniform in the disc and their
 density is exactly $2d/d_{\max}^2$.  Keeping only the nearest neighbour makes
 that background depend on the density of the sample: a molecule with a close
 neighbour hides its true partner.
+
+**NeNA.**  With $d$ the distance to the nearest neighbour in the next frame,
+the function fitted is the one of Endesfelder et al. 2014,
+
+$$p(d) = A_1\, \frac{d}{2\sigma^2}\, e^{-d^2/4\sigma^2} + A_2\, \frac{1}{\sqrt{2\pi\omega^2}}\, e^{-(d - d_c)^2/2\omega^2} + A_3\, d ,$$
+
+with the single-molecule term, a Gaussian of width $\omega$ at $d_c$ for the
+short-range order of other molecules, and a line for their long-range order.
+Six parameters are free: $\sigma$, $\omega$, $d_c$ and the three amplitudes.
+What the paper's main text prescribes is the neighbour, the histogram and this
+function.  What it leaves open is chosen here:
+
+* the histogram has 50 bins from 0 to the *NeNA range*, by default 10 times
+  the median precision; the paper's figures end at 100 and at 200 nm, for a
+  $\sigma$ of 10.5 and 8.6 nm.  Neighbours farther away are not counted.
+* the fit is unweighted least squares on the bins, from six starting points,
+  and the best is kept.  The error is the spread of $\sigma$ over 20 histograms
+  drawn again with the counts' own noise and fitted again.  The curvature of
+  one fit claimed far too little, because the three terms can trade against
+  each other.
+* the amplitudes cannot be negative, $\sigma$, $\omega$ and $d_c$ stay within
+  the range, and $\omega$ is at least one bin.
+
+It departs from the paper in the pairs: they are always of one file (above),
+and a movie with more than *frames per gap* pairs of frames is sampled evenly.
+In 3D data the nearest neighbour is the nearest laterally, and only the
+lateral $\sigma$ is reported, because the function is that of two dimensions.
+Fewer than 200 neighbours within the range are not fitted, and a fit with less
+than 10% of them in the single-molecule term says so.
 
 **The scaled fits.**  For the photon law each pair has its own variance
 $v_k = A\,(1/N_i + 1/N_j)$, for the CRLB fit
@@ -348,7 +429,8 @@ gap are searched with one KD-tree per frame.
 
 **Compared with the papers.**  The pairwise displacement is not NeNA
 ([Endesfelder et al. 2014](https://doi.org/10.1007/s00418-014-1192-3)),
-which estimates the precision from the nearest neighbour in the next frame.
+which estimates the precision from the nearest neighbour in the next frame
+and is an option of its own here.
 It is closest to the pair correlation at the shortest time lag
 ([Shaw et al. 2022](https://doi.org/10.1016/j.bpj.2022.06.036)), which also
 uses all pairs.  Picasso's value called NeNA is from all pairs in the next
@@ -379,9 +461,18 @@ with the fixed threshold of 1/7, and departs in three places:
 ## Parameters
 
 ### pairwise
-It is the only one of the three methods that sees drift, vibration and a
-wrong calibration, and the only one that needs molecules on in consecutive
-frames.
+It sees drift, vibration and a wrong calibration, which the CRLB does not, and
+it needs molecules that are on in consecutive frames, as NeNA does.
+
+### nena
+To compare with a published NeNA value, and to see on a dense structure how
+far the pairwise displacement can be trusted.  A difference between the two
+means that the brightness varies, that molecules are crowded, or both.
+
+### nena_range_nm
+The range must reach well beyond the peak at $\sqrt{2}$ times the precision,
+so that the terms for other molecules have something to be fitted to.  Enter
+the same range for data sets that are to be compared.
 
 ### crlb
 Needs a precision attribute; without one the histogram is left out.
@@ -445,6 +536,8 @@ many localizations, then a line per number:
 * *pairwise displacement*: $\sigma$ at gap 1, the number of pairs and the percentage in
   its peak (the signal fraction $f$, see below); then $\sigma_x$, $\sigma_y$, $\sigma_z$ and
   the mean shift over one frame.
+* *NeNA* (when ticked): its $\sigma$, the number of nearest neighbours within
+  the range, and the percentage in the single-molecule term.
 * *law*: $\sqrt{A}$ and the percentage of pairs that are one molecule by
   this fit, and what it gives for the median paired localization and
   for the median localization of the table.
@@ -462,7 +555,8 @@ many localizations, then a line per number:
 Besides the text:
 
 * **Figures**, a tab per method, each named after it: *Pairwise displacement*, the distance
-  histogram with the fit; *CRLB*, the histograms of the precision attribute;
+  histogram with the fit; *NeNA*, the histogram of the nearest neighbours with
+  its fit; *CRLB*, the histograms of the precision attribute;
   *FRC*; *FRC per axis* (with *FRC per axis (3D)*); and, with *diagnostic
   plots*, *Pairwise displacement per axis* and *Pairwise displacement vs
   frame gap* (when *frame gaps to* is
@@ -494,7 +588,7 @@ reports.
 The FRC is based on SMAP's `Analyze/measure/FRCresolution`, and the CRLB
 histogram on its `Analyze/measure/Locstatistics`
 ([Ries 2020](https://doi.org/10.1038/s41592-020-0938-1)); the pairwise
-displacement and the comparison with the CRLB are new.
+displacement, NeNA and the comparison with the CRLB are new.
 
 * **The CRLB histogram.**  SMAP reads the maximum, median and rising edge off
   the histogram.  Here it is the fit of
@@ -512,12 +606,13 @@ displacement and the comparison with the CRLB are new.
   estimate the average localization precision of a single-molecule
   localization microscopy experiment. *Histochem Cell Biol* 141, 629 (2014).
   [doi:10.1007/s00418-014-1192-3](https://doi.org/10.1007/s00418-014-1192-3)
-  -- NeNA, the related method from nearest neighbours.
+  -- NeNA, the method from nearest neighbours and its fit function.
 * Shaw TR, Fazekas FJ, Kim S, Flanagan-Natoli JC, Sumrall ER, Veatch SL.
   Estimating the localization spread function of static single-molecule
   localization microscopy images. *Biophys J* 121, 2906 (2022).
   [doi:10.1016/j.bpj.2022.06.036](https://doi.org/10.1016/j.bpj.2022.06.036)
-  -- the closest published method to the pairwise displacement.
+  -- the closest published method to the pairwise displacement; NeNA's bias on
+  dense structures.
 * Churchman LS, Ökten Z, Rock RS, Dawson JF, Spudich JA. Single molecule
   high-resolution colocalization of Cy3 and Cy5 attached to macromolecules
   measures intramolecular distances through time. *PNAS* 102, 1419 (2005).

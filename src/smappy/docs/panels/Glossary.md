@@ -56,7 +56,8 @@ papers and in other software.
   It uses all pairs of localizations within a search radius.
 * **NeNA** (nearest-neighbour analysis): a related measure of the precision,
   from only the nearest neighbour of each localization in the next frame.
-  Some programs, Picasso among them, call a fit to all pairs NeNA too.
+  [Localization Precision](plugin:Analysis/Measure/Localization Precision)
+  has both.  Some programs, Picasso among them, call a fit to all pairs NeNA too.
 * **FRC** (Fourier ring correlation): a resolution measure -- the finest
   detail at which two pictures, each made from half of the localizations,
   still agree.
