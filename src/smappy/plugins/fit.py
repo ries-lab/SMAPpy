@@ -38,8 +38,8 @@ from ..calibrate.dual import (RegisterSettings, layout_param, main_channel_param
 from ..calibrate.depth import (FOCUS_HELP, LEARN_HELP, LEARN_WORDS, SAMPLE_FOCUS_CHOICES, SampleSettings,
                                holds_focus, learn_order_field, learn_word, learns_pupil)
 from ..calibrate.microscope_psf import MICROSCOPE
-from ..calibrate.psf_source import (AUTO, DUAL_SOURCES, DUAL_STARTS, FILE, INSITU, INSITU_LEARN, INSITU_LEARNS, SOURCE_HELP,
-                                    SOURCE_LABEL, SOURCES, START_HELP, START_LABEL, STARTS, PSFSource)
+from ..calibrate.psf_source import (AUTO, FILE, INSITU, INSITU_LEARN, INSITU_LEARNS, SOURCE_HELP, SOURCE_LABEL,
+                                    SOURCES, START_HELP, START_LABEL, STARTS, PSFSource)
 from ..calibrate.psf_source import react as react_source
 from ..calibrate.medium import (cleared, differs, for_drawing, index_field, medium_field, mismatch_text, resolve,
                                settle)
@@ -617,7 +617,7 @@ class _FitPlugin(Plugin):
         """``(where, path, entry)`` of the model the fit uses or in situ starts from (`calibrate.psf_source`), *auto*
         resolved: `FILE` and its path, `AUTO` with the listed calibration's entry, or `MICROSCOPE` without a path.
         A ValueError says what is missing.  In situ takes only a calibration with a pupil model to learn from,
-        else -- one channel -- the microscope's pupil or its optics in theory.  Asked with every change of the
+        else the microscope's pupil or its optics in theory.  Asked with every change of the
         form: nothing is drawn here."""
         m = settings.model
         if m.start == MICROSCOPE:
@@ -631,19 +631,18 @@ class _FitPlugin(Plugin):
             if matching and (not m.in_situ or carries_model(entry.path)):
                 return AUTO, entry.path, entry
         dual = self.calibration_kind == "dual"
-        if m.in_situ and not dual:
-            from ..calibrate.microscope_psf import record
+        if m.in_situ:
             try:
-                record(self._scope(settings)[0])
+                self.microscope_record(settings)
             except ValueError as error:
                 raise ValueError("in situ has nothing to start from: no pupil calibration is listed for this file's "
                                  f"microscope and state, and {error}") from None
             return MICROSCOPE, "", None
-        kind = ("dual-colour pupil (Zernike)" if m.in_situ else "dual-colour") if dual else "bead"
+        kind = "dual-colour" if dual else "bead"
         others = (f"; {len(found)} other{'s' if len(found) != 1 else ''} listed, for another microscope or state "
                   f"or without a pupil model (choose one from the menu)" if found else "")
         instead = (", take the microscope's pupil, or learn it from this movie (PSF model, in situ)"
-                   if not dual and self._microscope_choice(settings) else "")
+                   if self._microscope_choice(settings) else "")
         raise ValueError(f"no {kind} calibration listed for this file's microscope and state{others}: make one with "
                          f"PSF calibration, or choose a file{instead}")
 
@@ -665,11 +664,14 @@ class _FitPlugin(Plugin):
         if where == MICROSCOPE:
             # the pupil kept with the microscope, drawn into a spline once and kept as a file, so that
             # the history and the fitted file name what was fitted with (`calibrate.microscope_psf`)
-            from ..calibrate.microscope_psf import calibration_path, record
-            scope, em_on = self._scope(settings)
-            rec = record(scope)
-            path = calibration_path(scope, em_on)
-            name = scope.get("name")
+            from ..calibrate.microscope_psf import sign_unknown
+            rec = self.microscope_record(settings)
+            path = self.microscope_file(settings, rec)
+            name = rec["microscope"]
+            if sign_unknown(rec) and ctx is not None:
+                ctx.warn(f"{name}'s entry gives no astigmatism and no earlier calibration of it does: nothing says "
+                         f"which way z goes, so z may come out upside down, and the movie cannot tell.  Type the "
+                         f"3D lens's astigmatism_nm in the microscope manager, or calibrate with beads once")
             if not rec.get("theory"):
                 tell(f"calibration: {name}'s pupil, {path.name}")
             elif m.in_situ:
@@ -680,7 +682,7 @@ class _FitPlugin(Plugin):
                     f"calibration: {name}'s optics in theory, no beads ({'; '.join(rec['theory'])}): "
                     f"z may be off by tens of nanometres; learn it from the movie (PSF model, in situ), or "
                     f"calibrate with beads")
-            return using(path)
+            return self.from_microscope(using(path), tell)
         if where == AUTO:
             tell(f"calibration on auto: {entry.label()}")
             return using(chosen)
@@ -697,6 +699,22 @@ class _FitPlugin(Plugin):
         tell(f"calibration: {Path(recorded).name}, as {Path(chosen).name} was fitted with")
         return using(recorded)
 
+    def microscope_record(self, settings) -> dict:
+        """What the microscope's PSF is drawn from for this file (`microscope_psf.record`), nothing drawn; a
+        ValueError says what is missing."""
+        from ..calibrate.microscope_psf import record
+        return record(self._scope(settings)[0])
+
+    def microscope_file(self, settings, rec: dict, draw: bool = True) -> Path:
+        """The calibration file of ``rec`` (`microscope_record`), drawn the first time -- or, for a form, only named."""
+        from ..calibrate.microscope_psf import calibration_path, path_for
+        scope, em_on = self._scope(settings)
+        return calibration_path(scope, em_on) if draw else path_for(rec, em_on)
+
+    def from_microscope(self, settings, tell=lambda text: None):
+        """``settings`` with what else follows from a PSF that is the microscope's; two channels need a map."""
+        return settings
+
     def _can_start(self, settings) -> bool:
         """Whether in situ has a start; without one the run says what is missing, and there is no cost to ask about."""
         try:
@@ -708,7 +726,7 @@ class _FitPlugin(Plugin):
         """*PSF model* on auto with nothing listed, on a microscope in situ can start from: learning offered,
         never done unasked.  None where the run can start, or can only say what is missing."""
         m = settings.model
-        if self.calibration_kind != "single" or m.in_situ or not settings.source.path or settings.source.live:
+        if self.calibration_kind not in ("single", "dual") or m.in_situ or not settings.source.path or settings.source.live:
             return None
         try:
             self.psf_start(settings)
@@ -772,9 +790,8 @@ class _FitPlugin(Plugin):
             if mine:
                 hint = mine[1]
             else:
-                from ..calibrate.microscope_psf import record
                 try:
-                    record(self._scope(settings)[0])
+                    self.microscope_record(settings)
                     hint = "microscope"
                 except Exception as error:
                     hint = "not drawable"
@@ -800,18 +817,17 @@ class _FitPlugin(Plugin):
         """``(MICROSCOPE, label)`` for what *microscope* stands for where the file's microscope keeps a pupil for
         its state and colour -- or, keeping none, gives its optics, drawn in theory
         (`microscope_psf.theory_pupil`) -- else None.  Asked with every change of the form: no drawing here."""
-        from ..calibrate.microscope_psf import record
         from ..microscope_db import database, emission_of, pupil_of
         try:
             scope, _ = self._scope(settings)
         except Exception:
             return None
         pupil = pupil_of(scope)
-        if not pupil:
-            try:
-                rec = record(scope)
-            except Exception:
-                return None
+        try:
+            rec = self.microscope_record(settings)
+        except Exception:
+            return None
+        if rec.get("theory") or not pupil:
             return (MICROSCOPE, f"{scope.get('name')}'s optics in theory ({rec['key'] or 'no pupil kept'})")
         entry = database().get(str(scope.get("name")))
         key = entry.pupil_key(scope.get("states") or {}, emission_of(scope)) if entry else ""
@@ -2300,14 +2316,9 @@ class DualModelSettings(PSFSource, _LinkedChannels):
     """A dual-colour calibration, or one learnt from the movie starting from it (`calibrate.psf_source`), and
     which parameters the channels share."""
     FIFTH_LINK = "link_z"
-    # no *microscope*: it would take a pupil per channel and the map between them
-    source: str = param("", label=SOURCE_LABEL, choices=DUAL_SOURCES,
-                        help="auto: the dual-colour calibration listed for this file's microscope and state; "
-                             "file: a calibration, or a fitted file; in situ: learnt from this movie before "
-                             "the fit")
-    start_from: str = param("", label=START_LABEL, choices=DUAL_STARTS,
-                            help="what in situ starts from: a dual-colour pupil (Zernike) calibration, the one "
-                                 "listed for this microscope (auto) or a file")
+    # *microscope* is a PSF per arm; the map between the channels it does not keep (`DualSplineFit.from_microscope`)
+    source: str = param("", label=SOURCE_LABEL, choices=SOURCES, help=SOURCE_HELP)
+    start_from: str = param("", label=START_LABEL, choices=STARTS, help=START_HELP)
     calibration: str = param("", label="calibration", kind="open_file",
                              file_filter="Dual-colour calibrations or fitted files (*.h5 *.hdf5)",
                              help="one from PSF calibration in Dual colour mode, or a fitted .h5, for the "
@@ -2317,7 +2328,7 @@ class DualModelSettings(PSFSource, _LinkedChannels):
     learn: str = param(INSITU_LEARN, label="learn", choices=INSITU_LEARNS, help=LEARN_HELP)
     learn_order: Optional[int] = learn_order_field()
     # a pupil (Zernike) calibration only (`DualSplineFit._sample_form`): both PSFs drawn for the focus in the
-    # sample (`calibrate.depth.dual_depth_calibration`), on the coverslip's edge found from the main channel's
+    # sample (`calibrate.depth.dual_depth_calibration`), on the coverslip's edge found from the brighter channel's
     # spots before the fit; in situ, learnt from the movie's molecules in both channels
     # (`DualSplineFit.with_focus`).  Its own *learn* is never shown here: *learn* above is
     sample: SampleSettings = param(default_factory=SampleSettings,
@@ -2417,6 +2428,11 @@ class _LearnsAtRun:
 
 
 _CARRIES: Dict[Any, Any] = {}       # (path, its date) -> the calibration there, or None without a pupil model
+
+
+THEORY_LEFT = ("in situ: this fit's PSF is the microscope's optics in theory, uncalibrated -- only the focus and the "
+               "blur were learnt, not the aberrations: z may be off by tens of nanometres or more.  Calibrate with "
+               "beads for a z to rely on")
 
 
 def carries_model(path):
@@ -2685,9 +2701,7 @@ class SplineFit(_LearnsAtRun, _FitPlugin):
         from ..calibrate.microscope_psf import is_theory
         if (found.fallback or m.learn == "blur") and is_theory(cal):
             # allowed, but what is left has seen neither beads nor, for its aberrations, this movie
-            ctx.warn("in situ: this fit's PSF is the microscope's optics in theory, uncalibrated -- only the focus and "
-                     "the blur were learnt, not the aberrations: z may be off by tens of nanometres or more.  "
-                     "Calibrate with beads for a z to rely on")
+            ctx.warn(THEORY_LEFT)
         path = depth.kept_path(self._focus_key(settings))
         return replace(settings, model=replace(m, **m.fitted_with(path), focus="calibrated",
                                                focus_nm=round(found.focus_nm, 1)))
@@ -2794,17 +2808,31 @@ def channel_photons(frames, camera, settings, source) -> np.ndarray:
     return to_photons(frames, camera) / camera.excess_noise
 
 
-class MainChannel:
-    """A `channels.ChannelSource` read as its main channel alone, (n, h, w): what `sample_rois` cuts spots from
+class OneChannel:
+    """A `channels.ChannelSource` read as one of its channels alone, (n, h, w): what `sample_rois` cuts spots from
     for a two-channel fitter's focus on *auto* (`DualSplineFit.with_focus`)."""
 
-    def __init__(self, source):
-        self.source = source
+    def __init__(self, source, channel: int = 0):
+        self.source, self.channel = source, channel
         self.n_frames = source.n_frames
 
     def frames(self, chunk: int = 100, start: int = 0, stop: Optional[int] = None):
         for first, block in self.source.frames(chunk=chunk, start=start, stop=stop):
-            yield first, block[:, 0]
+            w, h = self.source.layout.sizes[self.channel]
+            yield first, np.ascontiguousarray(block[:, self.channel, :h, :w])
+
+
+#: the focus is found from the second channel where its spots hold this many times the main channel's light
+BRIGHTER = 1.5
+
+
+def spot_light(images: np.ndarray) -> float:
+    """The median light of ``images`` [N, h, w], photons: each summed above the median of its border."""
+    if not len(images):
+        return 0.0
+    border = np.ones(images.shape[1:], bool)
+    border[1:-1, 1:-1] = False
+    return float(np.median((images - np.median(images[:, border], 1)[:, None, None]).sum((1, 2))))
 
 
 def sample_rois(source, camera, finder, roisize: int, src) -> np.ndarray:
@@ -3577,15 +3605,63 @@ class DualSplineFit(_LearnsAtRun, _TwoChannelFit):
     # 16: a SMAP two-channel calibration's photons as photons: each half's own light at focus its share
     #     (`psf.signal_integral`), a linked N the total over both halves (Jonas, 2026-11-22)
     # 19: *map* from this movie measured with each half's spline, not a Gaussian (`_ChannelSplines`)
-    version = "19"
+    # 20: in situ's molecules chosen by both channels (`insitu_dual.combined`), the coverslip's edge found in
+    #     the brighter; the microscope's pupil or optics a start, without beads
+    version = "20"
     cites = (Cite("10.1038/s41467-022-30719-4", "the global fit of two channels (globLoc)"),
              Cite("10.1038/nmeth.4661", "the spline PSF model and the fitter"),
              Cite("10.1038/s41592-024-02282-x", "the PSF model learnt from the data (uiPSF)",
-                  when={"model.source": "insitu"}),
+                  when={"model.source": ("microscope", "insitu")}),
              Cite("10.1038/nmeth.2488", "the camera's noise per pixel",
                   when={"fit.per_pixel_noise": True}))
     Settings = DualSplineFitSettings
     calibration_kind = "dual"
+
+    # ------------------------------------------------------- the microscope's PSFs, no beads
+    def _split(self, settings):
+        """How this file's chip is split (`calibrate.dual.split_geometry`'s form), by the *channels* part: what the
+        microscope's two PSFs are drawn for."""
+        from ..calibrate.dual import resolve_arrangement
+        from ..calibrate.transform import _geometry
+        camera = self.resolution(settings).camera_metadata()
+        if camera.roi is not None:
+            shape = (int(camera.roi[3]), int(camera.roi[2]))
+        else:
+            shape = tuple(_open(replace(settings.source, live=False), watch=False).shape[-2:])
+        channels = replace(settings.channels, split="two channels")
+        told = resolve_arrangement(channels, camera.microscope)
+        return _geometry(channels.chip_layout(camera, shape), told, shape, camera.roi)
+
+    def microscope_record(self, settings) -> dict:
+        from ..calibrate.microscope_psf import dual_record
+        split = self._split(settings)
+        return dual_record(self._scope(settings)[0], split["layout"], split["main_channel"])
+
+    def microscope_file(self, settings, rec: dict, draw: bool = True) -> Path:
+        from ..calibrate.microscope_psf import dual_calibration_path, dual_path_for
+        scope, em_on = self._scope(settings)
+        split = self._split(settings)
+        return dual_calibration_path(rec, split, em_on, scope) if draw else dual_path_for(rec, split, em_on)
+
+    def from_microscope(self, settings, tell=lambda text: None):
+        """No microscope keeps the map between its channels -- it is the splitter's, and moves: *the calibration's*
+        is then the movie's."""
+        m = settings.model
+        if m.registration.map != "calibration":
+            return settings
+        tell("channel registration: from this movie, since the microscope keeps no map between its channels")
+        return replace(settings, model=replace(m, registration=replace(m.registration, map="movie")))
+
+    def _named(self, settings):
+        """`with_calibration` for a key or a form: the microscope's PSFs named, never drawn."""
+        try:
+            if self.psf_start(settings)[0] == MICROSCOPE:
+                path = self.microscope_file(settings, self.microscope_record(settings), draw=False)
+                m = settings.model
+                return self.from_microscope(replace(settings, model=replace(m, **m.starting(path))))
+            return self.with_calibration(settings)
+        except Exception:
+            return settings
 
     def describe(self, ctx: Optional[Context], settings) -> FormState:
         state = super().describe(ctx, settings)
@@ -3601,6 +3677,7 @@ class DualSplineFit(_LearnsAtRun, _TwoChannelFit):
     def _focus_key(self, settings) -> tuple:
         """What a focus found on *auto* depends on: the movie and its range, the calibration, the sample's index,
         the detection, the fit box and the camera.  A Preview finds it once for these, the Run after it uses it."""
+        settings = self._named(settings)
         m, src = settings.model, settings.source
 
         def stamp(path):
@@ -3617,10 +3694,7 @@ class DualSplineFit(_LearnsAtRun, _TwoChannelFit):
         and the map the molecules are paired by, the sample's index, what is learnt, whether each molecule has
         its own photon ratio (*link photons* off) and how the movie is read -- the channels, the camera.  The
         calibration on *auto* as it resolves, so that the preflight and the Run name the same."""
-        try:
-            settings = self.with_calibration(settings)
-        except Exception:
-            pass
+        settings = self._named(settings)
         m = settings.model
 
         def stamp(path):
@@ -3663,12 +3737,14 @@ class DualSplineFit(_LearnsAtRun, _TwoChannelFit):
                                 help="the calibration's PSFs drawn at the focus -- the lowest localizations' "
                                      "edge, or typed: seconds"),))
 
-    @staticmethod
-    def _unlearnt(settings):
+    def _unlearnt(self, settings):
         """``settings`` fitted with in situ's start as it is, at the focus learning would start from."""
         m = settings.model
         focus = m.sample.focus if holds_focus(m.sample.focus) else "edge"
-        return replace(settings, model=replace(m, **m.unlearnt(), sample=replace(m.sample, focus=focus)))
+        fields = m.unlearnt()
+        if fields["source"] == AUTO and settings.source.path and self.psf_start(settings)[0] == MICROSCOPE:
+            fields["source"] = MICROSCOPE            # what in situ's *auto* fell back on; the fit's would not
+        return replace(settings, model=replace(m, **fields, sample=replace(m.sample, focus=focus)))
 
     def _insitu(self, ctx: Context, settings, source, camera, finder):
         """*in situ* resolved before the fit, as Spline 3D's: the two-channel model learnt from this movie
@@ -3682,8 +3758,8 @@ class DualSplineFit(_LearnsAtRun, _TwoChannelFit):
             raise ValueError(LIVE_INSITU)
         dual = self.registration(settings)
         if not depth.has_model(dual.main):
-            raise ValueError("in situ needs a dual calibration made with the pupil (Zernike) method: its two "
-                             "pupils are the start")
+            raise ValueError("in situ starts from two pupils, and this calibration carries none: start from a dual "
+                             "one made with the pupil (Zernike) method, or from the microscope")
         try:
             import torch  # noqa: F401 -- only asked whether it is there
         except ImportError:
@@ -3723,6 +3799,9 @@ class DualSplineFit(_LearnsAtRun, _TwoChannelFit):
             ctx.report(f"in situ: {note}")
         for message in found.messages:
             ctx.warn(f"in situ: {message}")
+        from ..calibrate.microscope_psf import is_theory
+        if (found.fallback or m.learn == "blur") and is_theory(dual.main):
+            ctx.warn(THEORY_LEFT)
         depth.remember(key, found)
         registration = m.registration
         if m.learn_registration and not found.fallback:
@@ -3733,11 +3812,11 @@ class DualSplineFit(_LearnsAtRun, _TwoChannelFit):
                                                               focus_nm=round(found.focus_nm, 1))))
 
     def with_focus(self, ctx: Context, settings, source, camera, finder):
-        """*focus* on *auto* found before the fit and written in as typed, as Spline 3D's is: from the main
-        channel alone -- its spots, its spline and the pupil model's channel 0 drawn at depth
-        (`calibrate.depth.auto_focus` with the two-channel model) -- the lowest localizations' edge on the
-        coverslip.  The other channel would only add its own aberrations to an edge both see.  A calibration
-        without a model, or no torch, fits as calibrated, said."""
+        """*focus* on *auto* found before the fit and written in as typed, as Spline 3D's is: from one channel --
+        its spots, its spline and its pupil model drawn at depth (`calibrate.depth.auto_focus`) -- the lowest
+        localizations' edge on the coverslip.  Both see the same edge, so the one that sees it well: the main
+        channel, unless the other is `BRIGHTER`.  A calibration without a model, or no torch, fits as calibrated,
+        said."""
         from ..calibrate import depth
         m = settings.model
         if m.mode == "insitu":
@@ -3763,16 +3842,22 @@ class DualSplineFit(_LearnsAtRun, _TwoChannelFit):
         if found is not None:
             ctx.report(f"focus auto: {found.focus_nm:.0f} nm above the coverslip, as found before")
         else:
-            images = sample_rois(MainChannel(source), camera, settings.detection.finder(settings.fit.n_threads),
-                                 settings.fit.roisize, settings.source)
-            if not len(images):
-                raise ValueError("no spots found in the main channel of the frames the focus is looked for in: "
-                                 "review detection, or type the focus")
-            images = depth.in_beads_orientation(images, main, camera.em_on)
-            found = depth.auto_focus(main, images, m.sample.n_med(), n_threads=settings.fit.n_threads,
-                                     report=ctx.report, learned=depth.model_of(main, channels=2))
+            each = [sample_rois(OneChannel(source, c), camera, settings.detection.finder(settings.fit.n_threads),
+                                settings.fit.roisize, settings.source) for c in range(2)]
+            if not any(len(images) for images in each):
+                raise ValueError("no spots found in the frames the focus is looked for in: review detection, or "
+                                 "type the focus")
+            c = int(spot_light(each[1]) > BRIGHTER * spot_light(each[0]))
+            # as the camera saw them, which is how the splines are kept: the layer turned a mirrored channel back
+            axes = [axis for axis, flipped in zip((2, 1), source.layout.flips[c]) if flipped]
+            images = np.ascontiguousarray(np.flip(each[c], axes)) if axes else each[c]
+            spline = self.registration(settings).secondary if c else main
+            images = depth.in_beads_orientation(images, spline, camera.em_on)
+            found = depth.auto_focus(spline, images, m.sample.n_med(), n_threads=settings.fit.n_threads,
+                                     report=ctx.report, learned=depth.model_of(main, channels=2), channel=c)
             ctx.report(f"focus on auto: {found.focus_nm:.0f} nm above the coverslip, from the lowest "
-                       f"of {found.n} localizations in the main channel, {len(found.passes)} passes")
+                       f"of {found.n} localizations in the {'second' if c else 'main'} channel, "
+                       f"{len(found.passes)} passes")
             for note in found.notes:
                 ctx.report(f"focus auto: {note}")
             for message in found.messages:
@@ -3796,10 +3881,20 @@ class DualSplineFit(_LearnsAtRun, _TwoChannelFit):
         (`calibrate.depth.sample_state`): the coverslip's edge, typed or the beads' focus, and what is learnt."""
         from ..calibrate.depth import found, sample_state
         m = settings.model
+        microscope = False
         try:
-            main = carries_model(self.with_calibration(settings).model.calibration)
+            microscope = self.psf_start(settings)[0] == MICROSCOPE
+            if microscope:                         # not drawn for the form's sake
+                index = self.microscope_record(settings)["channels"][0]["optics"]["n_med"]
+                from types import SimpleNamespace
+                main = SimpleNamespace(source=None, parameters={"pupil": {"n_medium": index}})
+            else:
+                main = carries_model(self.with_calibration(settings).model.calibration)
         except Exception:
             main = None
+        if microscope and main is not None and state.notice is None and m.registration.map == "calibration":
+            state.notice = Notice("The microscope keeps no map between its two channels: it is measured from this "
+                                  "movie (channel registration).", kind="info")
         mode = m.mode
         known = (found(self._focus_key(settings)) if mode == "auto" else
                  found(self._insitu_key(settings)) if mode == "insitu" else None)
@@ -3859,8 +3954,11 @@ class DualSplineFit(_LearnsAtRun, _TwoChannelFit):
     def _pass_fitter(self, settings) -> "_FitPlugin":
         """Each channel fitted with its own spline: the map is then measured between the positions the fit
         itself will find, where a Gaussian's centre sits a few nm off an asymmetric PSF's -- an offset that
-        differs between the channels, so it lands in the map."""
-        return _ChannelSplines(settings.model.load())
+        differs between the channels, so it lands in the map.  Optics in theory have no such asymmetry to add, and
+        a z range that may not be the data's: plain Gaussians."""
+        from ..calibrate.microscope_psf import is_theory
+        calibration = settings.model.load()
+        return GaussianFit() if is_theory(calibration.main) else _ChannelSplines(calibration)
 
     def _map_key(self, settings) -> Optional[str]:
         # the splines the pass fits with: the calibration (and its version) and the focus they are drawn for

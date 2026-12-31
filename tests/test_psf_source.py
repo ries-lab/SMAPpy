@@ -10,7 +10,7 @@ from smappy.calibrate.psf_source import react
 from smappy.calibration_list import Entry
 from smappy.plugins import Context, PreflightQuestion
 from smappy.plugins import fit as fit_module
-from smappy.plugins.fit import (DualModelSettings, DualSplineFit, DualSplineFitSettings, SourceSettings, SplineFit,
+from smappy.plugins.fit import (ChannelsSettings, DualModelSettings, DualSplineFit, DualSplineFitSettings, SourceSettings, SplineFit,
                                 SplineFitSettings, SplineModelSettings)
 from smappy.plugins.fit_4pi import FourPiFit, FourPiFitSettings, FourPiModelSettings
 
@@ -54,7 +54,7 @@ def test_the_model_says_where_it_comes_from_and_learns_only_in_situ():
 def test_the_three_fitters_offer_the_same_selector_with_their_own_choices():
     offered = {cls.__name__: [c[0] for c in cls.specs()["model"].children["source"].info.choices]
                for cls in (SplineFit, DualSplineFit, FourPiFit)}
-    assert offered == {"SplineFit": ["", "file", "microscope", "insitu"], "DualSplineFit": ["", "file", "insitu"],
+    assert offered == {"SplineFit": ["", "file", "microscope", "insitu"], "DualSplineFit": ["", "file", "microscope", "insitu"],
                        "FourPiFit": ["file", "insitu"]}
     for cls in (SplineFit, DualSplineFit, FourPiFit):
         fields = [n for n in cls.specs()["model"].children if n in ("source", "start_from", "calibration", "learn")]
@@ -112,10 +112,63 @@ def test_auto_with_nothing_listed_offers_in_situ_and_never_learns_unasked(movie)
     assert SplineFit().preflight(Context(), replace(settings, source=replace(settings.source, live=True))) is None
 
 
-def test_two_channels_in_situ_need_a_dual_pupil_calibration(movie):
-    settings = DualSplineFitSettings(source=SourceSettings(path=movie), model=DualModelSettings(source="insitu"))
-    with pytest.raises(ValueError, match=r"dual-colour pupil \(Zernike\)"):
+def _two_arms(monkeypatch, layout="right-left", main="left", scope=SCOPE):
+    """The movie on a split chip of two arms; returns the settings of a form left as it opens."""
+    camera = SimpleNamespace(microscope=None, em_on=False, roi=(0, 0, 200, 100))
+    monkeypatch.setattr(DualSplineFit, "resolution", lambda self, s: SimpleNamespace(camera_metadata=lambda: camera))
+    arms = [{"name": "t", "side": "left", "wavelength_nm": 670.0}, {"name": "r", "side": "right", "wavelength_nm": 710.0}]
+    monkeypatch.setattr(DualSplineFit, "_scope", lambda self, settings: ({**scope, "channels": arms}, False))
+    return ChannelsSettings(layout=layout, main_channel=main)
+
+
+def test_two_channels_in_situ_start_from_the_microscopes_two_arms_and_take_the_map_from_the_movie(movie, monkeypatch):
+    settings = DualSplineFitSettings(source=SourceSettings(path=movie), channels=_two_arms(monkeypatch),
+                                     model=DualModelSettings(source="insitu"))
+    plugin = DualSplineFit()
+    assert plugin.psf_start(settings)[0] == "microscope"
+    drawn = []
+    monkeypatch.setattr(microscope_psf, "dual_calibration_path", lambda rec, split, em, scope: drawn.append(rec) or
+                        microscope_psf.dual_path_for(rec, split, em))
+    state = plugin.describe(None, settings)
+    assert not drawn and state.shown["model.sample"]                            # a form draws nothing
+    assert "in theory" in state.hints["model.calibration"] and "map between" in state.notice.text
+    ctx = Context()
+    used = plugin.with_calibration(settings, ctx)
+    assert used.model.registration.map == "movie" and used.model.start_from == "file" and not ctx.warnings
+    assert [r["optics"]["wavelength_nm"] for r in drawn[0]["channels"]] == [670.0, 710.0]
+    assert plugin._insitu_key(settings) == plugin._insitu_key(used)             # the preflight asks about the Run's
+    # a map chosen by hand stays
+    typed = replace(settings, model=replace(settings.model, registration=replace(settings.model.registration,
+                                                                                 map="file", path="map_2ct.h5")))
+    assert plugin.with_calibration(typed).model.registration.map == "file"
+    # auto offers it, and "fit without learning" fits what learning would have started from
+    asked = plugin.preflight(Context(), replace(settings, model=DualModelSettings()))
+    assert asked.choices[0].settings.model.source == "insitu"
+    assert plugin._unlearnt(settings).model.source == "microscope"
+
+
+def test_two_channels_without_an_arrangement_say_what_is_missing(movie, monkeypatch):
+    channels = _two_arms(monkeypatch, layout="microscope", main="microscope")
+    settings = DualSplineFitSettings(source=SourceSettings(path=movie), channels=channels,
+                                     model=DualModelSettings(source="insitu"))
+    with pytest.raises(ValueError, match="nothing to start from.*choose the layout"):
         DualSplineFit().with_calibration(settings)
+
+
+@pytest.mark.parametrize("dual", [False, True])
+def test_a_theory_without_astigmatism_warns_that_z_may_be_upside_down(movie, monkeypatch, dual):
+    flat = {**SCOPE, "values": {k: v for k, v in SCOPE["values"].items() if k != "astigmatism_nm"}}
+    cls, settings = SplineFit, _spline(movie, source="insitu")
+    if dual:
+        cls = DualSplineFit
+        settings = DualSplineFitSettings(source=SourceSettings(path=movie), model=DualModelSettings(source="insitu"),
+                                         channels=_two_arms(monkeypatch, scope=flat))
+    else:
+        monkeypatch.setattr(SplineFit, "_scope", lambda self, settings: (flat, False))
+    monkeypatch.setattr(cls, "microscope_file", lambda self, settings, rec, draw=True: "theory.h5")
+    ctx = Context()
+    cls().with_calibration(settings, ctx)
+    assert any("upside down" in w for w in ctx.warnings)
 
 
 def test_a_fit_left_with_the_theory_after_learning_warns(movie, tmp_path, monkeypatch):

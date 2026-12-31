@@ -12,8 +12,8 @@ show, though that is when it is wanted most.  Now the source is chosen by name a
   three (*start from*); *learn* says how much of it the molecules teach.  Learning exists only here: refining
   a bead calibration is *in situ*, *start from* *file* -- one way to do each thing.
 
-The fitters differ only in the choices they offer: two channels have no microscope pupil to draw (it would
-take one per channel, and the map between them), 4Pi has no list of calibrations and no theory yet.
+The fitters differ only in the choices they offer: 4Pi has no list of calibrations and no theory yet.  Two
+channels take the microscope's per arm, and the map between them, which no microscope keeps, from the movie.
 
 A path given without a source is a file (`PSFSource.start`): a script, a chain or the assistant that names a
 calibration need not say twice what it is.
@@ -28,11 +28,9 @@ from .microscope_psf import MICROSCOPE
 AUTO, FILE, INSITU = "", "file", "insitu"
 _AUTO, _FILE, _MICROSCOPE, _INSITU = ((AUTO, "auto"), (FILE, "file"), (MICROSCOPE, "microscope"),
                                       (INSITU, "in situ"))
-#: *PSF model*'s and *start from*'s choices: one channel, two channels, 4Pi
+#: *PSF model*'s and *start from*'s choices: one channel and two, 4Pi
 SOURCES = (_AUTO, _FILE, _MICROSCOPE, _INSITU)
 STARTS = SOURCES[:-1]
-DUAL_SOURCES = (_AUTO, _FILE, _INSITU)
-DUAL_STARTS = DUAL_SOURCES[:-1]
 FOURPI_SOURCES = (_FILE, _INSITU)
 #: *learn*'s choices while it is shown: in situ always learns something
 INSITU_LEARNS = tuple(c for c in LEARN_CHOICES if c[0] != "nothing")

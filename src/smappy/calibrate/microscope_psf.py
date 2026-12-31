@@ -28,6 +28,11 @@ It is a start, not a calibration: the fit says so (`Notice`, a warning at Run), 
 data's own aberrations from it (docs/psf-model-parts-plan.md: *PSF model* = *microscope*, "its kept pupil,
 else the theory of its optics").
 
+**Two channels** (`dual_record`, `dual_calibration_path`): the same per arm of a split chip -- each its own
+emission, the arms on one plane, half the light in each -- as a dual-colour calibration, what Spline 3D 2C's
+in situ starts from without beads.  No microscope keeps the map between the channels: the file carries the split's
+nominal one, only to be replaced by the movie's own (*channel registration*, *from this movie*).
+
 *Simulate* draws its frames with it too (`choices`, `simulation_path`): there is no file there to name a
 microscope, so every kept pupil is offered, drawn at its own emission and the simulation's pixel.
 """
@@ -175,6 +180,14 @@ def theory_pupil(summary: Dict[str, Any], wavelength_nm: Optional[float]) -> Dic
     return out
 
 
+def sign_unknown(rec: Dict[str, Any]) -> bool:
+    """Whether a `record` (or `dual_record`) drawn in theory has no astigmatism: nothing then says which side of the
+    focus is up.  Even aberrations turned over with z give nearly the same images, so what is learnt from such a
+    start can be upside down, and the molecules held out do not notice."""
+    recs = rec.get("channels") or [rec]
+    return bool(rec.get("theory")) and not any((r["pupil"].get("phase_nm") or {}).get("6") for r in recs)
+
+
 def is_theory(cal) -> bool:
     """Whether a calibration (loaded) is a microscope's optics drawn in theory, not beads."""
     rec = (getattr(cal, "parameters", None) or {}).get("pupil") or {}
@@ -288,6 +301,121 @@ def calibration_path(summary: Optional[Dict[str, Any]], em_on: Optional[bool] = 
     """The microscope's PSF for a file of ``summary`` as a calibration file, drawn and written the first time;
     what Spline 3D's *calibration* on *microscope* fits with."""
     return _written(record(summary, wavelength_nm), em_on, summary)
+
+
+# ------------------------------------------------------------------ two channels
+
+def _mirrored(pupil: Dict[str, Any], axis: int) -> Dict[str, Any]:
+    """The pupil of an arm seen mirrored along ``axis`` (0 x, 1 y): the modes odd in it change sign.  Noll's even
+    indices are cos mθ, the odd sin mθ; θ → π − θ in x, −θ in y."""
+    def sign(j: int) -> int:
+        n = 0
+        while (n + 1) * (n + 2) // 2 < j:
+            n += 1
+        k = j - n * (n + 1) // 2 - 1                    # its place in the order, whose |m| go up in pairs
+        m = 2 * ((k + 1) // 2) if n % 2 == 0 else 2 * (k // 2) + 1
+        if m == 0:
+            return 1
+        sine = j % 2 == 1
+        if axis == 1:
+            return -1 if sine else 1
+        return (-1) ** (m + 1) if sine else (-1) ** m
+    return {**pupil, "phase_nm": {j: sign(int(j)) * float(v) for j, v in (pupil.get("phase_nm") or {}).items()}}
+
+
+def dual_record(summary: Optional[Dict[str, Any]], layout: str, main_channel: str) -> Dict[str, Any]:
+    """`record` for a chip split as ``layout`` with ``main_channel`` its main half (`dual.resolve_arrangement`):
+    ``channels``, one record per channel, the main first, each at its own arm's emission; an arm that gives none
+    is drawn at the other's, said in ``theory``.  The pupil is the objective's, both arms': the arm mirrored against
+    the entry's first sees it mirrored."""
+    arms = list((summary or {}).get("channels") or [])[:2]
+    if len(arms) < 2:
+        arms = (arms or [{}]) * 2
+    axis = 0 if "right-left" in layout else 1
+    recs = []
+    for i, arm in enumerate(arms):
+        rec = record({**(summary or {}), "channels": [arm]}, arm.get("wavelength_nm") or emission(summary))
+        if i and "mirrored" in layout:
+            rec["pupil"] = _mirrored(rec["pupil"], axis)
+        recs.append(rec)
+    if arms[1].get("side") == main_channel:              # the halves swapped by hand
+        recs.reverse()
+    out = {"channels": recs, "microscope": recs[0]["microscope"], "key": recs[0]["key"],
+           "version": recs[0]["version"]}
+    if any(rec.get("theory") for rec in recs):
+        made = [list(rec.get("theory") or ["the kept pupil"]) for rec in recs]
+        at = " and ".join(f"{rec['optics']['wavelength_nm']:g}" for rec in recs)
+        out["theory"] = (made[0] if made[0] == made[1] else
+                         [f"main: {t}" for t in made[0]] + [f"second: {t}" for t in made[1]]) + [f"emission {at} nm"]
+    return out
+
+
+def emission(summary) -> Optional[float]:
+    from ..microscope_db import emission_of
+    return emission_of(summary)
+
+
+def nominal_transformation(geometry: Dict[str, Any]) -> np.ndarray:
+    """The second channel's chip pixels onto the main's as the split lies, before anything is measured."""
+    from .dual import geometry_layout
+    chip = geometry_layout(geometry)
+    return chip.frame_matrix(0) @ np.linalg.inv(chip.frame_matrix(1))
+
+
+def learned_dual(rec: Dict[str, Any]):
+    """The two-channel uipsf model of a `dual_record` with its ``geometry``: each channel `learned`, on one plane, half
+    the light in each, the map the split's nominal one."""
+    key = json.dumps(rec, sort_keys=True, default=str)
+    if key not in _LEARNED:
+        one, two = (learned(r) for r in rec["channels"])
+        import torch
+        from uipsf import ForwardModel
+        from uipsf.export import LearnedPSF, describe
+        from uipsf.model import Channel
+        H = nominal_transformation(rec["geometry"])
+        first = one.model
+        model = ForwardModel([first.channels[0], Channel(two.model.channels[0].psf, transform=H, share=0.5, dz_nm=0.0)],
+                             first.geometry, first.intensity, first.background)
+        dtype = first.channels[0].psf.grid.rho.dtype
+        shared = {**one.shared, **{"ch1." + k: v for k, v in two.shared.items()},
+                  "ch1.transform": torch.as_tensor((H / H[2, 2]).reshape(-1)[:8], dtype=dtype),
+                  "ch1.share": torch.tensor(0.5, dtype=dtype), "ch1.dz": torch.tensor(0.0, dtype=dtype)}
+        _LEARNED.clear()
+        _LEARNED[key] = LearnedPSF(model, shared, {}, describe(model), geometry=dict(rec["geometry"]),
+                                   options=one.options)
+    return _LEARNED[key]
+
+
+def dual_path_for(rec: Dict[str, Any], geometry: Dict[str, Any], em_on: Optional[bool] = None) -> Path:
+    """`path_for` of a `dual_record` for a chip split as ``geometry``: named, not drawn."""
+    path = path_for(dict(rec, geometry=geometry), em_on)
+    return path.with_name(path.name.replace("_3dcal.h5", "_2c_3dcal.h5"))
+
+
+def dual_calibration_path(rec: Dict[str, Any], geometry: Dict[str, Any], em_on: Optional[bool] = None,
+                          summary: Optional[Dict[str, Any]] = None) -> Path:
+    """The `dual_record` ``rec`` for a chip split as ``geometry`` (`dual.split_geometry`) as a dual-colour
+    calibration file, drawn and written the first time.  Its map is nominal (module docstring)."""
+    from types import SimpleNamespace
+
+    from ..io.calibration import keep_microscope
+    from .dual import save_dual_color_calibration
+    from .pupil import dual_calibration
+    path = dual_path_for(rec, geometry, em_on)
+    rec = dict(rec, geometry=geometry)
+    if not path.is_file():
+        pixel = rec["channels"][0]["optics"]["pixel_size_nm"]
+        cal = dual_calibration(learned_dual(rec), DZ_NM, Z_RANGE_NM, ROI_PX, camera=SimpleNamespace(is_em=bool(em_on)))
+        what = "optics in theory" if rec.get("theory") else "pupil"
+        for c in (cal.main, cal.secondary):
+            c.parameters.pop("model_file", None)
+            c.parameters.update(pupil=rec, source=f"{rec['microscope']}'s {what}, {rec['key']}")
+            c.pixelsize_um = np.array([pixel[0] / 1000, pixel[1] / 1000])
+            if summary:
+                keep_microscope(c, SimpleNamespace(microscope=summary))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        save_dual_color_calibration(path, cal, overwrite=True)
+    return path
 
 
 # ------------------------------------------------------------------ for a simulation, which has no file

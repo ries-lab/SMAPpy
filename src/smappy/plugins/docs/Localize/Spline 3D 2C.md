@@ -1,6 +1,6 @@
 ---
-version: "19"
-covers: [smappy.psf.GlobalSplinePSF, smappy.psf.signal_integral, smappy.psf.light_at_focus, smappy.calibrate.dual.ChannelTransform.layout, smappy.calibrate.dual.DualColorCalibration.layer_splines, smappy.calibrate.dual.mirrored_spline, smappy.multichannel.paired_candidates, smappy.pipeline.one_per_molecule, smappy.multichannel.build_link, smappy.multichannel.MultiChannelEngine, smappy.dualfit.paired_to_localizations, smappy.calibrate.dual.build_dual_calibration, smappy.calibrate.dual.fit_dual_transform, smappy.calibrate.core.positive_pair_models, smappy.calibrate.dual.load_dual_color_calibration, smappy.calibrate.dual.with_registration, smappy.plugins.fit.DualSplineFit, smappy.calibrate.psf_source.PSFSource, smappy.calibration_list.find, smappy.plugins.fit.finish_localizations, smappy.plugins.fit.region_copies, smappy.plugins.fit.region_problem, smappy.calibrate.depth.dual_depth_calibration, smappy.plugins.fit.DualSplineFit.with_focus, smappy.calibrate.depth.insitu_dual, smappy.calibrate.depth.judged, smappy.calibrate.insitu_dual.dual_movie_rois, smappy.calibrate.insitu_dual.dual_units, smappy.calibrate.insitu_dual.run_insitu_dual, smappy.plugins.fit.DualSplineFit.preflight, smappy.plugins.fit._ChannelSplines]
+version: "20"
+covers: [smappy.psf.GlobalSplinePSF, smappy.psf.signal_integral, smappy.psf.light_at_focus, smappy.calibrate.dual.ChannelTransform.layout, smappy.calibrate.dual.DualColorCalibration.layer_splines, smappy.calibrate.dual.mirrored_spline, smappy.multichannel.paired_candidates, smappy.pipeline.one_per_molecule, smappy.multichannel.build_link, smappy.multichannel.MultiChannelEngine, smappy.dualfit.paired_to_localizations, smappy.calibrate.dual.build_dual_calibration, smappy.calibrate.dual.fit_dual_transform, smappy.calibrate.core.positive_pair_models, smappy.calibrate.dual.load_dual_color_calibration, smappy.calibrate.dual.with_registration, smappy.plugins.fit.DualSplineFit, smappy.calibrate.psf_source.PSFSource, smappy.calibration_list.find, smappy.plugins.fit.finish_localizations, smappy.plugins.fit.region_copies, smappy.plugins.fit.region_problem, smappy.calibrate.depth.dual_depth_calibration, smappy.plugins.fit.DualSplineFit.with_focus, smappy.calibrate.depth.insitu_dual, smappy.calibrate.depth.judged, smappy.calibrate.insitu_dual.dual_movie_rois, smappy.calibrate.insitu_dual.dual_units, smappy.calibrate.insitu_dual.combined, smappy.calibrate.microscope_psf.dual_record, smappy.calibrate.microscope_psf.dual_calibration_path, smappy.plugins.fit.spot_light, smappy.calibrate.insitu_dual.run_insitu_dual, smappy.plugins.fit.DualSplineFit.preflight, smappy.plugins.fit._ChannelSplines]
 ---
 
 ## What it does
@@ -62,6 +62,9 @@ What it needs:
   again from the movie itself**: both channels' focus and blur, and on
   request their aberrations and the map between them, from the movie's own
   blinking molecules (*PSF model* on *in situ*, below).
+  **Without beads**, in situ starts from what the microscope manager knows:
+  the pupil it keeps, or the objective's NA and the 3D lens's astigmatism.
+  The map between the halves then comes from the movie too.
 * **The camera**, as for any fit.
 * **Sparse data**, as for [Spline 3D](plugin:Localize/Spline 3D): a
   neighbour inside the [fit box](plugin:Panels/Glossary) (also called ROI
@@ -428,8 +431,16 @@ channel *move* on top when it is measured -- a main and a secondary spot of
 the same frame within 2 pixels of where the map puts it.  A spot found in one
 half only keeps the region the map puts in the other, its own half's other
 molecules masked there: a dye that sends little light to one half is still
-learnt from.  What the rounds choose by -- the z proxy and the shape -- is the
-main half's Gaussian, fitted on every molecule's main region.  Both regions
+learnt from.  The first round chooses its molecules by both halves
+(`insitu_dual.combined`), so it does not matter which half is the main one or
+that a dye is dim in it.  Each region has a Gaussian fitted; the second half's
+squared widths are put on the main half's scale by a curve measured on the
+molecules both see, $a + b\,p + c\,q + d\,p^2$ with $p = \sigma_x^2 - \sigma_y^2$
+and $q = \sigma_x^2 + \sigma_y^2$ of the second, which holds for two focal planes
+and for a half mirrored or turned; the two are averaged by their errors into
+the z proxy; the photons are the sum; and a molecule's shape is judged in each
+half that measured it.  (Until version 19 all this was the main half's alone.)
+The later rounds judge by the model's fit to both.  Both regions
 are fitted together by one emitter (`uipsf.ForwardModel` of two channels):
 one x, y and height, the secondary at the map's place and its own focal
 plane, `ch1.dz` above or below the main one.  *learn* = *focus and blur*
@@ -459,18 +470,40 @@ fit's z scattered 26 nm about the truth (median absolute deviation) where
 the calibration drawn at the coverslip's edge with nothing learnt scattered
 33 nm.
 
+**Without beads.**  *microscope* is one PSF per arm of the split
+(`microscope_psf.dual_record`): the pupil the microscope keeps, or its optics in
+theory as [Spline 3D](plugin:Localize/Spline 3D) draws them, each at its own
+arm's emission, mirrored where the arm is, both in focus at one plane and with
+half the light each.  The *channels* part says how the chip is split.  No
+microscope keeps the map between its halves, since a splitter moves: *map* on
+*the calibration's* is then *from this movie*, each half fitted with a plain
+Gaussian where the PSFs are theory.  In situ learns the rest.  With a start in
+theory it holds the focus at the coverslip's edge, or where it was typed, until
+the aberrations are learnt: held at theory's, the objective's own aberrations
+would be made up for by a wrong focus.
+
+What the entry must say is the *sign* of the astigmatism.  Its strength may be
+off by a factor of two.  With the wrong sign the learnt model is upside down --
+z runs the other way -- and the movie cannot tell: even aberrations turned over
+together with z give nearly the same images.  Where neither the entry nor an
+earlier calibration of the microscope gives the astigmatism, the run warns.
+One bead stack with a known direction of z, on any day, settles it.
+
 ## Parameters
 
 ### model.source
-The same choice as [Spline 3D](plugin:Localize/Spline 3D)'s, without
-*microscope*: a microscope keeps one channel's pupil, and two channels need two
-and the map between them.  *auto* takes the dual-colour calibration listed for
-this microscope and state, *file* the one chosen in *calibration*, and *in situ*
-learns both channels from the movie first.
+The same choice as [Spline 3D](plugin:Localize/Spline 3D)'s.  *auto* takes the
+dual-colour calibration listed for this microscope and state, *file* the one
+chosen in *calibration*, *microscope* a PSF per arm from the microscope manager
+(*In detail*, "Without beads"), and *in situ* learns both channels from the
+movie first.  Nothing listed on *auto*: the run offers in situ.  Fitted without
+learning, a *microscope* that keeps no pupil is only its optics in theory, with
+z off by tens of nanometres; the run says so.
 
 ### model.start_from
-Shown in situ, which always starts from a dual-colour calibration made with the
-pupil (Zernike) method: the one listed for this microscope (*auto*), or a file.
+Shown in situ.  *auto* is the dual-colour calibration made with the pupil
+(Zernike) method listed for this microscope, else the microscope's pupil or its
+optics in theory.  A bead average holds no pupil to start from.
 
 ### model.calibration
 Made once per microscope configuration: the same objective, dichroic,
@@ -519,10 +552,10 @@ in the sample with the focus *focus depth* above the coverslip, normalised
 together so that each keeps its share of the light, and z is the height
 above the coverslip, as in [Spline 3D](plugin:Localize/Spline 3D)'s *focus*.
 *coverslip edge*, the default, finds the focus before the fit as Spline 3D
-does, from the main channel alone: its spots, its spline and the model's main
-channel drawn at depth, until the lowest localizations sit on the coverslip.
-The secondary would only add its own aberrations to an edge both channels
-see.  The focus found is written into the settings as typed, so the history
+does, from one channel: its spots, its spline and the model's drawing of it at
+depth, until the lowest localizations sit on the coverslip.  Both channels see
+the same edge, so the one that sees it well is used: the main channel, unless
+the other's spots hold more than 1.5 times its light.  The focus found is written into the settings as typed, so the history
 and the file say what was fitted with, and a Preview finds it once for the
 Run after it.  *typed* takes it as typed; *beads' focus* fits the beads'
 splines as they are, z above their focus.  Without torch, the edge fits as

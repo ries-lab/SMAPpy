@@ -281,7 +281,7 @@ After the order fix (all kept results cleared; the bead and nominal rows as befo
 *calibration* stood for four things -- empty for *auto*, a path, a fitted file, the word `microscope` -- and in situ
 was a level of *learn*, which the form hid when no calibration was found, though that is when it is wanted.  Now the
 source is chosen first (`calibrate/psf_source.py`), alike in Spline 3D, Spline 3D 2C and Spline 4Pi, only the choices
-differing: *auto*, *file*, *microscope* (one channel), *in situ*.
+differing: *auto*, *file*, *microscope* (not 4Pi), *in situ*.
 
 * **Learning exists only in situ** (Jonas): *learn* has no *nothing*; refining a bead calibration is *in situ*,
   *start from* *file*.  *start from* on auto: a listed calibration with a pupil model, else the microscope's pupil,
@@ -293,6 +293,13 @@ differing: *auto*, *file*, *microscope* (one channel), *in situ*.
   learns, in Spline 3D too.
 * Settings saved before are not converted (Jonas): a path is still read as a file, *learn* and `microscope` have to
   be set again.
+* **Two channels without beads (2026-12-31)**: *microscope* is a pupil per arm (`microscope_psf.dual_record`), each
+  at its own emission, mirrored where the arm is, written as a dual calibration with the split's nominal map
+  (`dual_calibration_path`); the map itself, which no microscope keeps, is then the movie's
+  (`DualSplineFit.from_microscope`).  The focus holds until the phase is learnt, as in one channel.  The form names the
+  file and never draws it (`_named`).
+* **A start without astigmatism warns** that z may be upside down (`microscope_psf.sign_unknown`): the twin -- even
+  aberrations turned over with z -- is not told apart by the molecules held out.
 * Not done: keeping an in situ pupil with the microscope from the fitter (Jonas: not for now); the same selector in
   the DECODE training, which keeps `SampleSettings`' *learn*.
 

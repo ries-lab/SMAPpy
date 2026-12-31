@@ -96,8 +96,11 @@ def model_of(cal, channels: int = 1):
         return load(path) if channels == 1 else load(path, channels)
     kept = (cal.parameters or {}).get("pupil")
     if kept:
-        from .microscope_psf import learned
-        return learned(kept)
+        from .microscope_psf import learned, learned_dual
+        model = learned_dual(kept) if "channels" in kept else learned(kept)
+        if model.model.n_channels != channels:
+            raise ValueError(f"the microscope's PSF drawn here has {model.model.n_channels} channel(s), not {channels}")
+        return model
     return None
 
 
@@ -198,11 +201,12 @@ def _roi_px(cal) -> int:
     return int(sampled) if sampled else int(cal.shape[1]) + 1
 
 
-def depth_spline(cal, focus_nm: float, n_med: Optional[float] = None, learned=None):
+def depth_spline(cal, focus_nm: float, n_med: Optional[float] = None, learned=None, channel: int = 0):
     """The `SplineCalibration` of ``cal``'s model (`model_file`) for a sample whose focus is ``focus_nm``
     above the coverslip: z the height above the coverslip, as many planes ``cal.dz`` apart about the plane in
     focus as ``cal`` has about its own, at most `BELOW_NM` into the glass; normalised as the bead
-    calibrations' (the brightest plane sums to 1).  ``learned`` is the model, if loaded already."""
+    calibrations' (the brightest plane sums to 1).  ``learned`` is the model, if loaded already; ``channel`` which
+    of a model of several is drawn, its offset in z included."""
     from ..io.calibration import SplineCalibration
     from .core import spline_coefficients
     if learned is None:
@@ -218,10 +222,10 @@ def depth_spline(cal, focus_nm: float, n_med: Optional[float] = None, learned=No
     high = float(np.ceil((focus + half) / dz) * dz)          # planes on multiples of dz
     n = int(np.ceil((high - max(focus - half, -BELOW_NM)) / dz))
     heights = high - np.arange(n + 1) * dz                    # plane 0 the highest, as in a bead stack
-    psf = np.maximum(draw(model, shared, focus_nm, heights, roi), 0)
+    psf = np.maximum(draw(model, shared, focus_nm, heights, roi, channel=channel), 0)
     scale = float(psf.sum(axis=(1, 2)).max())
     psf = (psf / scale).astype(np.float32)
-    field = getattr(cal, "field_splines", None)
+    field = getattr(cal, "field_splines", None) if channel == 0 else None
     if field is not None:
         # the same nodes, drawn at this depth and normalised by the centre's scale, so the blend stays one
         # each cut to the cells the nodes kept (`field_splines.node_cells`)
@@ -327,7 +331,7 @@ def dual_at_depth(dual, path, focus_nm: float, n_med: Optional[float] = None):
 _DRAWN: dict = {}
 
 
-def at_depth(cal, focus_nm: float, n_med: Optional[float] = None, learned=None):
+def at_depth(cal, focus_nm: float, n_med: Optional[float] = None, learned=None, channel: int = 0):
     """`depth_spline`, kept for the last few (calibration, focus, index): a form's Preview and every file of a
     batch ask for the same one, and a spline takes a second to draw and fit."""
     path = model_file(cal) if learned is None else None
@@ -335,11 +339,11 @@ def at_depth(cal, focus_nm: float, n_med: Optional[float] = None, learned=None):
     kept = json.dumps((cal.parameters or {}).get("pupil"), sort_keys=True, default=str) if learned is None else None
     key = (str(cal.source), id(cal) if cal.source is None else None,
            path.stat().st_mtime if path else kept if kept != "null" else id(learned),
-           round(float(focus_nm), 1), _index_key(n_med))
+           round(float(focus_nm), 1), _index_key(n_med), channel)
     if key not in _DRAWN:
         if len(_DRAWN) >= 4:
             _DRAWN.pop(next(iter(_DRAWN)))
-        _DRAWN[key] = depth_spline(cal, focus_nm, n_med, learned)
+        _DRAWN[key] = depth_spline(cal, focus_nm, n_med, learned, channel)
     return _DRAWN[key]
 
 
@@ -427,10 +431,11 @@ def _next_focus(passes, paraxial: float) -> float:
 
 
 def auto_focus(cal, images: np.ndarray, n_med: Optional[float] = None, iterations: int = AUTO_ITERATIONS,
-               n_threads: int = 0, report: Callable[[str], None] = lambda text: None, learned=None) -> AutoDepth:
+               n_threads: int = 0, report: Callable[[str], None] = lambda text: None, learned=None,
+               channel: int = 0) -> AutoDepth:
     """The focus, nm above the coverslip, at which the lowest of ``images`` (ROIs in photons, with the read
     noise's variance added) lie on the coverslip (module docstring).  ``cal`` is the bead spline, ``learned``
-    its model if loaded already (`model_file`)."""
+    its model if loaded already (`model_file`), ``channel`` the one of it the spots and the spline are of."""
     from uipsf.workflows.insitu_rounds import coverslip_edge
     learned = learned if learned is not None else model_of(cal)
     keep = brightest(images)
@@ -456,7 +461,7 @@ def auto_focus(cal, images: np.ndarray, n_med: Optional[float] = None, iteration
     passes, edges = [], []
     for k in range(AUTO_PASSES):
         report(f"focus on auto: pass {k + 1}, focus {focus:.0f} nm")
-        edges.append(edge_of(at_depth(cal, focus, n_med, learned)))
+        edges.append(edge_of(at_depth(cal, focus, n_med, learned, channel)))
         passes.append((focus, edges[-1].shift_nm))
         if abs(edges[-1].shift_nm) <= max(EDGE_TOLERANCE_NM, edges[-1].sd_nm):
             break
@@ -545,6 +550,11 @@ def holds_focus(focus: str) -> bool:
     return focus == "typed"
 
 
+THEORY_HOLDS = ("the start is the microscope's optics in theory: the focus is held at the edge's, since with the "
+                "theory's aberrations held it would make up for the objective's own; learn the phase for it to be "
+                "learnt")
+
+
 def insitu_focus(cal, paths, camera, n_med: Optional[float] = None, focus_nm: Optional[float] = None,
                  molecules: int = 1000, rounds: int = 2, progress=None, cancel=None,
                  learn: str = "blur", hold_focus: bool = False, order: Optional[int] = None) -> AutoDepth:
@@ -581,9 +591,7 @@ def insitu_focus(cal, paths, camera, n_med: Optional[float] = None, focus_nm: Op
         out = _insitu(cal, paths, camera, n_med, focus_nm, "blur", InSituSettings(molecules=molecules), rounds,
                       progress, cancel, hold_focus=held_first)
         if theory and not hold_focus:
-            out.notes.append("the start is the microscope's optics in theory: the focus is held at the edge's, "
-                             "since with the theory's aberrations held it would make up for the objective's own; "
-                             "learn the phase for it to be learnt")
+            out.notes.append(THEORY_HOLDS)
         return out
     from .insitu_run import InSituModelSettings
     detection = InSituSettings()
@@ -678,8 +686,12 @@ def insitu_dual(dual, paths, camera, n_med: Optional[float] = None, focus_nm: Op
     The same decision as one channel's: ``learn = "blur"`` holds both pupils whole; more is learnt after a
     focus-only run from the same molecules, both judged on the molecules held out of both, and kept only if
     it explains them better without moving the focus beyond the guard -- else the focus alone, with a warning.
-    ``hold_focus`` holds the focus at ``focus_nm``, typed."""
+    ``hold_focus`` holds the focus at ``focus_nm``, typed.
+
+    A start drawn in theory (`microscope_psf.dual_calibration_path`) holds the focus where it starts until the phase
+    is learnt, as in `insitu_focus`."""
     from .insitu import InSituSettings
+    from .microscope_psf import is_theory
     learn = learn_key(learn)
     if hold_focus and focus_nm is None:
         raise ValueError("a focus held needs the focus: type it")
@@ -687,17 +699,23 @@ def insitu_dual(dual, paths, camera, n_med: Optional[float] = None, focus_nm: Op
         raise ValueError(f"learn: one of {', '.join(LEARN_HOLDS)}, not {learn!r}")
     start = model_of(dual.main, channels=2)
     if start is None:
-        raise ValueError("two-channel in situ needs a dual calibration made with the pupil (Zernike) method: "
-                         "its two pupils are the start")
+        raise ValueError("two-channel in situ needs a dual calibration made with the pupil (Zernike) method, or the "
+                         "microscope's pupil or optics: their two pupils are the start")
+    theory = is_theory(dual.main) and focus_nm is not None
     kw = {"registration": registration, "share_per_molecule": share_per_molecule, "progress": progress,
-          "cancel": cancel, "hold_focus": hold_focus, "order": order}
+          "cancel": cancel, "order": order}
+    held_first = {**kw, "hold_focus": hold_focus or theory}
+    kw["hold_focus"] = hold_focus
     if learn == "blur":
-        return _insitu_dual(dual, start, paths, camera, n_med, focus_nm, "blur",
-                            InSituSettings(molecules=molecules), rounds, **kw)
+        out = _insitu_dual(dual, start, paths, camera, n_med, focus_nm, "blur",
+                           InSituSettings(molecules=molecules), rounds, **held_first)
+        if theory and not hold_focus:
+            out.notes.append(THEORY_HOLDS)
+        return out
     from .insitu_run import InSituModelSettings
     detection = InSituSettings()
-    first = _insitu_dual(dual, start, paths, camera, n_med, focus_nm, "blur", detection, rounds, **kw)
-    second = _insitu_dual(dual, start, paths, camera, n_med, first.focus_nm, learn, detection,
+    first = _insitu_dual(dual, start, paths, camera, n_med, focus_nm, "blur", detection, rounds, **held_first)
+    second = _insitu_dual(dual, start, paths, camera, n_med, focus_nm if theory else first.focus_nm, learn, detection,
                           InSituModelSettings().max_rounds, rois=first.result.rois, **kw)
     return judged(first, second, learn, progress)
 
@@ -796,6 +814,8 @@ def _insitu_dual(dual, start, paths, camera, n_med, focus_nm, learn: str, detect
               "blur_ch1_nm": None if sigma[1] is None else float(torch.as_tensor(sigma[1]).mean())}
     if "ch1.dz" in shared:
         record["ch1_dz_nm"] = float(shared["ch1.dz"])
+    for c in (spline.main, spline.secondary):
+        c.parameters.pop("pupil", None)              # the microscope's it started from; its own model goes with it
     for c in (spline, spline.main, spline.secondary):
         c.parameters["sample_depth"] = {**c.parameters.get("sample_depth", {}), **record}
     last = result.run.rounds[-1]

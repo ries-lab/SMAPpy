@@ -248,3 +248,64 @@ def test_the_theory_takes_the_astigmatism_of_the_newest_pupil_calibration_listed
         calibration_list.add(path, microscope=scope, made=day, method="pupil model")
     nm, where = mpsf.earlier_astigmatism(_in_orange(scope), 580.0)
     assert nm == pytest.approx(-0.3 * 700.0 / (2 * np.pi), rel=1e-6) and "2026-08-01" in where
+
+
+SPLIT = {"name": "Split scope", "states": {}, "channels": [{"side": "left", "wavelength_nm": 670.0},
+                                                           {"side": "right", "wavelength_nm": 710.0}],
+         "values": {"NA": 1.43, "astigmatism_nm": 80.0, "pixel_nm": [127.0, 116.0], "n_immersion": 1.518}}
+
+
+def test_a_mirrored_arm_sees_the_pupil_mirrored():
+    # every mode to order 4 on a grid, turned over as an image is, against the signs `_mirrored` gives it
+    from uipsf.optics.zernike import zernike
+    xy = np.linspace(-0.7, 0.7, 9)
+    x, y = np.meshgrid(xy, xy)
+    rho, phi = np.hypot(x, y), np.arctan2(y, x)
+    for axis, (mx, my) in ((0, (-x, y)), (1, (x, -y))):
+        signs = mpsf._mirrored({"phase_nm": {str(j): 1.0 for j in range(2, 16)}}, axis)["phase_nm"]
+        for j in range(2, 16):
+            z = zernike(j, rho, phi)
+            turned = zernike(j, rho, np.arctan2(my, mx))
+            assert np.allclose(turned, signs[str(j)] * z, atol=1e-9), (axis, j)
+
+
+def test_two_arms_are_a_dual_calibration_in_theory_drawn_again_at_depth(config):
+    from smappy.calibrate.dual import load_dual_color_calibration, split_geometry
+    geometry = split_geometry("right-left mirrored", "left", (100, 200))
+    rec = mpsf.dual_record(SPLIT, "right-left mirrored", "left")
+    path = mpsf.dual_calibration_path(rec, geometry, False)
+    assert path == mpsf.dual_path_for(rec, geometry, False) and path.is_file()
+    dual = load_dual_color_calibration(path)
+    assert mpsf.is_theory(dual.main) and not mpsf.sign_unknown(rec)
+    # half the light each, the redder arm the wider
+    norm = [c.parameters["photon_normalization"] for c in (dual.main, dual.secondary)]
+    assert norm[0] == pytest.approx(norm[1], rel=0.05)
+    k = int(round(dual.main.z0))
+    peak = [c.psf[k].max() / c.psf[k].sum() for c in (dual.main, dual.secondary)]
+    assert peak[0] > peak[1]
+    # the split's nominal map: the mirrored half's far edge on the main's near one
+    assert np.allclose(dual.to_reference([[199.0, 40.0], [150.0, 7.0]]), [[0.0, 40.0], [49.0, 7.0]])
+    model = depth.model_of(dual.main, channels=2)
+    assert model.model.n_channels == 2
+    with pytest.raises(ValueError, match="2 channel"):
+        depth.model_of(dual.main)
+    deep = depth.dual_depth_calibration(dual, 600.0)
+    assert deep.main.parameters["sample_depth"]["focus_nm"] == 600.0
+    # the other half as the main one: its own emission first
+    assert [r["optics"]["wavelength_nm"] for r in mpsf.dual_record(SPLIT, "right-left", "right")["channels"]] == [710, 670]
+
+
+def test_the_edge_is_read_from_either_channel(config):
+    # molecules on and above the coverslip, seen in the second channel alone: its own spline finds the focus
+    from smappy.calibrate.dual import load_dual_color_calibration, split_geometry
+    geometry = split_geometry("right-left", "left", (100, 200))
+    dual = load_dual_color_calibration(mpsf.dual_calibration_path(mpsf.dual_record(SPLIT, "right-left", "left"),
+                                                                  geometry, False))
+    learned = depth.model_of(dual.main, channels=2)
+    model, shared = depth.with_medium(learned, None)
+    rng = np.random.default_rng(1)
+    heights = np.r_[np.zeros(150), rng.uniform(0, 700, 350)]
+    images = depth.draw(model, shared, 500.0, heights, 15, channel=1)
+    images = rng.poisson(np.maximum(images, 0) * 2 * 4000 + 5).astype(np.float32)
+    found = depth.auto_focus(dual.secondary, images, None, learned=learned, channel=1)
+    assert found.focus_nm == pytest.approx(500, abs=40)
