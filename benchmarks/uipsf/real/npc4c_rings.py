@@ -11,8 +11,13 @@ of simulated pores to 0.5 nm (40--60 nm).
 4000 frames hold too few pairs, so the pairs are those of the paper's SMAP fit (40,000 frames), and each fit's z
 comes from its own frames: the median of its z at each of SMAP's, a smooth curve, put through SMAP's table. What is
 compared is therefore the shape and the scale of z, not each fit's noise. The highest quarter holds too few pairs to
-resolve the rings. What D should be for this label is not assumed: a z without distortion gives one D at every
+resolve the rings. A z without distortion gives one D at every
 height.
+
+The dye is AF647 on Nup96-SNAP: a dim-to-bright ratio of 0.21 (Li et al. 2022, doi 10.1038/s41467-022-30719-4, Fig. 4),
+a share of 0.17; ELYS (0.07) is one large ring and gives no D.  In side views, so by the lateral scale and no z
+calibration, the rings are 49.3 +- 5.2 nm apart (SD; Thevathasan et al. 2019, doi 10.1038/s41592-019-0574-9), and
+that paper's astigmatic z gave 42.1 nm before its depth-dependent errors were corrected, 49.8 nm after.
 
     PYTHONPATH=src python benchmarks/uipsf/real/npc4c_rings.py FITS SMAP_sml.mat [RUN ...]
     PYTHONPATH=src python benchmarks/uipsf/real/npc4c_rings.py simulate
