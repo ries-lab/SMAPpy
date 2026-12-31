@@ -175,3 +175,25 @@ def test_the_default_occlusion_radius_is_visible_at_the_zoom_the_box_is_seen_at(
     assert change(render(1.0)) > 0.08                # the default radius is felt
     assert change(render(1.0, 200.0)) > change(render(1.0, 20.0))    # and it is a dial
     assert change(render(0.0, 200.0)) == 0.0         # strength 0 is still off
+
+
+def test_a_drift_corrected_table_is_drawn_where_it_moved_to():
+    # the GPU kept one table by its token, which `Drift.apply` copies with the
+    # metadata: the 3D window drew the drift it had just corrected
+    from smappy.drift import Drift
+    from smappy.view3d import snapshot_3d
+    locs = _table()
+    locs.columns["frame"] = np.zeros(len(locs), np.int64)
+    s = Session(locs)
+    s.layers[0].state.show_grouped(False)     # the session's own table, token and all
+    s.set_slab(Slab.from_bounds(0, 1000, 0, 800, -300, 300))
+    proj = Projection(azimuth=35, elevation=50, pivot=s.slab.center, zoom=5.0, engine="gpu")
+    fov = proj.fov(200, 160)
+    before = render_3d(snapshot_3d(s.layers), proj, s.slab, fov, engine=ENGINE)
+    s.set_locs(Drift(np.array([[200.0, 0.0, 0.0]])).apply(s.locs))
+    after = render_3d(snapshot_3d(s.layers), proj, s.slab, fov, engine=ENGINE)
+    fresh = Session(Localizations(dict(s.locs.columns), {}))
+    fresh.set_slab(s.slab)
+    expected = render_3d(snapshot_3d(fresh.layers), proj, s.slab, fov, engine=ENGINE)
+    assert np.abs(after - before).max() > 0.1
+    assert np.abs(after - expected).max() < 1e-4

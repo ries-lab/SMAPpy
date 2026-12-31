@@ -399,3 +399,36 @@ def test_an_image_layer_lies_flat_at_the_pivots_height():
     rgb_top, _ = render_image_3d(image, 0, display, Projection(), None, fov)
     rgb_tilt, _ = render_image_3d(image, 0, display, Projection(elevation=60), None, fov)
     assert rgb_tilt.max() <= rgb_top.max() + 1e-6
+
+
+def test_a_table_with_new_positions_and_the_old_metadata_is_another_table_to_the_caches():
+    # a drift correction hands back the same rows, moved, with the metadata
+    # copied -- the 3D window's GPU cache took it for the table it had drawn
+    import pickle
+    from smappy.drift import Drift
+    from smappy.view3d import _table_key, table_token
+    locs = _table()
+    key = _table_key(locs)
+    assert _table_key(locs.snapshot()) == key           # a drag's every frame: one upload
+    locs.columns["photons"] = np.ones(len(locs), np.float32)
+    assert _table_key(locs) == key                       # a column added: the positions kept
+    drift = np.zeros((1, 3))
+    drift[0] = 30.0
+    moved = Drift(drift).apply(_in_frame_zero(locs))
+    assert moved.metadata["_gpu_token"] is locs.metadata["_gpu_token"]    # carried over ...
+    assert _table_key(moved) != key                                       # ... and not trusted
+    assert _table_key(moved.snapshot()) == _table_key(moved)
+    # a token pickled with its table holds no columns: a table of its own
+    copied = pickle.loads(pickle.dumps(locs))
+    carried = copied.metadata["_gpu_token"]
+    assert table_token(copied) is not carried
+    assert table_token(copied).serial != table_token(locs).serial
+    # and that copy, moved in turn, is another table again
+    moved_copy = Drift(drift).apply(copied)
+    assert _table_key(moved_copy) != _table_key(copied)
+
+
+def _in_frame_zero(locs):
+    """``locs`` with every localization in frame 0, for a one-frame drift."""
+    locs.columns["frame"] = np.zeros(len(locs), np.int64)
+    return locs
