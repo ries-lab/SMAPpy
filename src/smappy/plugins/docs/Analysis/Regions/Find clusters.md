@@ -444,8 +444,10 @@ As for DBSCAN.
 
 ### local_maxima.radius_nm
 About twice the [localization precision](plugin:Panels/Glossary), as
-Picasso advises -- twice the NeNA value of
-[Localization Precision](plugin:Analysis/Measure/Localization Precision).
+Picasso advises: twice its NeNA value.  Here, take the pairwise
+displacement of
+[Localization Precision](plugin:Analysis/Measure/Localization Precision),
+which like Picasso's value is from all pairs in consecutive frames.
 Too large and neighbouring sites merge; too small and the sites' edges are
 left out, and a dim site has too few neighbours to be a maximum.
 

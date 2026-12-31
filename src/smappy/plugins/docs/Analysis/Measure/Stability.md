@@ -28,7 +28,7 @@ that averages away: the difference between one point and the next, divided
 by √2, is one localization's error when nothing moves between them, so its
 spread is the precision the experiment achieved -- to set beside the
 precision the fit claims (the CRLB, `xy_err_nm`).  It is the idea of
-[NeNA](plugin:Panels/Glossary), asked of a trace known to be one bead
+the [pairwise displacement](plugin:Panels/Glossary), asked of a trace known to be one bead
 rather than of neighbours in consecutive frames, and it works for a bead
 in a camera acquisition as for a MINFLUX trace.  Longer time scales follow
 from the [Allan deviation](plugin:Panels/Glossary) (Allan 1966): the
@@ -284,7 +284,7 @@ here the photons grow with the points averaged instead.
 
 A run ends where a step is longer than *gap* times
 $\Delta t$; a point filled over a missed frame is not measured and ends
-one too.  This differs from NeNA's estimate in the
+one too.  This differs from the pairwise displacement in the
 [Localization Precision](plugin:Analysis/Measure/Localization Precision) plugin in two ways: the
 pairs are known (one bead's consecutive points), so no distribution of
 neighbour distances is fitted, and it goes beyond one step.  On a moving

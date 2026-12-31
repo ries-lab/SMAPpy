@@ -37,7 +37,7 @@ amplitude spectrum 2|FFT|/L with its highest peak.  The decisions are in
   against the precision the fit claims (the CRB).  It is the Allan
   deviation of the position: half the mean square of the difference of
   consecutive means over m points, which at m = 1 is RMS(diff(x))/sqrt(2),
-  NeNA's idea on a trace whose points are known to be one bead.  Drift
+  the pairwise displacement's idea on a trace whose points are known to be one bead.  Drift
   cancels in a difference to first order, so nothing is high-passed; white
   noise falls as 1/sqrt(m), drift and slow vibrations rise or flatten it.
   It takes the measured points only: a filled point would pull the

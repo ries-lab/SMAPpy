@@ -10,7 +10,7 @@ way and handed back the same way:
 * the **local FRC map** (`frc.local_frc`): the FRC resolution of each tile of
   the field -- where the picture resolves what and where it does not.  It
   was a part of Localization Precision until its version 7, which kept the
-  whole field's FRC, a number beside NeNA and the CRLB, and handed the map
+  whole field's FRC, a number beside the pairwise displacement and the CRLB, and handed the map
   here, beside the other map.
 
 Each is measured once per visible localization layer -- two channels, or

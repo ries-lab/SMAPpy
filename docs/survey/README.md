@@ -43,7 +43,7 @@ need its co-authors' agreement.
 ## Where SMAPpy already stands well
 
 Every agent compared against SMAPpy's code and found these as good as or
-better than what it read: RCC and COMET drift, fiducials, FRC, NeNA, the
+better than what it read: RCC and COMET drift, fiducials, FRC, the pairwise displacement, the
 fitter's likelihood (Gpufit's MLE has no read-noise term), split-chip channel
 registration, Ripley/pair correlation (exact set-covariance edge correction
 for any window, Monte Carlo envelopes, the *keep blinks* null -- no open tool

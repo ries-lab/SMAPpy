@@ -1426,7 +1426,7 @@ Scripts in `benchmarks/decode/benchmark/`: `simulate_sets.py`, `fit_sets.py`, `s
   fitter's Poisson CRLB may lack), or the sample moving a few nm between frames, which DECODE's
   sigma, learnt on simulated frames without motion, would not know either -- its 1.2 -- 1.3 at
   the smallest claims bounds that.  For SMAPpy's fitters, worth its own look: the CRLB is what
-  the precision filters and NeNA comparisons read.  (The ratio pooled over all claims is not
+  the precision filters and the comparisons with the pairwise displacement read.  (The ratio pooled over all claims is not
   meaningful: a mixture's robust spread against the root mean square of its claims.)
 - **The example's real frames: density by adding frames** (`benchmarks/decode/pixelation/
   summed_frames.py`).  Frame t with frame t + 10 000 added, its background taken off (a per-pixel

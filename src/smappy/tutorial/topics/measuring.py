@@ -3,12 +3,12 @@
 The plugins tutorial shows how any plugin is run; this one is about reading
 three of them.  Localization Statistics -- photons, precision and on-time,
 each with the law it should follow.  Localization Precision -- what the fit
-believes (CRLB), what the data shows (the pair displacement, NeNA) and what
+believes (CRLB), what the data shows (the pairwise displacement) and what
 the picture resolves (FRC).  Line Profile's model comparison, for when the
 shape is not known.
 
 On the simulated ring and lines, whose precision is known: the storyboard
-checks that the CRLB and the pair displacement agree, as they must for
+checks that the CRLB and the pairwise displacement agree, as they must for
 simulated data with nothing else wrong with it.
 """
 from __future__ import annotations
@@ -18,7 +18,7 @@ from .common import (expand, field, figure_panels, open_section, pin, place_besi
 
 TITLE = "Measuring: statistics, precision and line profiles"
 DESCRIPTION = ("Reading Localization Statistics, Localization Precision (CRLB, "
-               "NeNA, FRC) and Line Profile's model comparison.")
+               "pairwise displacement, FRC) and Line Profile's model comparison.")
 
 
 def _show_tab_of(d, window, name: str) -> None:
@@ -84,7 +84,7 @@ def make(d) -> None:
     d.card("Three measures of precision",
            "<p><b>CRLB</b>: what the fit believes, from the photons and the "
            "background.</p>"
-           "<p><b>Pair displacement</b> (NeNA): a molecule seen in two "
+           "<p><b>Pairwise displacement</b>: a molecule seen in two "
            "consecutive frames moved only by the error, so the data measures "
            "itself.</p>"
            "<p><b>FRC</b>: what the picture resolves, labelling and drift "
@@ -108,7 +108,7 @@ def make(d) -> None:
     import math
     assert measured.frc is not None and math.isfinite(measured.frc.resolution), \
         "FRC found no resolution"
-    d.shot("The pair displacement agrees with the CRLB, as it should for "
+    d.shot("The pairwise displacement agrees with the CRLB, as it should for "
            "simulated data. In a real experiment it is larger: drift, or a PSF "
            "that is not the model.",
            spot=[d.window_rect(window)])
@@ -153,7 +153,7 @@ def make(d) -> None:
     d.card("What to remember",
            "<ul><li><b>Statistics:</b> photons, precision and on-time, each "
            "against its law.</li>"
-           "<li><b>Precision:</b> CRLB, pair displacement and FRC; where they "
+           "<li><b>Precision:</b> CRLB, pairwise displacement and FRC; where they "
            "disagree says what limits the data.</li>"
            "<li><b>Line Profile:</b> compare models by AIC when the shape is "
            "not known.</li></ul>",

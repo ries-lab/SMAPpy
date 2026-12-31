@@ -51,9 +51,12 @@ papers and in other software.
   CRLB, Cramér-Rao lower bound; the attribute `xy_err_nm`): how far a fitted
   position is expected to lie from the true one, as one standard deviation,
   computed by the fitter from the photons, the background and the PSF.
-* **NeNA** (nearest-neighbour analysis): the precision measured on the data
-  itself, from how far apart the localizations of one molecule in
-  consecutive frames lie.
+* **pairwise displacement**: the precision measured on the data itself, from
+  how far apart the localizations of one molecule in consecutive frames lie.
+  It uses all pairs of localizations within a search radius.
+* **NeNA** (nearest-neighbour analysis): a related measure of the precision,
+  from only the nearest neighbour of each localization in the next frame.
+  Some programs, Picasso among them, call a fit to all pairs NeNA too.
 * **FRC** (Fourier ring correlation): a resolution measure -- the finest
   detail at which two pictures, each made from half of the localizations,
   still agree.

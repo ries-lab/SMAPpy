@@ -537,7 +537,8 @@ What a plugin gets wrong without it:
 * `ctx.locs` is **the table the layer shows** -- one row per blink on a
   grouped layer -- and `ctx.selection` is what the user is looking at
   (filter, ROI, slab) as a mask over it.  A plugin that needs the
-  localizations (it hands back a new table, or pairs frames as NeNA does)
+  localizations (it hands back a new table, or pairs frames as the pairwise
+  displacement does)
   declares `grouping = "ungrouped"` and gets them whatever the layer shows;
   a new table made from the grouped one is refused.  `ctx.ungrouped()` is
   the localizations for a plugin that measures blinks and writes onto them

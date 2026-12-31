@@ -470,7 +470,7 @@ class HDBSCANSettings:
 class LocalMaximaSettings:
     radius_nm: float = param(10.0, label="radius", unit="nm", min=0.1,
                              help="a site's localizations lie within it; about "
-                                  "twice the precision (NeNA)")
+                                  "twice the precision (Picasso: its NeNA value)")
     min_points: int = param(10, label="minimum size", min=1,
                             help="localizations a cluster has at least")
     use_z: bool = param(True, label="in 3D", help="cluster in x, y and z when the "

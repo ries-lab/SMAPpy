@@ -6,7 +6,8 @@ jitter of a bead's position over time and its spectrum, SMAP's
 ``Analyze/measure/Vibrations``.  The second, **random scatter**, is the
 noise that averages away: the Allan deviation of each trace's position,
 which at one point is RMS(diff(x))/sqrt(2), set against the precision the
-fit claims -- NeNA's question asked of a trace known to be one bead, at
+fit claims -- the pairwise displacement's question (*Localization
+Precision*) asked of a trace known to be one bead, at
 every time scale.  It is off by default: a bead file is opened for its
 vibrations first.  Long-term drift and the dual-channel drift
 are to join as approaches of their own (`docs/smap_porting/wave5_design.md`,

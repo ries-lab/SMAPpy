@@ -19,8 +19,8 @@ and `smappy/simulate` are the record, and the code wins where they differ.
 * `Plugin.grouping = "ungrouped"` -- for a plugin that needs the
   localizations whatever the layer shows: one that hands back a new table
   (drift, Remove Localizations, Math Parser, Assign colours, ...) or measures
-  something of single frames (Localization Precision: NeNA pairs consecutive
-  frames).  A new table made from the grouped one is refused
+  something of single frames (Localization Precision: the pairwise displacement
+  pairs consecutive frames).  A new table made from the grouped one is refused
   (`refuse_grouped_table`): there is no way back from one row per blink to
   the localizations.  `"grouped"` is the other requirement; None follows the
   layer.
@@ -373,7 +373,7 @@ than compute on the padding.
 works along time works per file: linking and *Link tracks* block by
 `filenumber`, the drift plugins estimate and correct each file on its own
 (`drift_result.per_file`), and what pairs localizations across frames
-(NeNA, the channel registration) reads `locs.frames_apart(locs)`, frames
+(the pairwise displacement, the channel registration) reads `locs.frames_apart(locs)`, frames
 moved apart per file.  *Combine files* makes several files one acquisition,
 frames continued.
 

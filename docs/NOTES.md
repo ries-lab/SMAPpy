@@ -342,7 +342,7 @@ context hands out the shown table, and a plugin that needs the
 localizations says so (`Plugin.grouping = "ungrouped"`): every one that
 changes the table, since no table can be made back from blinks (such a
 result is refused, `refuse_grouped_table`, rather than allowed to replace
-the localizations), and the few that measure frames -- NeNA, the ground
+the localizations), and the few that measure frames -- the pairwise displacement, the ground
 truth match, the bead pairs of the channel registration, the per-frame
 count of Image Tags.  Of the shipped measurements only Line Profile moved.
 
@@ -1738,7 +1738,7 @@ the same camera coordinates.  So whatever works along time works per file:
 linking and *Link tracks* block by `filenumber`; the drift plugins estimate
 and correct each file of the selection on its own (`drift_result.per_file`
 -- they used to estimate one curve over all the selected files and move the
-whole table by it, files outside the selection included); NeNA and the
+whole table by it, files outside the selection included); the pairwise displacement and the
 channel registration pair within a file (`locs.frames_apart`).  Files that
 *are* one acquisition saved in pieces are made one by *Combine files*,
 frames and time continued, ids kept apart.

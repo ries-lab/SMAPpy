@@ -64,7 +64,7 @@ def test_frames_apart_keeps_each_files_gaps_and_never_lets_two_files_meet():
     assert np.array_equal(frames_apart(one), np.asarray(one["frame"]))
 
 
-def test_nena_never_pairs_two_files_that_share_frame_numbers():
+def test_the_pairwise_displacement_never_pairs_two_files_that_share_frame_numbers():
     from smappy.plugins.precision import displacement_pairs
     # one localization in frame 0 of the first file, one 1 nm away in frame 1
     # of the second: consecutive by their numbers, two molecules in truth

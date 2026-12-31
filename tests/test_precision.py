@@ -103,7 +103,7 @@ def split_blinks(n_emitters=900, blinks=6, n_frames=400, extent=5000.0,
                  total=4000.0, factor=360.0, seed=2, gain=1.0):
     """Blinks that straddle two frames and share their photons between them.
 
-    This is the case NeNA actually measures: the molecule switches part-way
+    This is the case the pairs actually measure: the molecule switches part-way
     into an exposure, so both halves of every pair are dimmer than a whole
     localization and the displacement between them is correspondingly worse.
     `factor` is the constant of ``sigma = factor / sqrt(N)``; `gain` scales the
@@ -128,7 +128,7 @@ def split_blinks(n_emitters=900, blinks=6, n_frames=400, extent=5000.0,
          "emitter": emitter.astype(np.int32)}, {"units": "nm"})
 
 
-def test_the_split_pairs_make_nena_worse_than_a_whole_localization():
+def test_the_split_pairs_make_the_pairwise_sigma_worse_than_a_whole_localization():
     # every pair here is one blink cut in two, so both its halves are dimmer
     # than the molecule was: the plain sigma inherits that, and the photon law
     # is what puts the number back on a localization of full brightness
@@ -136,6 +136,17 @@ def test_the_split_pairs_make_nena_worse_than_a_whole_localization():
     whole = sigma_at_photons(found.photon_law, 4000.0)
     assert whole == pytest.approx(360.0 / np.sqrt(4000.0), rel=0.10)
     assert found.radial.sigma > whole * 1.2
+
+
+def test_the_pairwise_displacement_keeps_the_numbers_it_had_as_nena():
+    """Recorded before the method was renamed: a new name, or a second method
+    beside it, must not move them."""
+    found = measure(split_blinks(), max_gap=1)
+    assert found.radial.n == 5766
+    assert found.radial.sigma == pytest.approx(8.687737, rel=1e-4)
+    assert found.radial.fraction == pytest.approx(0.964309, rel=1e-4)
+    assert found.photon_law.amplitude == pytest.approx(124602.4, rel=1e-4)
+    assert found.scaled.kappa == pytest.approx(0.980530, rel=1e-4)
 
 
 def test_the_photon_law_does_not_care_what_the_camera_gain_is_said_to_be():
@@ -279,8 +290,10 @@ def test_the_plugin_measures_the_selection_and_names_each_figure_by_its_method()
     assert 8.0 < result.data["sigma"]["half"] < 12.0
     assert np.sqrt(result.data["amplitude"]["half"] / 2000.0) == pytest.approx(8.0, abs=0.8)
     assert "kappa" in result.text and "CRLB" in result.text
-    assert [f.name for f in result.figures()] == ["NeNA", "CRLB", "FRC"]
-    assert result.title.startswith("NeNA, CRLB, FRC of half")
+    assert [f.name for f in result.figures()] == [
+        "Pairwise displacement", "CRLB", "FRC"]
+    assert result.title.startswith("Pairwise displacement, CRLB, FRC of half")
+    assert "pairwise displacement  sigma" in result.text and "NeNA" not in result.text
 
 
 def test_the_diagnostic_plots_are_drawn_only_when_asked_for():
@@ -288,7 +301,8 @@ def test_the_diagnostic_plots_are_drawn_only_when_asked_for():
     result = LocalizationPrecision()(ctx=Context(locs=locs), max_gap=2, frc=False,
                                      diagnostics=True)
     assert [f.name for f in result.figures()] == [
-        "NeNA", "CRLB", "NeNA per axis", "NeNA vs frame gap"]
+        "Pairwise displacement", "CRLB", "Pairwise displacement per axis",
+        "Pairwise displacement vs frame gap"]
 
 
 def test_each_panel_title_says_which_method_it_shows():
@@ -296,12 +310,14 @@ def test_each_panel_title_says_which_method_it_shows():
     matplotlib.use("Agg")
     from matplotlib.figure import Figure
     locs = blinking(sigma=8.0, seed=13, spread=True)
-    result = LocalizationPrecision()(ctx=Context(locs=locs), max_gap=2, frc=False)
+    result = LocalizationPrecision()(ctx=Context(locs=locs), max_gap=2, frc=False,
+                                     diagnostics=True)
     for plot in result.figures():
         figure = Figure()
         plot.draw_into(figure)
         titles = [ax.get_title() for ax in figure.axes]
-        assert titles and all(t.startswith(plot.name) for t in titles), titles
+        assert titles and all(t.startswith(plot.name.split(" per ")[0].split(" vs ")[0])
+                              for t in titles), titles
 
 
 def sigma_at_photons_of(amplitude, photons):
@@ -357,7 +373,7 @@ def test_each_visible_layer_is_measured_and_drawn_in_its_own_colour():
     sigma = result.data["sigma"]
     assert sigma["channel 2"] > 1.6 * sigma["channel 1"]
     assert "channel 1: " in result.text and "channel 2: " in result.text
-    assert result.title == "NeNA, CRLB of channel 1, channel 2"
+    assert result.title == "Pairwise displacement, CRLB of channel 1, channel 2"
     figure = Figure()
     result.plots["CRLB"].draw(figure)
     labels = [l.get_label() for l in figure.axes[0].get_lines()]

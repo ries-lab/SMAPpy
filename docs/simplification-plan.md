@@ -70,7 +70,7 @@ measure the ungrouped table.  Default: a measuring plugin gets the table the
 layer shows (`ctx.table`).  A plugin that must have one or the other says
 so with `Plugin.grouping` (already exists, unused): drift and Remove
 Localizations work on the ungrouped table and correct all of it; Precision
-(NeNA pairs consecutive frames) needs ungrouped.  Each plugin's choice is
+(the pairwise displacement pairs consecutive frames) needs ungrouped.  Each plugin's choice is
 written on its page.  *M, changes numbers of some plugins on grouped
 layers -> version bumps.*
 

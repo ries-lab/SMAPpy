@@ -18,13 +18,17 @@ meant to disagree -- the way they disagree is the diagnosis:
 
 * **The CRLB histogram** -- what the fitter believes.  The distribution of the
   precision attribute, with its typical value $\sigma_c$.
-* **The pairwise displacement** (NeNA,
-  [Endesfelder et al. 2014](https://doi.org/10.1007/s00418-014-1192-3)) --
-  what the experiment did.  A
+* **The pairwise displacement** -- what the experiment did.  A
   fluorophore is usually on for more than one frame, so the same molecule is
   localized again in the next frame, a few nanometres away.  How far apart
   those two localizations are depends only on how precisely each was placed.
-  Nothing about photons or PSFs is assumed.
+  Nothing about photons or PSFs is assumed.  The closest published method is
+  the pair correlation at the shortest time lag
+  ([Shaw et al. 2022](https://doi.org/10.1016/j.bpj.2022.06.036)).
+  [NeNA](plugin:Panels/Glossary)
+  ([Endesfelder et al. 2014](https://doi.org/10.1007/s00418-014-1192-3)) is
+  related, but not the same: it uses only the nearest neighbour of each
+  localization, this plugin uses all pairs.
 * **FRC**, Fourier ring correlation
   ([Nieuwenhuizen et al. 2013](https://doi.org/10.1038/nmeth.2448)) -- what
   the picture resolves.  The acquisition is split in two
@@ -143,7 +147,7 @@ every pair have its own expected width:
   says -- a wrong gain or offset, a PSF that does not match, residual motion.
   $\kappa$ does not say which.
 
-```figure What the photon law says each localization is worth (red), against the true precision of each localization of the simulation (grey dots).  The plain NeNA $\sigma$ (blue) is one number for all of them.  Diamond: the law at the median photon count, which is what the text reports.
+```figure What the photon law says each localization is worth (red), against the true precision of each localization of the simulation (grey dots).  The plain pairwise $\sigma$ (blue) is one number for all of them.  Diamond: the law at the median photon count, which is what the text reports.
 law = found.photon_law
 photons = np.asarray(locs["photons"], dtype=float)
 true = np.asarray(locs["xy_err_nm"], dtype=float)
@@ -153,7 +157,7 @@ ax = fig.subplots()
 ax.scatter(photons[pick], true[pick], s=2, color="0.7", label="simulated precision")
 n = np.geomspace(200, photons.max(), 200)
 ax.plot(n, [sigma_at_photons(law, v) for v in n], color="#d62728", label="$\\sqrt{A/N}$, fitted to the pairs")
-ax.axhline(found.radial.sigma, color="#1f77b4", ls="--", label=f"NeNA $\\sigma$ = {found.radial.sigma:.2f} nm")
+ax.axhline(found.radial.sigma, color="#1f77b4", ls="--", label=f"pairwise $\\sigma$ = {found.radial.sigma:.2f} nm")
 median = float(np.median(photons))
 ax.plot([median], [sigma_at_photons(law, median)], "D", color="#d62728",
         label=f"median photons: {sigma_at_photons(law, median):.2f} nm "
@@ -342,15 +346,20 @@ four axial precisions loses the partners that fell outside and $\sigma_z$
 reads low; the text warns.  The pairs within one frame
 gap are searched with one KD-tree per frame.
 
-**Compared with the papers.**  NeNA
-([Endesfelder et al. 2014](https://doi.org/10.1007/s00418-014-1192-3))
-estimates the precision from nearest neighbours.  Here:
+**Compared with the papers.**  The pairwise displacement is not NeNA
+([Endesfelder et al. 2014](https://doi.org/10.1007/s00418-014-1192-3)),
+which estimates the precision from the nearest neighbour in the next frame.
+It is closest to the pair correlation at the shortest time lag
+([Shaw et al. 2022](https://doi.org/10.1016/j.bpj.2022.06.036)), which also
+uses all pairs.  Picasso's value called NeNA is from all pairs in the next
+frame too, so a number called NeNA can come from either kind of method.
+Here:
 
 * every pair within the search radius is taken, not only the nearest one,
   so that the background of different molecules has the known shape
   $2d/d_{\max}^2$ (above);
 * the photon law and the CRLB-scaled fit are added to the single-$\sigma$
-  (NeNA) fit, because the pairs are the frames in which a blink began or
+  fit, because the pairs are the frames in which a blink began or
   ended and are not a typical localization (step 3).
 
 FRC follows [Nieuwenhuizen et al. 2013](https://doi.org/10.1038/nmeth.2448),
@@ -433,7 +442,7 @@ many localizations, then a line per number:
 
 * *CRLB*: $\sigma_c$ and the median of the precision attribute, lateral and
   axial.
-* *pairwise*: $\sigma$ at gap 1, the number of pairs and the percentage in
+* *pairwise displacement*: $\sigma$ at gap 1, the number of pairs and the percentage in
   its peak (the signal fraction $f$, see below); then $\sigma_x$, $\sigma_y$, $\sigma_z$ and
   the mean shift over one frame.
 * *law*: $\sqrt{A}$ and the percentage of pairs that are one molecule by
@@ -452,10 +461,11 @@ many localizations, then a line per number:
 
 Besides the text:
 
-* **Figures**, a tab per method, each named after it: *NeNA*, the distance
+* **Figures**, a tab per method, each named after it: *Pairwise displacement*, the distance
   histogram with the fit; *CRLB*, the histograms of the precision attribute;
   *FRC*; *FRC per axis* (with *FRC per axis (3D)*); and, with *diagnostic
-  plots*, *NeNA per axis* and *NeNA vs frame gap* (when *frame gaps to* is
+  plots*, *Pairwise displacement per axis* and *Pairwise displacement vs
+  frame gap* (when *frame gaps to* is
   above 1).  Several layers are drawn in their own colours in each panel,
   their numbers named in its title.  Each panel's title says first which method it shows and what is
   plotted, then the numbers; the window's title says which methods were run,
@@ -470,7 +480,7 @@ well before the dashed blur envelope means the picture is limited by
 labelling density, drift or too few localizations, and better precision would
 not help; if the two fall together, the precision is what limits it.
 
-The percentage in the *pairwise* line is a property of the single-$\sigma$
+The percentage in the *pairwise displacement* line is a property of the single-$\sigma$
 model, not a count.  When the precisions vary, as they always do, the one
 Rayleigh describes the core of the distribution and hands part of the broad
 tail of dim pairs to the background: in the simulation above all but a few
@@ -484,7 +494,7 @@ reports.
 The FRC is based on SMAP's `Analyze/measure/FRCresolution`, and the CRLB
 histogram on its `Analyze/measure/Locstatistics`
 ([Ries 2020](https://doi.org/10.1038/s41592-020-0938-1)); the pairwise
-displacement (NeNA) and the comparison with the CRLB are new.
+displacement and the comparison with the CRLB are new.
 
 * **The CRLB histogram.**  SMAP reads the maximum, median and rising edge off
   the histogram.  Here it is the fit of
@@ -502,7 +512,12 @@ displacement (NeNA) and the comparison with the CRLB are new.
   estimate the average localization precision of a single-molecule
   localization microscopy experiment. *Histochem Cell Biol* 141, 629 (2014).
   [doi:10.1007/s00418-014-1192-3](https://doi.org/10.1007/s00418-014-1192-3)
-  -- NeNA.
+  -- NeNA, the related method from nearest neighbours.
+* Shaw TR, Fazekas FJ, Kim S, Flanagan-Natoli JC, Sumrall ER, Veatch SL.
+  Estimating the localization spread function of static single-molecule
+  localization microscopy images. *Biophys J* 121, 2906 (2022).
+  [doi:10.1016/j.bpj.2022.06.036](https://doi.org/10.1016/j.bpj.2022.06.036)
+  -- the closest published method to the pairwise displacement.
 * Churchman LS, Ökten Z, Rock RS, Dawson JF, Spudich JA. Single molecule
   high-resolution colocalization of Cy3 and Cy5 attached to macromolecules
   measures intramolecular distances through time. *PNAS* 102, 1419 (2005).

@@ -12,8 +12,10 @@ an emitter that moved.
 normally on for longer than one frame, so a molecule seen in frame *f* is seen
 again in frame *f+1* a few nanometres away, and that displacement contains
 twice the variance of one localization and nothing else -- no knowledge of the
-PSF, no assumption about photons.  This is NeNA (Endesfelder et al., *Histochem
-Cell Biol* 2014).
+PSF, no assumption about photons.  The closest published method is the pair
+correlation at the shortest time lag (Shaw et al., *Biophys J* 2022); NeNA
+(Endesfelder et al., *Histochem Cell Biol* 2014) is related but another method:
+it takes only the nearest neighbour in the next frame, this takes every pair.
 
 **FRC** measures the picture rather than the localizations: it splits the
 acquisition in two, renders both halves and asks up to which spatial frequency
@@ -23,29 +25,27 @@ rather than "how well was this molecule placed" -- and it is drawn against the
 blur the measured precision implies, which says which of the two is in the
 way.  `smappy.frc` has the recipe and how to read it.
 
-## The number NeNA reports is not the precision of a typical localization
+## The pairwise sigma is not the precision of a typical localization
 
-The pairs NeNA can see are, by construction, the frames in which a molecule
+The pairs it can see are, by construction, the frames in which a molecule
 switched on or off.  A blink that lasts about one frame is split across two,
 and the two halves share one molecule's photons: if the switch happens a
 fraction *u* into the exposure, the pair carries ``S^2 (1/u + 1/(1-u))`` of
 variance, which is smallest when the split is even and unbounded when it is
-not.  When blinks last about a frame, the plain NeNA sigma is therefore
+not.  When blinks last about a frame, the plain pairwise sigma is therefore
 *worse* than the precision of an average localization.  When they last many
 frames it goes the other way: most pairs are then two frames from the bright
 middle of a blink, and the pairs are brighter than the table (on the simulated
-demo, 2389 photons against a median of 1811, and a NeNA sigma below the median
+demo, 2389 photons against a median of 1811, and a sigma below the median
 CRLB).  Either way the plain sigma describes the localizations that were
 paired, not a typical one, by an amount that depends on how the on-time
 compares with the frame time and on where the detection threshold cut the dim
 halves off.
 
-So the plugin fits the displacements **three** times, and only the first of
-the three is the number NeNA defines:
+So the plugin fits the displacements **three** times:
 
-* once for a single sigma -- the NeNA number, comparable with what Picasso
-  and the paper report (SMAP has no NeNA), and beholden to nothing but the
-  coordinates;
+* once for a single sigma, beholden to nothing but the coordinates (SMAP has
+  no such measurement);
 
 * once against ``1/N_i + 1/N_j``, the pair's own **photon counts**::
 
@@ -53,9 +53,9 @@ the three is the number NeNA defines:
 
   A precision goes as ``sqrt(A/N)``, so one free ``A`` describes every pair at
   once and the answer can then be carried to a localization of any brightness
-  -- including the bright middle of a blink that NeNA never gets to see, and
+  -- including the bright middle of a blink that the pairs never show, and
   the summed photons of a grouped localization.  This is the correction for
-  the effect above, and it keeps NeNA's virtue: it reads only coordinates and
+  the effect above, and it keeps the plain sigma's virtue: it reads only coordinates and
   the photon column, and it is *invariant* to the calibration of that column,
   because a gain that is wrong by a factor moves ``A`` and ``N`` by opposite
   factors and leaves ``sqrt(A/N)`` where it was.  (It assumes shot noise
@@ -75,7 +75,7 @@ the three is the number NeNA defines:
   sigma and the photon law are unaffected either way.
 
 The precision of a *grouped* localization follows from the photon law and not
-from a measurement, because NeNA cannot measure grouped data at all: linking
+from a measurement, because pairs cannot measure grouped data at all: linking
 has already merged everything that repeated in adjacent frames, so the pairs
 that survive are re-blinks separated by a dark time, few in number and
 broadened by whatever drifted in between.  Read it as ``sqrt(A / sum N)`` over
@@ -90,10 +90,10 @@ count is exactly the size of that effect.
 ## Which pairs
 
 Every pair within ``d_max`` whose frames differ by the gap -- not only the
-nearest neighbour, despite what the name NeNA says and despite what the
-original does.  All-pairs is both cleaner and what Picasso actually computes
-(``_fill_dnfl`` histograms every next-frame neighbour inside the search
-radius): with all pairs the contamination has a *known* shape, because pairs
+nearest neighbour, which is what NeNA takes and why this is not called NeNA.
+(Picasso's ``postprocess.nena`` also histograms every next-frame neighbour
+inside the search radius, whatever its name.)
+With all pairs the contamination has a *known* shape, because pairs
 of different molecules are uniform in the disc and so their distance density
 is proportional to ``r``.  Taking only the nearest neighbour makes the
 contamination density-dependent -- a molecule that happens to have a close
@@ -832,7 +832,7 @@ def sigma_at_photons(fit: Optional[Fit], photons: float) -> float:
     photon column, so a camera calibrated with the wrong gain moves ``A`` and
     ``N`` by opposite factors and leaves the answer where it was.  That is the
     point of fitting the law rather than the bound: it is as free of the
-    calibration as the plain NeNA sigma is, and unlike it, it can be carried to
+    calibration as the plain sigma is, and unlike it, it can be carried to
     localizations the pairs never contained -- the bright ones in the middle of
     a blink, or the sums a grouped table is made of.
     """
@@ -965,7 +965,7 @@ def summary(found: Sequence[Measurement]) -> str:
             # the fraction is the single sigma's: dim pairs broader than it
             # go to the background, so it undercounts when the precision
             # varies -- the photon law's fraction is the better count
-            lines.append(f"  pairwise  sigma = {fit.sigma:.2f} +/- "
+            lines.append(f"  pairwise displacement  sigma = {fit.sigma:.2f} +/- "
                          f"{fit.sigma_error:.2f} {u} at gap 1, {fit.n} pairs, "
                          f"{100 * fit.fraction:.0f}% in its peak")
         for axis, axis_fit in measurement.axes.items():
@@ -1144,8 +1144,8 @@ def _radial_title(found: Sequence[Measurement]) -> str:
             if measurement.scaled is not None and measurement.scaled.ok:
                 text += f", kappa = {measurement.scaled.kappa:.2f}"
             parts.append(_named(measurement, found, text))
-    return _title("NeNA: distance between a molecule's localizations in "
-                  "consecutive frames", parts, "no fit")
+    return _title("Pairwise displacement: distance between a molecule's "
+                  "localizations in consecutive frames", parts, "no fit")
 
 
 def draw_axes(figure, found: Sequence[Measurement], bins: int = 80) -> None:
@@ -1182,7 +1182,7 @@ def draw_axes(figure, found: Sequence[Measurement], bins: int = 80) -> None:
                                      f"{fit.sigma_error:.2f} {au}"))
         ax.set_xlabel(f"{axis} displacement ({'nm' if axis == 'z' else _unit(found)})")
         ax.set_ylabel("pairs")
-        ax.set_title(_title(f"NeNA along {axis}: signed displacement between "
+        ax.set_title(_title(f"Pairwise displacement along {axis}: signed, between "
                             "consecutive frames", titles,
                             f"no fit for {axis}"),
                      fontsize=7.5, color="0.25")
@@ -1231,8 +1231,8 @@ def _gap_title(found: Sequence[Measurement]) -> str:
                                 f"sigma(gap -> 0) = {line['sigma0']:.2f} {u}, "
                                 + (f"{line['step']:.2f} {u} per root frame"
                                    if line.get("moving") else "no motion")))
-    return _title("NeNA against the frame gap: flat when nothing moves", parts,
-                  "one gap: no motion to see")
+    return _title("Pairwise displacement against the frame gap: flat when "
+                  "nothing moves", parts, "one gap: no motion to see")
 
 
 def draw_crlb(figure, found: Sequence[Measurement], bins: int = 80) -> None:
@@ -1273,7 +1273,8 @@ def draw_crlb(figure, found: Sequence[Measurement], bins: int = 80) -> None:
                    else measurement.axes.get("z"))
             if fit is not None and fit.ok:
                 ax.axvline(fit.sigma, color=color, linestyle="--", linewidth=1.0,
-                           label=_named(measurement, found, "NeNA sigma"))
+                           label=_named(measurement, found,
+                                        "pairwise displacement sigma"))
         ax.set_xlabel(f"{key} precision ({'nm' if key == 'axial' else _unit(found)})")
         ax.set_ylabel("localizations")
         ax.legend(fontsize=6.5, frameon=False)
@@ -1391,9 +1392,10 @@ def _sources(ctx: Context, source: str):
 
 @dataclass
 class PrecisionSettings:
-    pairwise: bool = param(True, label="pairwise displacement (NeNA)",
+    pairwise: bool = param(True, label="pairwise displacement",
                            help="the experimental precision, from molecules "
-                                "localized in more than one frame")
+                                "localized in more than one frame: all pairs "
+                                "in consecutive frames")
     crlb: bool = param(True, label="CRLB histogram",
                        help="what the fitter expected, from the photons")
     frc: bool = param(True, label="FRC resolution",
@@ -1414,8 +1416,8 @@ class PrecisionSettings:
                                 "rings of a 2D one.  3D data, and a ROI rather "
                                 "than a whole field of view")
     diagnostics: bool = param(False, label="diagnostic plots",
-                              help="NeNA per axis and against the frame gap: "
-                                   "drift, motion and an anisotropic PSF")
+                              help="the pairwise displacement per axis and "
+                                   "against the frame gap: drift, motion and an anisotropic PSF")
     frc_blocks: int = param(20, label="FRC blocks", min=2, advanced=True,
                             help="the acquisition is cut into this many "
                                  "stretches of frames before the two halves "
@@ -1454,18 +1456,23 @@ class LocalizationPrecision(Plugin):
 
     Settings = PrecisionSettings
     changes_locs = False
-    cites = (Cite("10.1007/s00418-014-1192-3", "NeNA", when={"pairwise": True}),
+    cites = (Cite("10.1016/j.bpj.2022.06.036",
+                  "the closest published method: the pair correlation at the shortest time lag",
+                  when={"pairwise": True}),
+             Cite("10.1007/s00418-014-1192-3",
+                  "a related method, NeNA, from nearest neighbours only",
+                  when={"pairwise": True}),
              Cite("10.1073/pnas.0409487102", "the distribution of the distance between two localizations",
                   when={"pairwise": True}),
              Cite("10.1038/nmeth.2448", "Fourier ring correlation", when={"frc": True}))
-    # NeNA pairs a localization with the next frame's: the repeats grouping merges
+    # a localization is paired with the next frame's: the repeats grouping merges
     grouping = "ungrouped"
     version = "8"        # 2: finds a SMAPpy 3D fit's z precision, z_err_nm
     #                      3: a filter cut honoured by the CRLB fit; the FRC's
     #                         automatic pixel on a large field; motion only
     #                         when the slope is significant
     #                      4: the selection only, never the whole table beside it
-    #                      5: NeNA pairs within one file, never across two
+    #                      5: pairs within one file, never across two
     #                      6: the local FRC map, written to the localizations
     #                         and as an image layer
     #                      7: the local FRC map moved to Image quality,
@@ -1500,11 +1507,12 @@ class LocalizationPrecision(Plugin):
             found.append(measurement)
 
         # One figure per method, named after it; the per-axis and frame-gap
-        # NeNA are diagnostics and are drawn only when asked for.
+        # displacements are diagnostics and are drawn only when asked for.
         plots: Dict[str, object] = {}
         if settings.pairwise and any(m.radial is not None for m in found):
-            plots["NeNA"] = Plot(draw=lambda ax: draw_radial(ax, found, settings.bins),
-                                 size=(5.5, 3.4))
+            plots["Pairwise displacement"] = Plot(
+                draw=lambda ax: draw_radial(ax, found, settings.bins),
+                size=(5.5, 3.4))
         if settings.crlb and any(m.crlb for m in found):
             plots["CRLB"] = Plot(
                 draw=lambda figure: draw_crlb(figure, found, settings.bins),
@@ -1520,19 +1528,19 @@ class LocalizationPrecision(Plugin):
                                          size=(5.5, 3.4))
         if settings.diagnostics and settings.pairwise and any(
                 m.displacements for m in found):
-            plots["NeNA per axis"] = Plot(
+            plots["Pairwise displacement per axis"] = Plot(
                 draw=lambda figure: draw_axes(figure, found, settings.bins),
                 panels=max((len(m.axes) for m in found), default=1) or 1,
                 size=(5.5, 6.0))
             if settings.max_gap > 1:
-                plots["NeNA vs frame gap"] = Plot(
+                plots["Pairwise displacement vs frame gap"] = Plot(
                     draw=lambda ax: draw_gaps(ax, found), size=(5.5, 3.4))
         # the first is the main figure and keeps its name, so its tab says
         # which method it is rather than "figure"
         first = next(iter(plots), None)
         main = (replace(plots.pop(first), name=first)
                 if first is not None else None)
-        methods = [m for m, on in (("NeNA", settings.pairwise),
+        methods = [m for m, on in (("Pairwise displacement", settings.pairwise),
                                    ("CRLB", settings.crlb),
                                    ("FRC", settings.frc or settings.frc_axes))
                    if on]

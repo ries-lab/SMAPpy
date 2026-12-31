@@ -383,7 +383,7 @@ def frames_apart(locs: Localizations) -> np.ndarray:
 
     Files opened together keep their own frame numbers, so frame 120 of one
     and frame 121 of another look consecutive to anything that pairs
-    localizations across frames (NeNA's displacements, the bead pairs of a
+    localizations across frames (the pairwise displacement, the bead pairs of a
     channel registration) -- and since both files are in the same camera
     coordinates, such a pair is a plausible-looking wrong one.  File ``k``'s
     frames move up by ``k`` times twice the longest file, so a frame gap

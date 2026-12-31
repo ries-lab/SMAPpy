@@ -9,7 +9,7 @@ with attribution.  The main conclusion: Picasso's value for SMAPpy is in the
 **DNA-PAINT-specific quantification layer** that SMAPpy does not have at all --
 qPAINT counting, G5M molecular mapping, SPINNA oligomer-state fitting, the SMLM/RESI
 clusterer with its "frame analysis" sticking filter -- plus AIM as a fast drift
-estimator.  On drift (RCC, fiducials), NeNA, pair correlation and file exchange,
+estimator.  On drift (RCC, fiducials), experimental precision (its NeNA), pair correlation and file exchange,
 SMAPpy is already equal or better.
 
 ### The software
@@ -259,8 +259,8 @@ that needs frame blocks (the pipeline already reads blocks).
   peak in a 5-px box, max shift 32 px, plain least squares, cubic spline,
   xy only) -- SMAPpy's `rcc.py` (IRLS with Cauchy weights, PCHIP, tiled z) is
   better.  NeNA (`postprocess.nena`, three starting points of a least-squares fit
-  to a histogram) -- SMAPpy's `precision.py` (likelihood fit of displacement
-  pairs) is better.  DBSCAN/HDBSCAN -- same algorithms; Picasso's anisotropic
+  to a histogram) -- SMAPpy's `precision.py` (the pairwise displacement, a likelihood fit of
+  displacement pairs; both take all pairs, not the nearest neighbour) is better.  DBSCAN/HDBSCAN -- same algorithms; Picasso's anisotropic
   3D DBSCAN (Lörzing 2024) is just scaled z, which SMAPpy can do by scaling.
   Average (`average.py`: iterative alignment to the sum image over rotation angles,
   integer-pixel FFT xcorr peak, `align_group_core`, `:49`) is the classic
@@ -337,7 +337,7 @@ that needs frame blocks (the pipeline already reads blocks).
 * Picasso HDF5 read/write -- done (`io/picasso.py`, checked against 0.11.3 and, for reading, 1.0.0, whose files are in nm); Picasso also reads/writes SMAP `_sml.mat` (`picasso smap2hdf/hdf2smap`).
 * Localize fitting (LQ/MLE Gaussians, spline, multichannel global "globLoc", Numba-CUDA Gpufit port) -- SMAPpy has MLE Gaussian, cspline, dual-channel global fit, uiPSF, C++ LM; nothing algorithmically new.  Picasso's identification (net gradient in a box) is no better than DoG + local maxima.
 * Lateral (affine/projective/polynomial) bead transforms -- SMAPpy has `transformation.py` and *Register layers*.
-* RCC, NeNA, FRC, pair correlation, local density, k-NN distances (`nn_analysis`) -- equal or better in SMAPpy (see above); k-NN histograms come with SPINNA if ported.
+* RCC, its NeNA (here the pairwise displacement), FRC, pair correlation, local density, k-NN distances (`nn_analysis`) -- equal or better in SMAPpy (see above); k-NN histograms come with SPINNA if ported.
 * Average (2D) and Average3 -- reference-free iterative xcorr averaging; useful only for structures without a measurable orientation; low priority behind LocMoFit in SMAPpy's plan.
 * Nanotron (Auer 2020) -- an sklearn MLP on rendered pick images; superseded by modern classifiers, little demand.
 * Design / Simulate (DNA origami design, DNA-PAINT movie simulation) -- SMAPpy's simulator covers the analysis needs.

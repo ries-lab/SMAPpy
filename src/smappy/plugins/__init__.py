@@ -1060,7 +1060,7 @@ class Result:
     # chain puts its steps here, so the history shows what each one did
     log: Dict[str, Any] = field(default_factory=dict)
     # what the figures are of, for the window's title beside the plugin's
-    # name: "NeNA, CRLB, FRC of layer 1, 30000 localizations"
+    # name: "Pairwise displacement, CRLB, FRC of layer 1, 30000 localizations"
     title: str = ""
 
     # ---------------------------------------------- what the session is asked

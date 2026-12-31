@@ -131,7 +131,8 @@ def test_measurements_are_listed_once_and_are_not_in_the_log():
     assert session.history == before
     assert [e["runs"] for e in session.analyses] == [3, 1]
     assert "settings" not in session.analyses[0]
-    assert "10.1007/s00418-014-1192-3" in keys(methods.summary(session))
+    assert {"10.1016/j.bpj.2022.06.036", "10.1007/s00418-014-1192-3"} <= set(
+        keys(methods.summary(session)))
 
 
 def test_looking_at_the_history_or_saving_is_no_analysis():
