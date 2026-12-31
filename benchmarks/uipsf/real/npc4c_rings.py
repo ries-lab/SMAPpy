@@ -11,8 +11,7 @@ of simulated pores to 0.5 nm (40--60 nm).
 4000 frames hold too few pairs, so the pairs are those of the paper's SMAP fit (40,000 frames), and each fit's z
 comes from its own frames: the median of its z at each of SMAP's, a smooth curve, put through SMAP's table. What is
 compared is therefore the shape and the scale of z, not each fit's noise. The highest quarter holds too few pairs to
-resolve the rings. A z without distortion gives one D at every
-height.
+resolve the rings. A z without distortion gives one D at every height.
 
 The dye is AF647 on Nup96-SNAP: a dim-to-bright ratio of 0.21 (Li et al. 2022, doi 10.1038/s41467-022-30719-4, Fig. 4),
 a share of 0.17; ELYS (0.07) is one large ring and gives no D.  In side views, so by the lateral scale and no z
@@ -90,6 +89,17 @@ def pairs(xyz, z_err, frame, slope):
     ok = np.isfinite(d) & (normal > np.cos(np.radians(STEEP_DEG))) & (np.abs(d) < 160)
     cell = (xyz[a, 0] // 600) * 1000 + xyz[a, 1] // 600
     return d[ok], ((z_err[a] ** 2 + z_err[b] ** 2) * normal ** 2)[ok], ((xyz[a, 2] + xyz[b, 2]) / 2)[ok], cell[ok]
+
+
+def distances(xyz, z_err, frame, slope, parts=3):
+    """(distance over all heights, [height, distance] in ``parts`` of equal numbers of pairs, the pairs)."""
+    d, v, at, cell = pairs(xyz, z_err, frame, slope)
+    e = np.quantile(at, np.linspace(0, 1, parts + 1))
+    bins = []
+    for a, b in zip(e[:-1], e[1:], strict=True):
+        q = (at >= a) & (at <= b)
+        bins.append([round(float(np.median(at[q]))), with_error(d[q], v[q], cell[q])])
+    return with_error(d, v, cell), bins, len(d)
 
 
 def envelope(at, every):

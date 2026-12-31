@@ -191,8 +191,25 @@ with a warning; the cache is used on a second run.  Slow tier.
      the share to 0.458, the focus to 667 nm (700), 17 nats per held-out molecule better than the focus alone;
      the fit's z scatter about the truth (MAD) 26 nm against 33 nm with the start at the focus on auto.  Two
      dyes (0.2, 0.8): the shares per molecule 0.24 / 0.75.
-   * **Real data**: not tested yet.  The Zenodo movie `2ch_smlm_nup96_WGA` has no beads of its own (see
-     Open); its runs of 2026-11-26 paired nothing and are void.
+   * **Real data**, without beads (2026-12-31; `npc4c_product.py`, `zenodo2c_nobeads.py`, `npc4c_rings.py` in
+     `benchmarks/uipsf/real`): the start from the microscope entry's optics, the map and the focus from the movie.
+     On the Zenodo movie `2ch_smlm_nup96_WGA` (4000 frames) the result does not depend on which half is the main one
+     (z scale 0.996, 7 nm, scatter 2.8 nm) nor on half the astigmatism typed (1.00, 12 nm, 0.5 nm); the focus learnt
+     561--581 nm.  With the wrong sign of astigmatism z is upside down and distorted; there the phase learnt was
+     refused (it moved the focus by 673 nm) and the run warned, but the likelihood does not decide the sign (on the
+     four-colour NPCs it was a tie).  Nup96's rings, published 49.3 +- 5.2 nm apart (side views, so no z in it):
+
+     | movie, PSF | rings, nm, low to high |
+     | --- | --- |
+     | four colours, in situ without beads, 4 runs | 46--48, 45--48, 45--49 |
+     | four colours, the bead start, in situ | 54, 59, 70 |
+     | Zenodo, in situ without beads, 3 runs | 45--47, 46--47, 43--44 |
+     | Zenodo, the wrong sign (theory, focus alone) | 38, 45, 50 |
+
+     So the spacing is even to 1--4 nm over the ~90 nm of height measured, and some 5--10 % short of the published
+     mean.
+     Open: on the four colours the PSFs learnt from both channels' molecules explain them 0.5--1 nat each worse than
+     those learnt from the main channel's, whose rings grew with height (49--52 to 58--62 nm); why is not known.
    * **Not done**: M2's two colours; a field-dependent calibration
      is learnt and drawn without its field; the PSF calibration window has no in situ dual sample (the
      fitter was the goal; `insitu_dual.run_insitu_dual` is the entry a window would call).
@@ -219,7 +236,7 @@ with a warning; the cache is used on a second run.  Slow tier.
   differences over their errors) told none of the models apart.  What is needed instead is a check of the
   depth: the learnt focus against the focus alone (August: 692 → 1718 nm), or the lowest localizations'
   edge, which a kept model should leave at the coverslip; not decided yet.
-* Spline 3D 2C in situ on real data is untested.  The Zenodo movie `2ch_smlm_nup96_WGA` (2019-09-10, EM
+* Spline 3D 2C in situ *from beads* on this movie is void.  The Zenodo movie `2ch_smlm_nup96_WGA` (2019-09-10, EM
   port, gain 200) has no beads of its own: the record's `2ch_40nm_bead` are of 2022-01-24, on the normal port.
   Their map (correct for the beads: 0.6--0.9 px) is about 25 rows and 1° off for the movie even mirrored for
   the EM register, so the molecules paired with it hardly ever met their partner (0.6 % within 2 px; an affine

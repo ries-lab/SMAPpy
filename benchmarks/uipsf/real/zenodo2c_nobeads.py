@@ -8,9 +8,13 @@ matter: which half is the main one, and how well the astigmatism typed is known.
 
     PYTHONPATH=src python benchmarks/uipsf/real/zenodo2c_nobeads.py MOVIE OUT [--main lower] [--astigmatism -54]
     PYTHONPATH=src python benchmarks/uipsf/real/zenodo2c_nobeads.py compare OUT
+    PYTHONPATH=src python benchmarks/uipsf/real/zenodo2c_nobeads.py rings MOVIE OUT [RUN ...]
 
-``compare`` sets the runs against each other on the molecules both found: the slope and offset of z, its scatter, and
-which fits the molecules better.  A JSON line per run and per pair in ``results/zenodo2c_nobeads.jsonl``.
+``compare`` sets the runs against each other on the molecules both found: the slope and offset of z, its scatter,
+and which fits the molecules better. ``rings`` fits the whole movie with each run's PSF, at the depth it learnt, and
+measures the distance of Nup96's two rings (`npc4c_rings.py`; the share `NUP96` of the light, AF647's) in thirds of
+the height; ``reproduced_nm`` is how far that fit's z is from the run's own, and must be about 0. A JSON line per
+run and per pair in ``results/zenodo2c_nobeads.jsonl``.
 """
 import argparse
 import json
@@ -24,6 +28,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 PIXEL_NM = np.array([116.0, 127.0])
+NUP96 = (0.13, 0.24)            # AF647's share of light in the upper half
 RESULTS = Path(__file__).resolve().parents[1] / "results" / "zenodo2c_nobeads.jsonl"
 
 
@@ -31,6 +36,21 @@ def note(row):
     print(json.dumps(row), flush=True)
     with RESULTS.open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(row) + "\n")
+
+
+def settings(movie, main, out, model, start=0, stop=None):
+    from smappy.plugins.fit import (
+        CameraSettings,
+        ChannelsSettings,
+        DualSplineFitSettings,
+        OutputSettings,
+        SourceSettings,
+    )
+    return DualSplineFitSettings(
+        source=SourceSettings(path=movie, start=start, stop=stop),
+        camera=CameraSettings(microscope="M2 2019", pixelsize_um=0.116, pixelsize_y_um=0.127),
+        channels=ChannelsSettings(layout="up-down mirrored", main_channel=main), model=model,
+        output=OutputSettings(path=str(out)))
 
 
 def run(args):
@@ -43,21 +63,10 @@ def run(args):
     from npc4c_fit import COLUMNS
     from smappy.calibrate.depth import SampleSettings
     from smappy.plugins import Context
-    from smappy.plugins.fit import (
-        CameraSettings,
-        ChannelsSettings,
-        DualModelSettings,
-        DualSplineFit,
-        DualSplineFitSettings,
-        OutputSettings,
-        SourceSettings,
-    )
-    s = DualSplineFitSettings(
-        source=SourceSettings(path=args.movie, start=args.start, stop=args.stop),
-        camera=CameraSettings(microscope="M2 2019", pixelsize_um=0.116, pixelsize_y_um=0.127),
-        channels=ChannelsSettings(layout="up-down mirrored", main_channel=args.main),
-        model=DualModelSettings(source="insitu", sample=SampleSettings(medium="typed", sample_index=1.35)),
-        output=OutputSettings(path=str(out / "locs.hdf5")))
+    from smappy.plugins.fit import DualModelSettings, DualSplineFit
+    s = settings(args.movie, args.main, out / "locs.hdf5",
+                 DualModelSettings(source="insitu", sample=SampleSettings(medium="typed", sample_index=1.35)),
+                 args.start, args.stop)
     told, t = [], time.time()
 
     def tell(text):
@@ -114,7 +123,44 @@ def compare(out):
                   logl_rel_second_minus_first=round(float(np.nanmedian(dll)), 5)))
 
 
+def rings(movie, out, names):
+    from npc4c_rings import distances, envelope
+    from scipy.spatial import cKDTree
+    out = Path(out)
+    for name in names or sorted(p.stem for p in out.glob("*_*.npz")):
+        os.environ["SMAPPY_CONFIG_DIR"] = str(out / name / "config")
+        from smappy.calibrate.depth import SampleSettings
+        from smappy.plugins import Context
+        from smappy.plugins.fit import DualModelSettings, DualSplineFit
+        rows = [json.loads(line) for line in RESULTS.read_text(encoding="utf-8").splitlines()]
+        focus = [row["focus_nm"] for row in rows if row.get("run") == name][-1]
+        # the file keeps the pupil model, drawn at the glass: the depth learnt is told again
+        model = DualModelSettings(source="file", calibration=str(out / name / "locs.hdf5"), sample=SampleSettings(
+            focus="typed", focus_nm=focus, medium="typed", sample_index=1.35))
+        main = name.split("_")[0]
+        locs = DualSplineFit().run(Context(progress=lambda text: None),
+                                   settings(movie, main, out / name / "full.hdf5", model)).locs
+        t = {k: np.asarray(locs[k], float) for k in ("frame", "x_nm", "y_nm", "z_nm", "z_err_nm", "photons_ch0",
+                                                     "photons_ch1")}
+        own = dict(np.load(out / f"{name}.npz"))
+        moved = None
+        if main == "lower":             # the other's positions are kept in the lower half's place
+            at = [np.c_[q["x_nm"], q["y_nm"], q["frame"] * 1e6] for q in (t, own)]
+            d, j = cKDTree(at[0]).query(at[1], distance_upper_bound=20)
+            moved = round(float(np.median(np.abs(t["z_nm"][j[np.isfinite(d)]] - own["z_nm"][np.isfinite(d)]))), 2)
+        light = t["photons_ch0"] + t["photons_ch1"]
+        share = t["photons_ch1" if main == "lower" else "photons_ch0"] / light
+        xyz, inside = np.c_[t["x_nm"], t["y_nm"], t["z_nm"]], (t["z_nm"] > -40) & (t["z_nm"] < 800)
+        dye = inside & (light > 2000) & (t["z_err_nm"] < 14) & (share >= NUP96[0]) & (share < NUP96[1])
+        slope = envelope(xyz[dye], xyz[inside & (light > 1500) & (t["z_err_nm"] < 20)])
+        whole, thirds, n = distances(xyz[dye], t["z_err_nm"][dye], t["frame"][dye], slope)
+        note(dict(rings=name, n=len(locs), nup96=int(dye.sum()), pairs=n, reproduced_nm=moved,
+                  all=whole, by_height=thirds))
+
+
 def main():
+    if sys.argv[1] == "rings":
+        return rings(sys.argv[2], sys.argv[3], sys.argv[4:])
     if sys.argv[1] == "compare":
         return compare(sys.argv[2])
     p = argparse.ArgumentParser()
