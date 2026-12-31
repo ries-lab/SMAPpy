@@ -451,10 +451,33 @@ def z_proxy(gauss: dict, proxy: str) -> np.ndarray:
     raise ValueError(f"z proxy {proxy!r}: astigmatism or size")
 
 
+#: a channel of several judges a molecule's shape only where it measured its widths to this fraction
+SHAPE_ERROR = 0.2
+
+
+def shape_widths(gauss: dict) -> np.ndarray:
+    """[U, 2 per channel] the widths σx², σy² (px²) a molecule's shape is judged by: with several channels
+    (`insitu_dual.combined`) each channel's own, NaN where it is too dim there to say."""
+    channels = [""] if "sigma_x_pix_ch0" not in gauss else ["_ch0", "_ch1"]
+    out = []
+    for c in channels:
+        for axis in "xy":
+            sigma = gauss[f"sigma_{axis}_pix{c}"]
+            if c:
+                sigma = np.where(gauss[f"sigma_{axis}_err_pix{c}"] < SHAPE_ERROR * sigma, sigma, np.nan)
+            out.append(sigma ** 2)
+    return np.stack(out, 1)
+
+
 def _robust_z(v: np.ndarray, one_sided: bool = False) -> np.ndarray:
-    """|v − median| in robust standard deviations (1.4826·MAD); ``one_sided``: only above the median."""
-    mad = 1.4826 * np.median(np.abs(v - np.median(v)))
-    d = v - np.median(v)
+    """|v − median| in robust standard deviations (1.4826·MAD); ``one_sided``: only above the median.  NaN, a
+    width a channel did not measure, stays NaN and is no more than any limit."""
+    known = v[np.isfinite(v)]
+    if not len(known):
+        return np.zeros(len(v))
+    middle = np.median(known)
+    mad = 1.4826 * np.median(np.abs(known - middle))
+    d = v - middle
     return (np.maximum(d, 0) if one_sided else np.abs(d)) / max(mad, 1e-9)
 
 
@@ -474,7 +497,7 @@ def select(u: Units, settings: InSituSettings, proxy=None, photons=None, shape=N
     state = ["rejected: " + r if r else "candidate" for r in reasons]
     proxy = z_proxy(u.gauss, settings.proxy) if proxy is None else np.asarray(proxy, float)
     N = u.gauss["photons"] if photons is None else np.asarray(photons, float)
-    shape = (np.stack([u.gauss["sigma_x_pix"] ** 2, u.gauss["sigma_y_pix"] ** 2], 1) if shape is None
+    shape = (shape_widths(u.gauss) if shape is None
              else np.asarray(shape, float).reshape(n, -1))
     ok = np.array([st == "candidate" for st in state]) & np.isfinite(proxy) & np.isfinite(N)
     if not ok.any():

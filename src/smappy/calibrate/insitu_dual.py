@@ -10,11 +10,13 @@ detection failed.  Each channel's region is cut about its own place on the chip,
 orientation, so that the model's transform (secondary → main, `uipsf.model.channels`) applies exactly, as
 in a dual bead model.
 
-What the rounds choose from and judge by (`insitu.select`, the z proxy, the shape) is the main channel's:
-its Gaussian is fitted on every molecule's main region, whichever half found it.  A molecule much dimmer
-there is judged on a noisy shape and is more often out -- the learning then leans on the molecules the main
-channel sees well, as a bead calibration leans on its beads, and both channels are still learnt from all
-that are used.
+What the first round chooses from and starts at (`insitu.select`: the z proxy, the photons, the shape) is both
+channels' (`combined`): each molecule has a Gaussian fitted in each, the second's widths are put on the main
+channel's scale -- by a curve measured on the molecules both see, so that two planes (biplane) and a mirror are
+in it -- and the two averaged by their errors; the photons are the sum; the shape is judged in every channel that
+measured it.  It was the main channel's alone, and on the four-colour NPCs, whose main half had 150 of a
+molecule's 1250 photons, the molecules were chosen by noise.  The later rounds judge by the model's fit to both
+channels at once.  Which channel is the main one then matters only for the coordinates.
 
 A partner's region not detected has its own half's neighbours masked: every unit of that half on in the
 same frames, out to ``overlap_k`` of its width, as `insitu.neighbour_mask` masks one half's.
@@ -42,9 +44,82 @@ from .insitu import (
 PAIR_PX = 2.0
 
 
+#: at least this many molecules measured in both channels to fit how one's widths follow from the other's; with
+#: fewer the second's stand as they are
+MIN_COMMON = 30
+
+
+def _measured(gauss: dict, c: int):
+    """(σx², σy² of channel ``c`` [U, 2], their variances), px²; the variance infinite where it has no fit."""
+    s = np.c_[gauss[f"sigma_x_pix_ch{c}"], gauss[f"sigma_y_pix_ch{c}"]]
+    e = np.c_[gauss[f"sigma_x_err_pix_ch{c}"], gauss[f"sigma_y_err_pix_ch{c}"]]
+    var = (2 * s * e) ** 2
+    bad = ~(np.isfinite(s) & np.isfinite(var) & (var > 0)).all(1)
+    var[bad] = np.inf
+    return np.where(bad[:, None], np.nan, s ** 2), var
+
+
+def _on_main(second, var2, main, var1):
+    """The second channel's widths² as the main channel would see them, and their variances.
+
+    Each of the main's is a + b·p + c·q + d·p², p = σx² − σy² and q = σx² + σy² of the second's: exact where both
+    see one plane, mirrored or turned by 90° or not; and with two planes p, linear in z for an astigmatic PSF, says z,
+    in which the main's widths are parabolas.  What scatter is left beyond the errors (two planes without
+    astigmatism: the second's size does not say the side of focus) goes into the variance, so that such a
+    prediction weighs little."""
+    p, q = second[:, 0] - second[:, 1], second[:, 0] + second[:, 1]
+    both = np.isfinite(var1).all(1) & np.isfinite(var2).all(1)
+    if both.sum() < MIN_COMMON:
+        return second, var2
+    # a molecule far wider than the rest would set the parabola's end: it is not extrapolated
+    lo, hi = np.quantile(p[both], [0.01, 0.99])
+    p = np.clip(p, lo, hi)
+    basis = np.c_[np.ones(len(p)), p, q, p ** 2]
+    out, var = np.full_like(second, np.nan), np.full_like(var2, np.inf)
+    seen = np.isfinite(var2).all(1)
+    for k in range(2):
+        use = both.copy()
+        for _ in range(10):
+            # each molecule alike, not by the main's errors: a dim spot's error follows its own noise -- fitted too
+            # narrow it says it is precise -- and weighted by it the curve was 1.2 px² off with a dim main channel
+            coeff = np.linalg.lstsq(basis[use], main[use, k], rcond=None)[0]
+            r = main[:, k] - basis @ coeff
+            spread = 1.4826 * np.median(np.abs(r[use] - np.median(r[use])))
+            use = both & (np.abs(r) < 3 * max(spread, 1e-9))
+        slope = coeff[1] + 2 * coeff[3] * p
+        noise = ((coeff[2] + slope) ** 2 * var2[:, 0] + (coeff[2] - slope) ** 2 * var2[:, 1])
+        # never less than the residuals have beyond the main's errors: what the curve lacks, and the noise of a dim
+        # second channel, which flattens the curve and with it the error put through it
+        floor = np.mean(r[use] ** 2) - np.mean(var1[use, k])
+        out[seen, k] = (basis @ coeff)[seen]
+        var[seen, k] = np.maximum(noise[seen], floor)
+    bad = ~(out > 0).all(1)
+    out[bad], var[bad] = np.nan, np.inf
+    return out, var
+
+
+def combined(u: Units) -> Units:
+    """``u`` (every block's, each channel's Gaussian under ``<name>_ch0`` / ``_ch1``) with what `insitu.select` and the
+    rounds read, from both channels: ``sigma_x_pix``, ``sigma_y_pix`` on the main channel's scale and
+    ``photons``, the sum (module docstring)."""
+    from dataclasses import replace
+    if not len(u.reason):
+        return replace(u, gauss=dict(u.gauss, **{k: np.zeros(0) for k in ("sigma_x_pix", "sigma_y_pix", "photons")}))
+    main, var1 = _measured(u.gauss, 0)
+    second, var2 = _on_main(*_measured(u.gauss, 1), main, var1)
+    w1, w2 = 1 / var1, 1 / var2
+    total = w1 + w2
+    with np.errstate(invalid="ignore", divide="ignore"):
+        widths = (np.where(w1 > 0, main, 0) * w1 + np.where(w2 > 0, second, 0) * w2) / total
+    sigma = np.sqrt(np.where(total > 0, widths, np.nan))
+    n = np.stack([u.gauss["photons_ch0"], u.gauss["photons_ch1"]])
+    photons = np.where(np.isfinite(n).any(0), np.nansum(n, 0), np.nan)
+    return replace(u, gauss=dict(u.gauss, sigma_x_pix=sigma[:, 0], sigma_y_pix=sigma[:, 1], photons=photons))
+
+
 @dataclass
 class DualInSituROIs(InSituROIs):
-    """In situ's container for a split chip: the main channel's units (what selection reads), and both
+    """In situ's container for a split chip: the units (the main channel's regions, both channels' values), and both
     channels' regions and masks [U, 2, R, R] about their own centres on the chip [U, 2, 2], the registration."""
     channel_regions: np.ndarray = None
     channel_masks: np.ndarray = None
@@ -195,8 +270,10 @@ def dual_units(frames: np.ndarray, transform, origin, settings: InSituSettings, 
     regions = np.asarray([r[4] for r in rows], np.float32).reshape(U, 2, roi, roi)
     masks = np.asarray([r[5] for r in rows], bool).reshape(U, 2, roi, roi)
     centres = np.asarray([r[3] for r in rows], int).reshape(U, 2, 2)
-    g = gaussian(regions[:, 0]) if U else gaussian(np.zeros((0, roi, roi), np.float32))
-    reasons = [r[6] if r[6] is not None or np.isfinite(g["photons"][k]) else "no fit" for k, r in enumerate(rows)]
+    each = [gaussian(regions[:, c]) if U else gaussian(np.zeros((0, roi, roi), np.float32)) for c in range(2)]
+    g = {f"{k}_ch{c}": v for c in range(2) for k, v in each[c].items()}
+    fitted = np.isfinite(each[0]["photons"]) | np.isfinite(each[1]["photons"])
+    reasons = [r[6] if r[6] is not None or fitted[k] else "no fit" for k, r in enumerate(rows)]
     units = Units([np.asarray(r[0]) for r in rows], np.asarray([r[1] for r in rows], int),
                   np.asarray([r[2][0] for r in rows], float), np.asarray([r[2][1] for r in rows], float),
                   centres[:, 0], regions[:, 0], masks[:, 0], g, reasons)
@@ -206,8 +283,8 @@ def dual_units(frames: np.ndarray, transform, origin, settings: InSituSettings, 
 def dual_movie_rois(paths, transform, settings: InSituSettings | None = None, camera=None,
                     progress=None) -> DualInSituROIs:
     """The paired molecules of the split movies at ``paths`` (module docstring), read as `insitu_run.movie_rois`
-    reads one channel's: blocks from all movies in turn, each coarse to fine, until the main channel's
-    selection has enough.  ``transform`` the registration (`dual.ChannelTransform`, a dual calibration's)."""
+    reads one channel's: blocks from all movies in turn, each coarse to fine, until the selection has enough.
+    ``transform`` the registration (`dual.ChannelTransform`, a dual calibration's)."""
     from ..camera import to_photons
     from ..io.tiff import open_stack
     from .input import discover_acquisitions
@@ -229,8 +306,9 @@ def dual_movie_rois(paths, transform, settings: InSituSettings | None = None, ca
     parts, extra, candidates, read, passing = [], [], 0, {m: [] for m in range(len(plan))}, 0
     for k, (m, start) in enumerate(blocks):
         if progress is not None:
-            progress({"message": f"finding molecules in both channels: block {k + 1}, {passing} of {s.molecules} "
-                                 f"so far", "fraction": min(0.99, max(k / len(blocks), passing / s.molecules))})
+            # counted once enough blocks are read to judge them by (`MIN_BLOCKS`)
+            so_far = f", {passing} of {s.molecules} so far" if k >= first else f" of at least {first}"
+            progress({"message": f"finding molecules in both channels: block {k + 1}{so_far}", "fraction": min(0.99, max(k / len(blocks), passing / s.molecules))})
         src = plan[m][2]
         stop = min(start + s.block_frames, src.n_frames)
         frames = np.concatenate([b for _, b in src.frames(chunk=s.block_frames, start=start, stop=stop)])
@@ -240,13 +318,13 @@ def dual_movie_rois(paths, transform, settings: InSituSettings | None = None, ca
         read[m].append(start)
         candidates += n
         if k + 1 >= first:
-            done, passing = enough(concatenate(parts), s)
+            done, passing = enough(combined(concatenate(parts)), s)
             if done:
                 break
     sources = [{"path": path, "frames": src.n_frames, "read": sorted(read[m]), "block": s.block_frames}
                for m, path, src in plan]
-    rois = choose(concatenate(parts), candidates, pixel_size_nm(camera), s, read_noise, float(camera.excess_noise),
-                  sources, camera)
+    rois = choose(combined(concatenate(parts)), candidates, pixel_size_nm(camera), s, read_noise,
+                  float(camera.excess_noise), sources, camera)
     cat = np.concatenate
     rois = DualInSituROIs(**vars(rois), channel_regions=cat([e[0] for e in extra]),
                           channel_masks=cat([e[1] for e in extra]),

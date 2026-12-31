@@ -97,7 +97,7 @@ def test_a_split_movie_draws_each_molecule_in_both_halves_where_the_map_puts_it_
 
 
 def test_the_molecules_of_both_halves_are_paired_each_region_about_its_own_place_on_the_chip(biplane):
-    from smappy.calibrate.insitu_dual import dual_movie_rois
+    from smappy.calibrate.insitu_dual import PAIR_PX, dual_movie_rois
     path, m = biplane
     rois = dual_movie_rois([path], ChannelTransform(H, GEOMETRY, {}), SELECTION, CAMERA)
     used = rois.ids("used")
@@ -107,7 +107,8 @@ def test_the_molecules_of_both_halves_are_paired_each_region_about_its_own_place
     # each secondary region where the map puts the main one: both cut about whole pixels near their own spot
     main = rois.roi_xy[used, 0]
     expected = np.c_[main[:, 0] + 64 - 0.3, main[:, 1] + 0.2]
-    assert np.abs(rois.roi_xy[used, 1] - expected).max() <= 2.0
+    # (found at most PAIR_PX apart, each cut then rounded to a whole pixel)
+    assert np.abs(rois.roi_xy[used, 1] - expected).max() <= PAIR_PX + 1
     assert np.median(np.abs(rois.roi_xy[used, 1] - expected)) <= 0.8
     # the secondary carries its share of each molecule's light
     light = rois.channel_regions[used].sum((2, 3)) - np.median(rois.channel_regions[used], axis=(2, 3)) * 25 ** 2
@@ -182,6 +183,45 @@ def test_two_channel_in_situ_keeps_what_it_learnt_only_where_the_molecules_held_
     with pytest.raises(ValueError, match="pupil"):
         monkeypatch.setattr(depth, "model_of", lambda cal, channels=1: None)
         depth.insitu_dual(dual, ["movie.tif"], CAMERA)
+
+
+def _spots(z, photons, seed, z0=0.0, swap=False):
+    """Astigmatic Gaussian spots at heights ``z`` over a background of 10."""
+    rng = np.random.default_rng(seed)
+    yy, xx = np.mgrid[-7:8, -7:8]
+    sx, sy = _widths(z, z0)
+    sx, sy = (sy, sx) if swap else (sx, sy)
+    x, y = rng.uniform(-0.5, 0.5, (2, len(z)))
+    a, b = sx[:, None, None], sy[:, None, None]
+    image = np.exp(-(xx - x[:, None, None]) ** 2 / 2 / a ** 2 - (yy - y[:, None, None]) ** 2 / 2 / b ** 2)
+    return rng.poisson(image / (2 * np.pi * a * b) * photons + 10).astype(np.float32)
+
+
+def _widths(z, z0=0.0):
+    return 1.2 * np.sqrt(1 + ((z - z0 - 300) / 450) ** 2), 1.2 * np.sqrt(1 + ((z - z0 + 300) / 450) ** 2)
+
+
+@pytest.mark.parametrize("name, n1, n2, z0, swap, better", [
+    ("a dim main channel", 150, 1100, 0, False, 0.5), ("equal", 800, 800, 0, False, 0.85),
+    ("two planes", 800, 800, 300, False, 0.85), ("turned by 90 degrees", 150, 1100, 0, True, 0.6),
+    ("a dim second channel", 1100, 150, 0, False, 1.3)])
+def test_in_situ_judges_a_molecule_by_both_channels_whichever_sees_it(name, n1, n2, z0, swap, better):
+    # the four-colour NPCs' main half had 150 of 1250 photons, and their molecules were chosen by its noise
+    from smappy.calibrate.insitu import Units, gaussian
+    from smappy.calibrate.insitu_dual import combined
+    z = np.random.default_rng(0).uniform(-500, 500, 1000)
+    each = [gaussian(_spots(z, n1, 1)), gaussian(_spots(z, n2, 2, z0, swap))]
+    U = len(z)
+    u = Units([[0]] * U, np.arange(U), z, z, np.zeros((U, 2)), np.zeros((U, 15, 15)), np.ones((U, 15, 15), bool),
+              {f"{k}_ch{c}": v for c in range(2) for k, v in each[c].items()}, [None] * U)
+    both = combined(u).gauss
+    a, b = _widths(z)
+
+    def error(sx, sy):
+        return np.nanmedian(np.abs(sx ** 2 - sy ** 2 - (a ** 2 - b ** 2)))
+    alone = error(each[0]["sigma_x_pix"], each[0]["sigma_y_pix"])
+    assert error(both["sigma_x_pix"], both["sigma_y_pix"]) < better * alone
+    assert np.nanmedian(both["photons"]) == pytest.approx(n1 + n2, rel=0.1)
 
 
 def test_spline_3d_2c_learns_in_situ_at_run_never_at_preview_and_asks_first(monkeypatch, tmp_path):

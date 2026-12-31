@@ -235,4 +235,10 @@ with a warning; the cache is used on a second run.  Slow tier.
   them) was refused by the writer (z0 outside the grid), so August's *everything* could not be kept and the
   fit stopped; and the residual atlas's background ramp raised on a region masked whole (a split chip's
   other half).  Both fixed.
+* **Molecules chosen by both channels (2026-12-31).**  The first round judged them by the main channel's Gaussian
+  alone.  On the four-colour NPCs with the dim half as the main one (150 of 1250 photons) they were chosen by its
+  noise and the learning failed.  `insitu_dual.combined` puts the second channel's widths on the main's scale and
+  averages the two by their errors; simulated, with a dim main channel, the z proxy's error falls from 1.6 to
+  0.5 px², and with two equal ones from 0.37 to 0.26.  The curve is fitted with every molecule alike: weighted by
+  each one's own errors, dim spots fitted too narrow claimed to be precise and bent it.
 * Whether *auto* should one day also find recent fitted files of the same microscope.
